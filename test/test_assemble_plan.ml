@@ -743,7 +743,8 @@ let () =
     List.filter
       (fun arg ->
         String.starts_with ~prefix:"--network" arg
-        || String.starts_with ~prefix:"--dns" arg)
+        || String.starts_with ~prefix:"--dns" arg
+        || String.starts_with ~prefix:"--publish" arg)
       argv
   in
   let plain, _ = create "" in
@@ -786,4 +787,49 @@ let () =
     loop 0
   in
   assert (contains "--network=pasta \\\n");
-  assert (contains "--dns=9.9.9.9 \\\n")
+  assert (contains "--dns=9.9.9.9 \\\n");
+  (* Published ports follow the DNS servers, one --publish per entry in
+     configured order, with defaults applied and IPv6 binds bracketed. *)
+  let argv, preview =
+    create
+      "container.workdir='/work'\n\
+       network.dns=['9.9.9.9']\n\
+       [[network.ports]]\n\
+       host=3000\n\
+       container=3000\n\
+       [[network.ports]]\n\
+       host=5353\n\
+       container=53\n\
+       protocol='udp'\n\
+       bind='::1'\n\
+       [[network.ports]]\n\
+       host=8080\n\
+       container=3000\n\
+       bind='0.0.0.0'\n"
+  in
+  assert (
+    networked argv
+    = [
+        "--dns=9.9.9.9";
+        "--publish=127.0.0.1:3000:3000/tcp";
+        "--publish=[::1]:5353:53/udp";
+        "--publish=0.0.0.0:8080:3000/tcp";
+      ]);
+  let index x =
+    let rec go i = function
+      | [] -> raise Not_found
+      | y :: rest -> if y = x then i else go (i + 1) rest
+    in
+    go 0 argv
+  in
+  assert (index "--publish=0.0.0.0:8080:3000/tcp" < index "--workdir");
+  let contains text =
+    let rec loop i =
+      i + String.length text <= String.length preview
+      && (String.sub preview i (String.length text) = text || loop (i + 1))
+    in
+    loop 0
+  in
+  assert (contains "--publish=127.0.0.1:3000:3000/tcp \\\n");
+  (* Brackets are shell glob characters, so the preview quotes them. *)
+  if not (contains "'--publish=[::1]:5353:53/udp' \\\n") then failwith preview
