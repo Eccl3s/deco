@@ -575,6 +575,10 @@ JSON output has this shape:
       "protected": true
     }
   ],
+  "network": {
+    "mode": "bridge",
+    "dns": []
+  },
   "dns": [],
   "ports": [],
   "hooks": ["post_create", "post_start"],
@@ -652,12 +656,19 @@ Configuration fields:
   workspace protection adds and `false` for every other mount; it is the only
   way protection mounts differ from other read-only bind mounts in the
   report.
-- `dns` includes configured network DNS server addresses.
+- `network` reports the configured `network.mode`, its default applied, as
+  `mode`, and the configured `network.dns` addresses, in configured order, as
+  `dns`. Like `security`, they come from the configuration; a container
+  created with a different mode or different DNS servers is reported through
+  `container.compatible`.
+- `dns` includes configured network DNS server addresses, the same list as
+  `network.dns`.
 - Each `ports` entry includes `host`, `container`, `protocol`, and `bind`.
 
 Human output presents the same information as labelled sections in this
 order: project, trust, Podman, image, container, runtime, security, environment, resources, mounts,
-DNS, ports, hooks, and actions. The mounts section begins with the
+network, ports, hooks, and actions. The network section shows the mode and
+the DNS servers. The mounts section begins with the
 `protection` states and marks each protection mount as protected. Timestamps are shown in UTC together with a relative age, such as
 `2026-11-11 09:14 UTC (9 days ago)`. Missing values are shown as `-`, and an
 incompatible container lists each mismatch. Control characters in reported

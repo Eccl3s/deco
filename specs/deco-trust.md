@@ -323,7 +323,7 @@ Otherwise, Deco prints a review to stdout containing:
    - every configured `[container.namespaces]` mode;
    - every configured `[container.resources]` limit, listed without a flag
      because limits restrict the container rather than weaken its isolation;
-   - `network.mode`, flagging `host`;
+   - `network.mode`, flagging `host`, and the `network.dns` servers;
    - every bind mount whose canonical source is outside the project root, with
      read-write mounts flagged;
    - the workspace protection states reported by `deco info` as `protection`,
