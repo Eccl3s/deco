@@ -6,17 +6,19 @@
 val render : now:float -> Trust.status -> Config_loader.t -> string
 (** Sections for the project and its trust state, changed entries (only when
     there are some), the build, image, container, security options, environment,
-    mounts, hooks and actions, and the planned settings that are accepted but
-    not applied, in that order. A build context outside the canonical [.deco/]
-    directory ([status.deco_dir]) and a workspace source outside the project
-    root are flagged, and so are a [.git] left writable by [protect_git = false]
-    or because it is not a directory, privileged mode and any devices, added
-    capabilities or security options; dropped capabilities are listed unflagged.
-    Build arguments and environment variables are listed by name only, never
-    with their values. Env files are listed by canonical path, one per line, and
-    those outside the project root are flagged; their contents are never read.
-    Every configured hook command is shown in full, in execution order, and so
-    is every action command, sorted by name. Planned settings are listed with
-    their values from the parsed configuration bytes. Every value is escaped
-    with {!Terminal_text.escape}; the output has no styling and ends with a
-    newline. Times use {!Timestamp.to_human} relative to [now]. *)
+    network, mounts, hooks and actions, and the planned settings that are
+    accepted but not applied, in that order. A build context outside the
+    canonical [.deco/] directory ([status.deco_dir]) and a workspace source
+    outside the project root are flagged, and so are a [.git] left writable by
+    [protect_git = false] or because it is not a directory, privileged mode,
+    host networking and any devices, added capabilities or security options;
+    dropped capabilities and DNS servers are listed unflagged, and an unset
+    network mode is shown as [Podman default]. Build arguments and environment
+    variables are listed by name only, never with their values. Env files are
+    listed by canonical path, one per line, and those outside the project root
+    are flagged; their contents are never read. Every configured hook command is
+    shown in full, in execution order, and so is every action command, sorted by
+    name. Planned settings are listed with their values from the parsed
+    configuration bytes. Every value is escaped with {!Terminal_text.escape};
+    the output has no styling and ends with a newline. Times use
+    {!Timestamp.to_human} relative to [now]. *)

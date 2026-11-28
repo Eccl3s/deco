@@ -84,7 +84,7 @@ let () =
           };
         ];
       protection = { deco = "protected"; git = "unprotected" };
-      dns = [ "1.1.1.1" ];
+      network = { mode = Some "pasta"; dns = [ "1.1.1.1"; "fe80::1\x1b[2J" ] };
       ports =
         [
           { host = 8080; container = 80; protocol = "tcp"; bind = "127.0.0.1" };
@@ -157,8 +157,9 @@ Mounts
   /project -> /workspace (bind, read-write, relabel private)
   /project/.deco -> /workspace/.deco (bind, read-only, relabel none, protected)
 
-DNS
-  1.1.1.1
+Network
+  Mode:        pasta
+  DNS:         1.1.1.1, fe80::1\x1b[2J
 
 Ports
   127.0.0.1:8080 -> 80/tcp
@@ -208,7 +209,7 @@ Actions
       environment = { variables = []; env_files = [] };
       protection = { deco = "not-applicable"; git = "disabled" };
       mounts = [];
-      dns = [];
+      network = { mode = None; dns = [] };
       ports = [];
       hooks = [];
       actions = [];
@@ -271,8 +272,9 @@ Mounts
   .git:        disabled
   none
 
-DNS
-  none
+Network
+  Mode:        Podman default
+  DNS:         none
 
 Ports
   none

@@ -7,8 +7,8 @@ let () =
       (decode "container.namespaces.pid='host'\nnetwork.mode='pasta'")
   in
   assert ((Option.get config.Config.container).Config.name = None);
-  assert (
-    paths = [ [ "container"; "namespaces"; "pid" ]; [ "network"; "mode" ] ]);
+  assert (paths = [ [ "container"; "namespaces"; "pid" ] ]);
+  assert ((Option.get config.Config.network).Config.mode = Some Config.Pasta);
   assert (
     Config.Decode.planned_settings
       "project.name='example'\n\
@@ -39,6 +39,8 @@ let () =
       "container.name=42";
       "unknown={}";
       "network.mode='pasta'\nnetwork.mode='host'";
+      "network.mode='future-mode'";
+      "network.dns='1.1.1.1'";
     ];
   let _, paths =
     Result.get_ok
@@ -52,8 +54,7 @@ let () =
   assert (List.mem [ "mounts"; "volumes[0]"; "source" ] paths);
   assert (
     Result.is_ok
-      (decode
-         "container.namespaces.pid='future-mode'\nnetwork.mode='future-mode'"))
+      (decode "container.namespaces.pid='future-mode'\nnetwork.ports=[]"))
 
 (* Security options and the environment are supported settings, so they are no
    longer listed. *)
@@ -67,5 +68,30 @@ let () =
        container.devices=['/dev/fuse']\n\
        container.cap_add=['NET_ADMIN']\n\
        container.cap_drop=['ALL']\n\
-       container.security_options=['label=disable']"
+       container.security_options=['label=disable']\n\
+       network.mode='pasta'\n\
+       network.dns=['192.0.2.53']"
     = [])
+
+(* Planned rows are accepted in [[table]] array syntax as well as inline. *)
+let () =
+  let _, paths =
+    Result.get_ok
+      (decode
+         "[[network.ports]]\n\
+          host=3000\n\
+          container=3000\n\
+          [[mounts.volumes]]\n\
+          target='/v'\n\
+          type='tmpfs'\n\
+          [[container.secrets]]\n\
+          name='token'")
+  in
+  List.iter
+    (fun path -> assert (List.mem path paths))
+    [
+      [ "network"; "ports[0]"; "host" ];
+      [ "mounts"; "volumes[0]"; "type" ];
+      [ "container"; "secrets[0]"; "name" ];
+    ];
+  assert (Result.is_error (decode "[[network.ports]]\nhost=1\ntypo=true"))

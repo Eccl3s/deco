@@ -246,3 +246,50 @@ let () =
     ]
   in
   assert (List.length (List.sort_uniq compare all) = List.length all)
+
+(* The network mode contributes only when set, and DNS servers only when
+   configured, in configured order. *)
+let () =
+  let prefixed values =
+    String.concat ""
+      (List.map
+         (fun v ->
+           let b = Bytes.create 8 in
+           Bytes.set_int64_be b 0 (Int64.of_int (String.length v));
+           Bytes.to_string b ^ v)
+         values)
+  in
+  let fields text =
+    Create_settings.fields (load ("project.name='x'\n" ^ text))
+  in
+  let digest text =
+    Create_settings.of_loaded (load ("project.name='x'\n" ^ text))
+  in
+  let empty = Create_settings.digest [] in
+  List.iter
+    (fun text ->
+      assert (fields text = []);
+      assert (digest text = empty))
+    [ "network={}"; "network.dns=[]" ];
+  assert (fields "network.mode='pasta'" = [ ("network.mode", "pasta") ]);
+  assert (
+    fields "network={mode='bridge',dns=['9.9.9.9','2606:4700:4700::1111']}"
+    = [
+        ("network.mode", "bridge");
+        ("network.dns", prefixed [ "9.9.9.9"; "2606:4700:4700::1111" ]);
+      ]);
+  let all =
+    List.map digest
+      [
+        "";
+        "network.mode='bridge'";
+        "network.mode='host'";
+        "network.mode='pasta'";
+        "network.dns=['1.1.1.1']";
+        "network.dns=['9.9.9.9']";
+        "network.dns=['1.1.1.1','9.9.9.9']";
+        "network.dns=['9.9.9.9','1.1.1.1']";
+        "network={mode='pasta',dns=['1.1.1.1']}";
+      ]
+  in
+  assert (List.length (List.sort_uniq compare all) = List.length all)

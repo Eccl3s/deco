@@ -83,8 +83,8 @@ let () =
       write config
         "[project]\n\
          name='example'\n\
-         [network]\n\
-         mode='pasta'\n\
+         [container.namespaces]\n\
+         pid='host'\n\
          [actions]\n\
          test='true'\n";
       write (temp ^ "/.deco/build/Containerfile") "FROM scratch\n";
@@ -270,7 +270,8 @@ let () =
               "  State:       stopped (exited)\n";
               "  Compatible:  no\n    - Container init is disabled\n";
               "Actions\n  test\n";
-              "Ignored planned settings (not applied yet):\n  network.mode\n";
+              "Ignored planned settings (not applied yet):\n\
+              \  container.namespaces.pid\n";
             ];
           let expected = run ?term [ "info"; "--format"; "json" ] 0 in
           List.iter

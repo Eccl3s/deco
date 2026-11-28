@@ -11,7 +11,11 @@ let length_prefixed values =
 
 let fields (loaded : Config_loader.t) =
   let c = loaded.effective.container in
+  let network = loaded.effective.network in
   (if c.privileged then [ ("container.privileged", "true") ] else [])
+  @ (match network.mode with
+    | None -> []
+    | Some mode -> [ ("network.mode", Config.Effective.network_mode_name mode) ])
   @ List.filter_map
       (fun (key, values) ->
         if values = [] then None
@@ -26,6 +30,8 @@ let fields (loaded : Config_loader.t) =
           List.concat_map (fun (name, value) -> [ name; value ]) c.environment
         );
       ]
+  @ (if network.dns = [] then []
+     else [ ("network.dns", length_prefixed network.dns) ])
   @
   match loaded.host_paths.protected with
   | [] -> []

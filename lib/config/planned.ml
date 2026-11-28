@@ -10,18 +10,12 @@ let strings names = List.map (fun key -> (key, String)) names
 let integers names = List.map (fun key -> (key, Integer)) names
 
 let registry = function
-  | [] ->
+  | [ "network" ] ->
       [
-        ( "network",
-          Table
-            [
-              ("mode", String);
-              ("dns", Strings);
-              ( "ports",
-                Rows
-                  (integers [ "host"; "container" ]
-                  @ strings [ "protocol"; "bind" ]) );
-            ] );
+        ( "ports",
+          Rows
+            (integers [ "host"; "container" ] @ strings [ "protocol"; "bind" ])
+        );
       ]
   | [ "container" ] ->
       [
@@ -98,7 +92,7 @@ let strip tree =
             | Some schema -> check (path @ [ key ]) schema value
             | None -> error (path @ [ key ]) "Unknown or unsupported key")
           fields
-    | Rows fields, Otoml.TomlArray rows ->
+    | Rows fields, (Otoml.TomlArray rows | Otoml.TomlTableArray rows) ->
         if rows = [] then report path value;
         List.iteri
           (fun index value ->

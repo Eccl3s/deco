@@ -32,6 +32,7 @@
   test_config_validate
   test_config_diagnostic
   test_config_resolve
+  test_ip_literal
   test_project
   test_named_project
   test_config_loader

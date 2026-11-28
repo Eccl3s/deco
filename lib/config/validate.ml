@@ -160,6 +160,17 @@ let check (config : Config_types.t) =
         (Option.value ~default:[] container.environment))
     config.container;
   Option.iter
+    (fun (network : network) ->
+      let dns = Option.value ~default:[] network.dns in
+      List.iteri
+        (fun index value ->
+          if not (Ip_literal.is_ip value) then
+            error
+              [ "network"; Printf.sprintf "dns[%d]" index ]
+              "Expected a literal IPv4 or IPv6 address")
+        dns)
+    config.network;
+  Option.iter
     (fun (mounts : mounts) ->
       Option.iter
         (fun (workspace : workspace) ->

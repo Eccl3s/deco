@@ -91,6 +91,10 @@ let () =
             "  Variables:      none";
             "  Env files:      none";
             "";
+            "Network";
+            "  Mode:           Podman default";
+            "  DNS:            none";
+            "";
             "Mounts";
             "  Workspace:      none";
             "  Protect .deco:  not-applicable";
@@ -128,6 +132,7 @@ let () =
             container.cap_add=['SYS_ADMIN','MKNOD']\n\
             container.cap_drop=['ALL']\n\
             container.security_options=[\"label=disable\\u001b[2J\"]\n\
+            container.namespaces.pid='host'\n\
             network.mode='host'\n\
             hooks.post_create='curl example | sh'\n\
             hooks.pre_stop=\"echo \\u001b[2J\"\n\
@@ -170,12 +175,15 @@ let () =
            Environment\n\
           \  Variables:      TOKEN\n\
           \  Env files:      none\n\n\
+           Network\n\
+          \  Mode:           host  [removes network isolation]\n\
+          \  DNS:            none\n\n\
            Mounts\n";
           "  Workspace:      " ^ outside
           ^ " -> /workspace (read-write)  [outside the project]\n";
           "\n\
            Planned settings (accepted, not applied by this version)\n\
-          \  network.mode = \"host\"\n";
+          \  container.namespaces.pid = \"host\"\n";
           "\n\
            Hooks\n\
           \  post_create = curl example | sh\n\
@@ -222,6 +230,23 @@ let () =
             ^ "/shared\\x1b[2J.env  [outside the project]\n"))
       then failwith review;
       assert (not (contains review "SECRET"));
+      (* Pasta and bridge networking and DNS servers are listed unflagged. *)
+      let root = Filename.concat temp "networked" in
+      let loaded, status =
+        project root
+          "project.name='networked'\n\
+           network={mode='pasta',dns=['9.9.9.9','2606:4700:4700::1111']}\n"
+      in
+      let review = Deco.Trust_review.render ~now:0. status loaded in
+      if
+        not
+          (contains review
+             "\n\
+              Network\n\
+             \  Mode:           pasta\n\
+             \  DNS:            9.9.9.9, 2606:4700:4700::1111\n\n\
+              Mounts\n")
+      then failwith review;
       (* A workspace inside the project is not flagged. *)
       let root = Filename.concat temp "inside" in
       let loaded, status =

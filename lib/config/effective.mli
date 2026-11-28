@@ -49,6 +49,13 @@ type workspace = {
           read-only. The project's [.deco/] is always protected. *)
 }
 
+type network = {
+  mode : Config_types.network_mode option;
+      (** [None] when omitted: Deco passes no [--network], so Podman's default
+          applies. *)
+  dns : string list;  (** Empty when omitted; keeps the configured order. *)
+}
+
 type mounts = { workspace : workspace option }
 
 type hooks = Config_types.hooks = {
@@ -64,6 +71,7 @@ type t = {
   build : build;
   user : user;
   container : container;
+  network : network;
   mounts : mounts;
   hooks : hooks;  (** Configured lifecycle hooks; all [None] when omitted. *)
   actions : (string * string) list;
@@ -75,6 +83,10 @@ val image_reference : image -> string
 (** The configured image as Podman references it when building, inspecting and
     removing it: [name:tag]. The parts are joined as configured, with no
     normalisation; validation has already checked their syntax. *)
+
+val network_mode_name : Config_types.network_mode -> string
+(** The TOML spelling of a network mode, which is also the value Podman takes
+    for [--network]: ["bridge"], ["host"] or ["pasta"]. *)
 
 val configured_hooks : hooks -> (string * string) list
 (** The configured hooks as [(key, command)] pairs in execution order:

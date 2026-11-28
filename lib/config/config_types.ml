@@ -1,6 +1,7 @@
 type user_mode = Keep_id | Image
 type id_source = Host | Id of int
 type relabel = Shared | Private | No_relabel
+type network_mode = Bridge | Host_network | Pasta
 type project = { name : string; description : string option }
 type image = { name : string option; tag : string option }
 
@@ -40,6 +41,7 @@ type workspace = {
   protect_git : bool option;
 }
 
+type network = { mode : network_mode option; dns : string list option }
 type mounts = { workspace : workspace option }
 
 type hooks = {
@@ -55,6 +57,7 @@ type t = {
   build : build option;
   user : user option;
   container : container option;
+  network : network option;
   mounts : mounts option;
   hooks : hooks option;
   actions : (string * string) list option;

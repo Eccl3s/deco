@@ -25,6 +25,12 @@ val fields : Config_loader.t -> (string * string) list
     distinct lists cannot share a value. Env files are their canonical host
     paths; the environment is each name followed by its value.
 
+    [network.mode] contributes its name (["bridge"], ["host"] or ["pasta"]) only
+    when it is set, since an unset mode passes no [--network], and the non-empty
+    [network.dns] list contributes its addresses in configured order,
+    length-prefixed like the lists above. Configuring any mode, even Podman's
+    own default, therefore makes a container created without it incompatible.
+
     [mounts.protected] contributes the {!Host_paths.protected_path} list, each
     source followed by its target, whenever it is non-empty. Since [.deco/] is
     protected for every workspace that contains the project root, a container

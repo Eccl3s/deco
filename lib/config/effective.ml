@@ -37,6 +37,7 @@ type workspace = {
   protect_git : bool;
 }
 
+type network = { mode : Config_types.network_mode option; dns : string list }
 type mounts = { workspace : workspace option }
 
 type hooks = Config_types.hooks = {
@@ -52,10 +53,16 @@ type t = {
   build : build;
   user : user;
   container : container;
+  network : network;
   mounts : mounts;
   hooks : hooks;
   actions : (string * string) list;
 }
+
+let network_mode_name = function
+  | Config_types.Bridge -> "bridge"
+  | Config_types.Host_network -> "host"
+  | Config_types.Pasta -> "pasta"
 
 let image_reference (image : image) = image.name ^ ":" ^ image.tag
 

@@ -1,5 +1,11 @@
 open Assemble_plan
 
+let pasta_hint =
+  "  network.mode is \"pasta\", which needs Podman 4.4 or later with passt \
+   installed.\n\
+  \  If pasta is unavailable, set network.mode to \"bridge\" or remove it in \
+   .deco/config.toml."
+
 type runner =
   Process.output -> string list -> (Process.result, Process.error) result
 
@@ -222,7 +228,15 @@ let run ?execute ?read_many
           | Some message -> fail (Conflict message)
         in
         Option.iter warn (Assemble_plan.unprotected_git loaded);
-        let* r = mutation Process.Capture (command ~image_id:image.id Create) in
+        let* r =
+          match
+            mutation Process.Capture (command ~image_id:image.id Create)
+          with
+          | Error ({ cause = Runtime message; _ } as e)
+            when loaded.effective.network.mode = Some Config.Pasta ->
+              Error { e with cause = Runtime (message ^ "\n" ^ pasta_hint) }
+          | result -> result
+        in
         let* id = created_id r in
         let* container =
           inspect_after_mutation ~image ~id ~running:false

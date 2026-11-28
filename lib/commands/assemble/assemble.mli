@@ -44,4 +44,11 @@ val run :
     started container runs [post_start], with [hook]; an already running
     container runs no hook. A failed hook stops later hooks and leaves the
     container running. Just before creating a container, the
-    {!Assemble_plan.unprotected_git} warning, if any, is passed to [warn]. *)
+    {!Assemble_plan.unprotected_git} warning, if any, is passed to [warn]. When
+    [network.mode] is [pasta] and [podman create] fails, the [Runtime] message
+    ends with {!pasta_hint} on its own lines; Deco never retries with another
+    mode. *)
+
+val pasta_hint : string
+(** Indented lines explaining that pasta networking needs Podman 4.4 or later
+    with passt installed, and how to choose another mode. *)
