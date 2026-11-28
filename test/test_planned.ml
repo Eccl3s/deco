@@ -72,3 +72,26 @@ let () =
        network.mode='pasta'\n\
        network.dns=['192.0.2.53']"
     = [])
+
+(* Planned rows are accepted in [[table]] array syntax as well as inline. *)
+let () =
+  let _, paths =
+    Result.get_ok
+      (decode
+         "[[network.ports]]\n\
+          host=3000\n\
+          container=3000\n\
+          [[mounts.volumes]]\n\
+          target='/v'\n\
+          type='tmpfs'\n\
+          [[container.secrets]]\n\
+          name='token'")
+  in
+  List.iter
+    (fun path -> assert (List.mem path paths))
+    [
+      [ "network"; "ports[0]"; "host" ];
+      [ "mounts"; "volumes[0]"; "type" ];
+      [ "container"; "secrets[0]"; "name" ];
+    ];
+  assert (Result.is_error (decode "[[network.ports]]\nhost=1\ntypo=true"))

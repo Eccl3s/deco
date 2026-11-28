@@ -92,7 +92,7 @@ let strip tree =
             | Some schema -> check (path @ [ key ]) schema value
             | None -> error (path @ [ key ]) "Unknown or unsupported key")
           fields
-    | Rows fields, Otoml.TomlArray rows ->
+    | Rows fields, (Otoml.TomlArray rows | Otoml.TomlTableArray rows) ->
         if rows = [] then report path value;
         List.iteri
           (fun index value ->
