@@ -52,3 +52,23 @@ let () =
       "::1.2.3";
       "1:2:3:4:5:6:7:1.2.3.4";
     ]
+
+let () =
+  List.iter
+    (fun value -> assert (Config.Ip_literal.is_loopback value))
+    [ "127.0.0.1"; "127.255.0.9"; "::1"; "0:0:0:0:0:0:0:1"; "::0:1"; "0::1" ];
+  List.iter
+    (fun value -> assert (not (Config.Ip_literal.is_loopback value)))
+    [
+      "0.0.0.0";
+      "128.0.0.1";
+      "10.127.0.1";
+      "::";
+      "::2";
+      "1::1";
+      "::ffff:127.0.0.1";
+      "fe80::1";
+      "localhost";
+      "127.1";
+      "";
+    ]

@@ -13,14 +13,14 @@ let () =
     Config.Decode.planned_settings
       "project.name='example'\n\
        container.namespaces.pid='host'\n\
-       network.ports=[{host=8080,container=80}]\n\
+       mounts.volumes=[{target='/cache',size=64}]\n\
        hooks.post_create='supported-not-listed'\n\
        actions={supported='not listed'}\n\
        container.name='supported-not-listed'"
     = [
         ([ "container"; "namespaces"; "pid" ], "\"host\"");
-        ([ "network"; "ports[0]"; "container" ], "80");
-        ([ "network"; "ports[0]"; "host" ], "8080");
+        ([ "mounts"; "volumes[0]"; "size" ], "64");
+        ([ "mounts"; "volumes[0]"; "target" ], "\"/cache\"");
       ]);
   assert (Config.Decode.planned_settings "not = [toml" = []);
   List.iter
@@ -45,16 +45,14 @@ let () =
   let _, paths =
     Result.get_ok
       (decode
-         "network.ports=[{host=999999,container=1}]\n\
-          mounts.volumes=[{source='/missing/path',target='/volume'}]\n\
+         "mounts.volumes=[{source='/missing/path',target='/volume'}]\n\
           container.secrets=[{name='unavailable'}]\n\
           hooks.pre_stop='supported'")
   in
-  assert (List.mem [ "network"; "ports[0]"; "host" ] paths);
   assert (List.mem [ "mounts"; "volumes[0]"; "source" ] paths);
   assert (
     Result.is_ok
-      (decode "container.namespaces.pid='future-mode'\nnetwork.ports=[]"))
+      (decode "container.namespaces.pid='future-mode'\nmounts.volumes=[]"))
 
 (* Security options and the environment are supported settings, so they are no
    longer listed. *)
@@ -70,7 +68,8 @@ let () =
        container.cap_drop=['ALL']\n\
        container.security_options=['label=disable']\n\
        network.mode='pasta'\n\
-       network.dns=['192.0.2.53']"
+       network.dns=['192.0.2.53']\n\
+       network.ports=[{host=3000,container=3000}]"
     = [])
 
 (* Planned rows are accepted in [[table]] array syntax as well as inline. *)
@@ -78,10 +77,7 @@ let () =
   let _, paths =
     Result.get_ok
       (decode
-         "[[network.ports]]\n\
-          host=3000\n\
-          container=3000\n\
-          [[mounts.volumes]]\n\
+         "[[mounts.volumes]]\n\
           target='/v'\n\
           type='tmpfs'\n\
           [[container.secrets]]\n\
@@ -90,8 +86,6 @@ let () =
   List.iter
     (fun path -> assert (List.mem path paths))
     [
-      [ "network"; "ports[0]"; "host" ];
-      [ "mounts"; "volumes[0]"; "type" ];
-      [ "container"; "secrets[0]"; "name" ];
+      [ "mounts"; "volumes[0]"; "type" ]; [ "container"; "secrets[0]"; "name" ];
     ];
-  assert (Result.is_error (decode "[[network.ports]]\nhost=1\ntypo=true"))
+  assert (Result.is_error (decode "[[mounts.volumes]]\ntarget='/v'\ntypo=true"))

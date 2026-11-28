@@ -194,3 +194,37 @@ let () =
   in
   assert (n.mode = Some Config.Pasta);
   assert (n.dns = [ "9.9.9.9"; "1.1.1.1" ])
+
+(* Ports default to TCP on 127.0.0.1 and keep configured order; the publish
+   value brackets IPv6 binds. *)
+let () =
+  assert ((resolve (decode "")).network.ports = []);
+  let ports =
+    (resolve
+       (decode
+          "network.ports=[{host=3000,container=80},\n\
+          \  {host=5353,container=53,protocol='udp',bind='::1'},\n\
+          \  {host=8080,container=8080,bind='0.0.0.0'}]"))
+      .network
+      .ports
+  in
+  assert (
+    ports
+    = [
+        {
+          host = 3000;
+          container = 80;
+          protocol = Config.Tcp;
+          bind = "127.0.0.1";
+        };
+        { host = 5353; container = 53; protocol = Config.Udp; bind = "::1" };
+        {
+          host = 8080;
+          container = 8080;
+          protocol = Config.Tcp;
+          bind = "0.0.0.0";
+        };
+      ]);
+  assert (
+    List.map Config.Effective.publish_value ports
+    = [ "127.0.0.1:3000:80/tcp"; "[::1]:5353:53/udp"; "0.0.0.0:8080:8080/tcp" ])

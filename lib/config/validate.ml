@@ -168,7 +168,44 @@ let check (config : Config_types.t) =
             error
               [ "network"; Printf.sprintf "dns[%d]" index ]
               "Expected a literal IPv4 or IPv6 address")
-        dns)
+        dns;
+      let ports = Option.value ~default:[] network.ports in
+      let entry index = [ "network"; Printf.sprintf "ports[%d]" index ] in
+      List.iteri
+        (fun index (port : port) ->
+          List.iter
+            (fun (key, value) ->
+              if value < 1 || value > 65535 then
+                error (entry index @ [ key ]) "Expected a port in 1-65535")
+            [ ("host", port.host); ("container", port.container) ];
+          Option.iter
+            (fun bind ->
+              if not (Ip_literal.is_ip bind) then
+                error
+                  (entry index @ [ "bind" ])
+                  "Expected a literal IPv4 or IPv6 address")
+            port.bind;
+          (* Binds are compared as written: "::1" and "0:0::1" differ. *)
+          let key (p : port) =
+            ( Option.value ~default:"127.0.0.1" p.bind,
+              p.host,
+              Option.value ~default:Tcp p.protocol )
+          in
+          match
+            List.find_index
+              (fun (earlier : port) -> key earlier = key port)
+              (List.filteri (fun i _ -> i < index) ports)
+          with
+          | Some first ->
+              error (entry index)
+                (Printf.sprintf
+                   "Duplicates network.ports[%d]: same bind, host and protocol"
+                   first)
+          | None -> ())
+        ports;
+      if network.mode = Some Host_network && ports <> [] then
+        error [ "network"; "ports" ]
+          "Must be absent or empty when network.mode is \"host\"")
     config.network;
   Option.iter
     (fun (mounts : mounts) ->

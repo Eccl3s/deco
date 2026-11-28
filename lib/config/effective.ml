@@ -37,7 +37,19 @@ type workspace = {
   protect_git : bool;
 }
 
-type network = { mode : Config_types.network_mode option; dns : string list }
+type port = {
+  host : int;
+  container : int;
+  protocol : Config_types.protocol;
+  bind : string;
+}
+
+type network = {
+  mode : Config_types.network_mode option;
+  dns : string list;
+  ports : port list;
+}
+
 type mounts = { workspace : workspace option }
 
 type hooks = Config_types.hooks = {
@@ -63,6 +75,17 @@ let network_mode_name = function
   | Config_types.Bridge -> "bridge"
   | Config_types.Host_network -> "host"
   | Config_types.Pasta -> "pasta"
+
+let protocol_name = function
+  | Config_types.Tcp -> "tcp"
+  | Config_types.Udp -> "udp"
+
+let publish_value (port : port) =
+  let bind =
+    if String.contains port.bind ':' then "[" ^ port.bind ^ "]" else port.bind
+  in
+  Printf.sprintf "%s:%d:%d/%s" bind port.host port.container
+    (protocol_name port.protocol)
 
 let image_reference (image : image) = image.name ^ ":" ^ image.tag
 

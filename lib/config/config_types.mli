@@ -19,11 +19,11 @@
 
     Tables from the v1 specification that the current commands do not need are
     intentionally not modelled yet: [[container.namespaces]],
-    [[container.secrets]], [[network.ports]] and [[mounts.volumes]]. User modes
-    ["host-user"] and ["root"] are also deferred. Future parsing must reject
-    deferred features rather than silently ignore them. Generated templates will
-    explicitly select ["keep-id"] with account ["dev"]; omitted user
-    configuration retains the v1 ["image"] default. *)
+    [[container.secrets]] and [[mounts.volumes]]. User modes ["host-user"] and
+    ["root"] are also deferred. Future parsing must reject deferred features
+    rather than silently ignore them. Generated templates will explicitly select
+    ["keep-id"] with account ["dev"]; omitted user configuration retains the v1
+    ["image"] default. *)
 
 (** User identity strategy from [[user.mode]]. *)
 type user_mode =
@@ -46,6 +46,18 @@ type network_mode =
   | Bridge  (** TOML ["bridge"]: an engine-managed network namespace. *)
   | Host_network  (** TOML ["host"]: share the host network namespace. *)
   | Pasta  (** TOML ["pasta"]: Podman's pasta user-mode networking. *)
+
+(** Transport protocol of a published port. *)
+type protocol = Tcp  (** TOML ["tcp"]. *) | Udp  (** TOML ["udp"]. *)
+
+type port = {
+  host : int;  (** Required host port to listen on. *)
+  container : int;  (** Required port inside the container. *)
+  protocol : protocol option;  (** Default [Tcp]. *)
+  bind : string option;
+      (** Host address to listen on, as an IP literal; default ["127.0.0.1"]. *)
+}
+(** One [[[network.ports]]] entry. *)
 
 type project = {
   name : string;
@@ -130,8 +142,10 @@ type network = {
           default applies (a deviation from the v1 ["bridge"] default). *)
   dns : string list option;
       (** DNS server addresses, as IP literals, in configured order. *)
+  ports : port list option;
+      (** [[[network.ports]]] entries in configured order. *)
 }
-(** The [[network]] table, without the still-planned [[network.ports]]. *)
+(** The [[network]] table. *)
 
 type mounts = {
   workspace : workspace option;

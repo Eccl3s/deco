@@ -128,7 +128,7 @@ let () =
   let with_network mode dns =
     {
       loaded with
-      effective = { loaded.effective with network = { mode; dns } };
+      effective = { loaded.effective with network = { mode; dns; ports = [] } };
     }
   in
   let pasta = with_network (Some Config.Pasta) [] in

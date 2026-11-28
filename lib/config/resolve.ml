@@ -103,6 +103,20 @@ let apply (config : Config_types.t) =
                   get config.network
                     (fun (network : Config_types.network) -> network.dns)
                     [];
+                ports =
+                  List.map
+                    (fun (port : Config_types.port) ->
+                      Effective.
+                        {
+                          host = port.host;
+                          container = port.container;
+                          protocol =
+                            Option.value ~default:Config_types.Tcp port.protocol;
+                          bind = Option.value ~default:"127.0.0.1" port.bind;
+                        })
+                    (get config.network
+                       (fun (network : Config_types.network) -> network.ports)
+                       []);
               };
             mounts = { workspace };
             hooks =

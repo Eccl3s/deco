@@ -51,3 +51,25 @@ let is_ipv6 s =
         | _ -> false)
 
 let is_ip s = is_ipv4 s || is_ipv6 s
+
+(* The eight 16-bit groups of a valid IPv6 literal without an embedded IPv4
+   part, with "::" expanded. *)
+let ipv6_groups s =
+  let split run = if run = "" then [] else String.split_on_char ':' run in
+  let groups =
+    match find_double_colon s 0 with
+    | None -> split s
+    | Some i ->
+        let head = split (String.sub s 0 i)
+        and tail = split (String.sub s (i + 2) (String.length s - i - 2)) in
+        head
+        @ List.init (8 - List.length head - List.length tail) (fun _ -> "0")
+        @ tail
+  in
+  List.map (fun g -> int_of_string ("0x" ^ g)) groups
+
+let is_loopback s =
+  (is_ipv4 s && String.starts_with ~prefix:"127." s)
+  || is_ipv6 s
+     && (not (String.contains s '.'))
+     && ipv6_groups s = [ 0; 0; 0; 0; 0; 0; 0; 1 ]
