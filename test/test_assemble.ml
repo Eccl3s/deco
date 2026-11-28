@@ -1181,3 +1181,66 @@ let () =
          host_paths = { loaded.host_paths with git_protection = Disabled };
        });
   assert (!events = [ "create" ])
+
+(* A failed create under pasta networking explains what pasta needs; other
+   modes report Podman's error as it is. *)
+let () =
+  let loaded text : Config_loader.t =
+    let source =
+      Result.get_ok
+        (Config.Decode.from_string ("project.name='example'\n" ^ text))
+    in
+    {
+      ignored_paths = [];
+      contents = "";
+      source;
+      effective = Result.get_ok (Config.Resolve.apply source);
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+        };
+      identity = Image;
+    }
+  in
+  let execute _ argv =
+    let ok stdout =
+      Ok { Process.status = Unix.WEXITED 0; stdout; stderr = "" }
+    in
+    match argv with
+    | [ "podman"; "--remote=false"; "version" ] -> ok ""
+    | [ "podman"; "--remote=false"; "image"; "inspect"; "--"; _ ] ->
+        ok
+          {|[{"Id":"iid","Labels":{"dev.deco.managed":"true","dev.deco.project":"example","dev.deco.project-root":"/project"},"Config":{"User":"","WorkingDir":"/"}}]|}
+    | [ "podman"; "--remote=false"; "container"; "inspect"; "--"; _ ] ->
+        Ok { Process.status = Unix.WEXITED 125; stdout = ""; stderr = "" }
+    | [ "podman"; "--remote=false"; "container"; "exists"; "--"; _ ] ->
+        Ok { Process.status = Unix.WEXITED 1; stdout = ""; stderr = "" }
+    | "podman" :: "--remote=false" :: "create" :: _ ->
+        Ok
+          {
+            Process.status = Unix.WEXITED 125;
+            stdout = "";
+            stderr = "Error: could not find pasta\n";
+          }
+    | _ -> failwith ("Unexpected command: " ^ String.concat " " argv)
+  in
+  let failure text =
+    match Assemble.run ~execute (loaded text) with
+    | Error { cause = Runtime message; completed = [] } -> message
+    | _ -> assert false
+  in
+  let podman = "exit 125: Error: could not find pasta" in
+  assert (failure "network.mode='pasta'" = podman ^ "\n" ^ Assemble.pasta_hint);
+  assert (
+    String.starts_with ~prefix:"  network.mode is \"pasta\"" Assemble.pasta_hint);
+  List.iter
+    (fun text -> assert (failure text = podman))
+    [ ""; "network.mode='bridge'"; "network.mode='host'" ]
