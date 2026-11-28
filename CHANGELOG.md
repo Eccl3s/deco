@@ -55,13 +55,23 @@ releases may change behaviour.
   particular, the templates' `mode = "pasta"` now takes effect. Unlike the v1
   specification, an omitted mode passes no `--network`, so Podman's default
   applies. DNS entries must be literal IP addresses. Both contribute to
-  `dev.deco.create-digest`. `network.ports` is still accepted and ignored.
+  `dev.deco.create-digest`.
 - When `podman create` fails with `mode = "pasta"`, the error notes that pasta
   needs Podman 4.4 or later with passt installed.
 - `deco info` reports the network in a `Network` section, which replaces
   `DNS`, and a JSON `network` object with `mode` (`null` when unset) and
   `dns`; the top-level `dns` field is now filled. The `deco trust` review
   shows the mode and DNS servers, flagging `host` networking.
+- Published ports: `[[network.ports]]` entries are validated and passed to
+  `podman create` as `--publish=BIND:HOST:CONTAINER/PROTOCOL`, binding to
+  `127.0.0.1` over TCP unless configured otherwise. Ports must be in 1-65535,
+  `bind` must be a literal IP address, two entries must not share a bind,
+  host port and protocol, and ports are rejected with `mode = "host"`.
+  Earlier releases accepted them but did not apply them. They contribute to
+  `dev.deco.create-digest`.
+- `deco info` reports the configured ports, which were always empty, and the
+  `deco trust` review lists them in a `Ports` section, flagging ports bound to
+  a non-loopback address.
 
 ### Changed
 
@@ -96,6 +106,8 @@ releases may change behaviour.
   Ubuntu 22.04's 3.4, cannot use pasta: on such hosts, set
   `mode = "bridge"` or remove the key from `.deco/config.toml`, then approve
   the change with `deco trust`.
+- Containers whose configuration sets `[[network.ports]]` are incompatible
+  until `deco refresh` recreates them with the ports published.
 - Every container with a workspace is now incompatible until `deco refresh`
   recreates it with the read-only `.deco/` (and `.git`) mounts. Inside the
   container, Git commands that write to the repository, such as `git commit`,
