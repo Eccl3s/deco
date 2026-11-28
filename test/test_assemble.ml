@@ -123,6 +123,39 @@ let () =
       (digest
          (Create_settings.of_loaded (with_environment [ ("TOKEN", "new") ])))
     = []);
+  (* A container created with another network mode or DNS servers needs
+     recreating, and so does one created before a mode was configured. *)
+  let with_network mode dns =
+    {
+      loaded with
+      effective = { loaded.effective with network = { mode; dns } };
+    }
+  in
+  let pasta = with_network (Some Config.Pasta) [] in
+  assert (Container_runtime.incompatibilities pasta image current = [ settings ]);
+  assert (
+    Container_runtime.incompatibilities pasta image
+      { current with labels = List.remove_assoc Create_settings.label c.labels }
+    = [ settings ]);
+  assert (
+    Container_runtime.incompatibilities
+      (with_network (Some Config.Bridge) [])
+      image
+      (digest (Create_settings.of_loaded pasta))
+    = [ settings ]);
+  assert (
+    Container_runtime.incompatibilities pasta image
+      (digest (Create_settings.of_loaded pasta))
+    = []);
+  assert (
+    Container_runtime.incompatibilities
+      (with_network None [ "1.1.1.1" ])
+      image
+      (digest (Create_settings.of_loaded (with_network None [ "9.9.9.9" ])))
+    = [ settings ]);
+  assert (
+    Container_runtime.incompatibilities (with_network None []) image current
+    = []);
   (* Reported after the field-by-field checks. *)
   assert (
     Container_runtime.incompatibilities loaded image
