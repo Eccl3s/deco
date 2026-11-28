@@ -104,7 +104,14 @@ type mount = {
           workspace mount. *)
 }
 
-type port = { host : int; container : int; protocol : string; bind : string }
+type port = {
+  host : int;
+  container : int;
+  protocol : string;  (** [tcp] or [udp]. *)
+  bind : string;  (** The host address as configured, without brackets. *)
+}
+(** A configured [[[network.ports]]] entry with its defaults applied, like
+    {!security} taken from the configuration rather than the container. *)
 
 type trust = {
   state : string;  (** [trusted], [changed] or [untrusted]. *)
@@ -137,8 +144,8 @@ type report = {
 }
 (** [hooks] names the configured lifecycle hooks in execution order:
     [post_create], [post_start], [pre_enter], [pre_stop]. [actions] names the
-    configured actions sorted by name. [ports] is always empty until that
-    setting is implemented. *)
+    configured actions sorted by name. [ports] lists the published ports in
+    configured order. *)
 
 val state_of_podman : string -> string
 (** Simplify a Podman state: [running] stays [running]; [created], [configured],
