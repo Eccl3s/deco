@@ -324,6 +324,9 @@ Otherwise, Deco prints a review to stdout containing:
    - every configured `[container.resources]` limit, listed without a flag
      because limits restrict the container rather than weaken its isolation;
    - `network.mode`, flagging `host`, and the `network.dns` servers;
+   - every `[[network.ports]]` entry, flagging any whose `bind` address is not
+     a loopback address (`127.0.0.0/8` or `::1`), because the port is then
+     reachable from other hosts;
    - every bind mount whose canonical source is outside the project root, with
      read-write mounts flagged;
    - the workspace protection states reported by `deco info` as `protection`,
