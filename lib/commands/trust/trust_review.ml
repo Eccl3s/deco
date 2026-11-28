@@ -99,6 +99,20 @@ let render ~now (status : Trust.status) (loaded : Config_loader.t) =
           if index = 0 then field "Env files" value
           else line "  %-15s %s" "" value)
         files);
+  (* Host networking shares the host's network namespace, so it is flagged. *)
+  section false "Network";
+  field "Mode"
+    (match effective.network.mode with
+    | None -> "Podman default"
+    | Some mode ->
+        flag
+          (mode = Config.Host_network)
+          "removes network isolation"
+          (Config.Effective.network_mode_name mode));
+  field "DNS"
+    (match effective.network.dns with
+    | [] -> "none"
+    | servers -> String.concat ", " (List.map safe servers));
   section false "Mounts";
   (match (effective.mounts.workspace, host.workspace_source) with
   | Some workspace, Some source ->
