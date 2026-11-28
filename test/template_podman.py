@@ -7,6 +7,7 @@ import pty
 import select
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -270,6 +271,55 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
         deco('--project-dir',str(root),'refresh','--keep-image')
         assert network_mode()=='pasta' and running()
         assert '192.0.2.53' not in nameservers()
+        # Published ports: a loopback port reaches a listener in the container
+        # and needs a refresh to add or remove. The host port is picked free.
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1',0)); host_port=probe.getsockname()[1]
+        config_path.write_text(originals[config_path].decode()
+            +'\n[[network.ports]]\nhost = %d\ncontainer = 8080\n'%host_port)
+        result=deco('--project-dir',str(root),'validate')
+        assert 'Ignored planned settings' not in result.stdout,result.stdout
+        review=deco('--project-dir',str(root),'trust','--yes').stdout
+        assert 'Ports\n  127.0.0.1:%d -> 8080/tcp\n'%host_port in review,review
+        result=in_container('true')
+        assert result.returncode==4 and 'run deco refresh' in result.stderr,result
+        report=info('--project-dir',str(root))
+        assert report['ports']==[{'host':host_port,'container':8080,'protocol':'tcp','bind':'127.0.0.1'}],report
+        assert report['container']['compatible'] is False,report
+        result=deco('--project-dir',str(root),'refresh','--keep-image','--dry-run')
+        assert '--publish=127.0.0.1:%d:8080/tcp'%host_port in result.stdout,result.stdout
+        deco('--project-dir',str(root),'refresh','--keep-image')
+        assert running() and info('--project-dir',str(root))['container']['compatible'] is True
+        mapping=podman('port','--',container).stdout.split('\n')
+        assert '8080/tcp -> 127.0.0.1:%d'%host_port in mapping,mapping
+        listener=subprocess.Popen([binary,'--project-dir',str(root),'exec','--','perl','-MIO::Socket::INET','-e',
+            '$s=IO::Socket::INET->new(LocalAddr=>"0.0.0.0",LocalPort=>8080,Listen=>1,ReuseAddr=>1) or die $!;'
+            '$c=$s->accept; print $c "deco-port\\n"; close $c'],
+            stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env)
+        try:
+            # pasta may accept before the listener is up, then drop the
+            # connection, so retry until the listener answers.
+            reply=b''; deadline=time.monotonic()+60
+            while reply!=b'deco-port\n' and time.monotonic()<deadline:
+                try:
+                    with socket.create_connection(('127.0.0.1',host_port),timeout=5) as client:
+                        reply=client.recv(64)
+                except OSError:
+                    reply=b''
+                if reply!=b'deco-port\n': time.sleep(0.5)
+            assert reply==b'deco-port\n',reply
+            assert listener.wait(timeout=60)==0,listener.communicate()
+        finally:
+            if listener.poll() is None:
+                listener.kill(); listener.wait()
+        # Removing the port needs a refresh, which stops publishing it.
+        config_path.write_bytes(originals[config_path])
+        result=in_container('true')
+        assert result.returncode==4 and 'run deco refresh' in result.stderr,result
+        deco('--project-dir',str(root),'refresh','--keep-image')
+        assert podman('port','--',container).stdout.strip()==''
+        with socket.socket() as probe:
+            assert probe.connect_ex(('127.0.0.1',host_port))!=0
         # Lifecycle hooks: each appends its name to a marker in the workspace,
         # which the hooks see as their working directory.
         hook_names=['post_create','post_start','pre_enter','pre_stop']

@@ -288,7 +288,16 @@ let build ~trust (loaded : Config_loader.t) observed =
         mode = Option.map Config.Effective.network_mode_name e.network.mode;
         dns = e.network.dns;
       };
-    ports = [];
+    ports =
+      List.map
+        (fun (p : Config.Effective.port) ->
+          {
+            host = p.host;
+            container = p.container;
+            protocol = Config.Effective.protocol_name p.protocol;
+            bind = p.bind;
+          })
+        e.network.ports;
     hooks = List.map fst (Config.Effective.configured_hooks e.hooks);
     actions = List.map fst e.actions;
   }
@@ -550,7 +559,11 @@ let render_human ~now ~ignored r =
   field "DNS" (list r.network.dns);
   items "Ports"
     (fun (p : port) ->
-      Printf.sprintf "%s:%d -> %d/%s" (safe p.bind) p.host p.container
+      (* An IPv6 bind is bracketed so the port is not read as part of it. *)
+      let bind =
+        if String.contains p.bind ':' then "[" ^ p.bind ^ "]" else p.bind
+      in
+      Printf.sprintf "%s:%d -> %d/%s" (safe bind) p.host p.container
         (safe p.protocol))
     r.ports;
   items "Hooks" safe r.hooks;

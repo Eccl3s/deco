@@ -88,6 +88,7 @@ let () =
       ports =
         [
           { host = 8080; container = 80; protocol = "tcp"; bind = "127.0.0.1" };
+          { host = 5353; container = 53; protocol = "udp"; bind = "::1" };
         ];
       hooks = [ "post_start" ];
       actions = [ "test" ];
@@ -163,6 +164,7 @@ Network
 
 Ports
   127.0.0.1:8080 -> 80/tcp
+  [::1]:5353 -> 53/udp
 
 Hooks
   post_start

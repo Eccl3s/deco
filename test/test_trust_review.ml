@@ -95,6 +95,9 @@ let () =
             "  Mode:           Podman default";
             "  DNS:            none";
             "";
+            "Ports";
+            "  none";
+            "";
             "Mounts";
             "  Workspace:      none";
             "  Protect .deco:  not-applicable";
@@ -178,6 +181,8 @@ let () =
            Network\n\
           \  Mode:           host  [removes network isolation]\n\
           \  DNS:            none\n\n\
+           Ports\n\
+          \  none\n\n\
            Mounts\n";
           "  Workspace:      " ^ outside
           ^ " -> /workspace (read-write)  [outside the project]\n";
@@ -245,6 +250,32 @@ let () =
               Network\n\
              \  Mode:           pasta\n\
              \  DNS:            9.9.9.9, 2606:4700:4700::1111\n\n\
+              Ports\n\
+             \  none\n\n\
+              Mounts\n")
+      then failwith review;
+      (* Loopback ports are listed unflagged; any other bind is flagged. *)
+      let root = Filename.concat temp "published" in
+      let loaded, status =
+        project root
+          "project.name='published'\n\
+           network.ports=[{host=3000,container=3000},\n\
+          \  {host=5353,container=53,protocol='udp',bind='::1'},\n\
+          \  {host=8080,container=80,bind='0.0.0.0'},\n\
+          \  {host=8443,container=443,bind='::'},\n\
+          \  {host=9000,container=9000,bind='192.168.1.10'}]\n"
+      in
+      let review = Deco.Trust_review.render ~now:0. status loaded in
+      if
+        not
+          (contains review
+             "\n\
+              Ports\n\
+             \  127.0.0.1:3000 -> 3000/tcp\n\
+             \  [::1]:5353 -> 53/udp\n\
+             \  0.0.0.0:8080 -> 80/tcp  [reachable from the network]\n\
+             \  [::]:8443 -> 443/tcp  [reachable from the network]\n\
+             \  192.168.1.10:9000 -> 9000/tcp  [reachable from the network]\n\n\
               Mounts\n")
       then failwith review;
       (* A workspace inside the project is not flagged. *)

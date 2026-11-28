@@ -14,3 +14,8 @@ val is_ipv6 : string -> bool
 
 val is_ip : string -> bool
 (** [is_ipv4 s || is_ipv6 s]. *)
+
+val is_loopback : string -> bool
+(** Whether a valid literal is a loopback address: IPv4 [127.0.0.0/8], or the
+    IPv6 address [::1] in any spelling ([0:0:0:0:0:0:0:1], [::0:1]). Invalid
+    literals and IPv4-mapped addresses such as [::ffff:127.0.0.1] are not. *)

@@ -270,6 +270,44 @@ let () =
     "dns": [ "9.9.9.9", "2606:4700:4700::1111" ]
   },
   "dns": [ "9.9.9.9", "2606:4700:4700::1111" ],|});
+  (* Published ports keep configured order with defaults applied; JSON
+     reports the bind address without brackets. *)
+  let run, _ = fake (ok (container "running")) in
+  let published =
+    collect
+      ~loaded:
+        (load
+           "[project]\n\
+            name = 'example'\n\
+            [[network.ports]]\n\
+            host = 3000\n\
+            container = 80\n\
+            [[network.ports]]\n\
+            host = 5353\n\
+            container = 53\n\
+            protocol = 'udp'\n\
+            bind = '::1'\n")
+      run
+  in
+  assert (
+    published.ports
+    = [
+        { host = 3000; container = 80; protocol = "tcp"; bind = "127.0.0.1" };
+        { host = 5353; container = 53; protocol = "udp"; bind = "::1" };
+      ]);
+  let ports_json = Info.render_json published in
+  if
+    not
+      (contains ports_json
+         {|"ports": [
+    { "host": 3000, "container": 80, "protocol": "tcp", "bind": "127.0.0.1" },
+    { "host": 5353, "container": 53, "protocol": "udp", "bind": "::1" }
+  ],|})
+  then failwith ports_json;
+  let ports_human = Info.render_human ~now:0. ~ignored:[] published in
+  assert (
+    contains ports_human
+      "\nPorts\n  127.0.0.1:3000 -> 80/tcp\n  [::1]:5353 -> 53/udp\n");
   let human = Info.render_human ~now:0. ~ignored:[] networked in
   assert (contains human "\nNetwork\n  Mode:        pasta\n");
   assert (contains human "  DNS:         9.9.9.9, 2606:4700:4700::1111\n");

@@ -49,11 +49,19 @@ type workspace = {
           read-only. The project's [.deco/] is always protected. *)
 }
 
+type port = {
+  host : int;
+  container : int;
+  protocol : Config_types.protocol;  (** [Tcp] when omitted. *)
+  bind : string;  (** ["127.0.0.1"] when omitted. *)
+}
+
 type network = {
   mode : Config_types.network_mode option;
       (** [None] when omitted: Deco passes no [--network], so Podman's default
           applies. *)
   dns : string list;  (** Empty when omitted; keeps the configured order. *)
+  ports : port list;  (** Empty when omitted; keeps the configured order. *)
 }
 
 type mounts = { workspace : workspace option }
@@ -87,6 +95,14 @@ val image_reference : image -> string
 val network_mode_name : Config_types.network_mode -> string
 (** The TOML spelling of a network mode, which is also the value Podman takes
     for [--network]: ["bridge"], ["host"] or ["pasta"]. *)
+
+val protocol_name : Config_types.protocol -> string
+(** ["tcp"] or ["udp"]. *)
+
+val publish_value : port -> string
+(** The [podman create --publish] value for a port:
+    [BIND:HOST:CONTAINER/PROTOCOL], with an IPv6 bind address in brackets, as in
+    ["[::1]:3000:3000/tcp"]. *)
 
 val configured_hooks : hooks -> (string * string) list
 (** The configured hooks as [(key, command)] pairs in execution order:

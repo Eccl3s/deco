@@ -113,6 +113,26 @@ let render ~now (status : Trust.status) (loaded : Config_loader.t) =
     (match effective.network.dns with
     | [] -> "none"
     | servers -> String.concat ", " (List.map safe servers));
+  (* A port bound to anything but loopback accepts connections from other
+     hosts. *)
+  section false "Ports";
+  (match effective.network.ports with
+  | [] -> line "  none"
+  | ports ->
+      List.iter
+        (fun (port : Config.Effective.port) ->
+          let bind =
+            if String.contains port.bind ':' then "[" ^ port.bind ^ "]"
+            else port.bind
+          in
+          line "  %s"
+            (flag
+               (not (Config.Ip_literal.is_loopback port.bind))
+               "reachable from the network"
+               (Printf.sprintf "%s:%d -> %d/%s" (safe bind) port.host
+                  port.container
+                  (Config.Effective.protocol_name port.protocol))))
+        ports);
   section false "Mounts";
   (match (effective.mounts.workspace, host.workspace_source) with
   | Some workspace, Some source ->

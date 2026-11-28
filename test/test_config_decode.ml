@@ -289,3 +289,58 @@ let () =
       "network.dns=[1]";
       "network=[]";
     ]
+
+(* [[network.ports]] decodes inline or as an array of tables; host and
+   container are required in each row. *)
+let () =
+  let ports text =
+    Option.get (Option.get (ok ("project.name='x'\n" ^ text)).network).ports
+  in
+  let expected =
+    Config.
+      [
+        { host = 3000; container = 3000; protocol = None; bind = None };
+        { host = 5353; container = 53; protocol = Some Udp; bind = Some "::1" };
+      ]
+  in
+  assert (
+    ports
+      "network.ports=[{host=3000,container=3000},\n\
+      \  {host=5353,container=53,protocol='udp',bind='::1'}]"
+    = expected);
+  assert (
+    ports
+      "[[network.ports]]\n\
+       host=3000\n\
+       container=3000\n\
+       [[network.ports]]\n\
+       host=5353\n\
+       container=53\n\
+       protocol='udp'\n\
+       bind='::1'"
+    = expected);
+  assert (ports "network.ports=[]" = []);
+  let schema_paths text =
+    List.filter_map
+      (function Config.Decode.Schema_error e -> Some e.path | _ -> None)
+      (bad ("project.name='x'\n" ^ text))
+  in
+  List.iter
+    (fun (text, path) ->
+      let paths = schema_paths text in
+      if not (List.mem path paths) then failwith text)
+    [
+      ("network.ports=[{container=1}]", [ "network"; "ports[0]"; "host" ]);
+      ( "network.ports=[{host=1,container=1},{host=1}]",
+        [ "network"; "ports[1]"; "container" ] );
+      ( "network.ports=[{host='1',container=1}]",
+        [ "network"; "ports[0]"; "host" ] );
+      ( "network.ports=[{host=1,container=1,protocol='sctp'}]",
+        [ "network"; "ports[0]"; "protocol" ] );
+      ( "network.ports=[{host=1,container=1,typo=true}]",
+        [ "network"; "ports[0]"; "typo" ] );
+      ("network.ports={host=1,container=1}", [ "network"; "ports" ]);
+      ("network.ports=[1]", [ "network"; "ports[0]" ]);
+      ( "[[network.ports]]\nhost=1\ncontainer=1\nbind=1",
+        [ "network"; "ports[0]"; "bind" ] );
+    ]

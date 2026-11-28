@@ -84,6 +84,12 @@ let from_string_with_ignored input =
                     (List.map (fun (key, _) -> Printf.sprintf "%S" key) choices)));
             None)
   in
+  let integer path = function
+    | Otoml.TomlInteger n -> Some n
+    | _ ->
+        error path "Expected an integer";
+        None
+  in
   let id path = function
     | Otoml.TomlInteger n -> Some (Id n)
     | Otoml.TomlString "host" -> Some Host
@@ -115,6 +121,24 @@ let from_string_with_ignored input =
   in
   let record allowed make path value =
     Option.map (make path) (table path allowed value)
+  in
+  (* An array of tables, written inline ([key = [{...}]]) or as [[key]]
+     sections. Each row is decoded at [key[index]]; rows that fail to decode
+     are dropped after recording their errors. *)
+  let rows decode path value =
+    let row index =
+      match List.rev path with
+      | key :: rest -> List.rev rest @ [ Printf.sprintf "%s[%d]" key index ]
+      | [] -> invalid_arg "Config.Decode: rows at the top level"
+    in
+    match value with
+    | Otoml.TomlArray values | Otoml.TomlTableArray values ->
+        Some
+          (List.filter_map Fun.id
+             (List.mapi (fun i v -> decode (row i) v) values))
+    | _ ->
+        error path "Expected an array of tables";
+        None
   in
   let required_record allowed make path value =
     Option.bind (table path allowed value) (make path)
@@ -206,7 +230,20 @@ let from_string_with_ignored input =
           target)
   in
   let network =
-    record [ "mode"; "dns" ] (fun p f ->
+    let port =
+      required_record [ "host"; "container"; "protocol"; "bind" ] (fun p f ->
+          let host = required p f "host" integer in
+          let container = required p f "container" integer in
+          let protocol =
+            field p f "protocol" (enum [ ("tcp", Tcp); ("udp", Udp) ])
+          in
+          let bind = field p f "bind" string in
+          match (host, container) with
+          | Some host, Some container ->
+              Some { host; container; protocol; bind }
+          | _ -> None)
+    in
+    record [ "mode"; "dns"; "ports" ] (fun p f ->
         {
           mode =
             field p f "mode"
@@ -215,6 +252,7 @@ let from_string_with_ignored input =
                    ("bridge", Bridge); ("host", Host_network); ("pasta", Pasta);
                  ]);
           dns = field p f "dns" strings;
+          ports = field p f "ports" (rows port);
         })
   in
   let mounts =

@@ -248,5 +248,10 @@ let () =
       in
       assert (contains text "--network=pasta \\\n");
       assert (contains text "--dns=192.0.2.53 \\\n");
-      assert (not (contains (plan "" keep_image) "--network")))
+      assert (not (contains (plan "" keep_image) "--network"));
+      let text =
+        plan "[[network.ports]]\nhost = 3000\ncontainer = 80\n" keep_image
+      in
+      assert (contains text "--publish=127.0.0.1:3000:80/tcp \\\n");
+      assert (not (contains (plan "" keep_image) "--publish")))
     [ false; true ]

@@ -293,3 +293,49 @@ let () =
       ]
   in
   assert (List.length (List.sort_uniq compare all) = List.length all)
+
+(* Published ports contribute their publish values in configured order, only
+   when configured; explicit defaults hash like omitted ones. *)
+let () =
+  let prefixed values =
+    String.concat ""
+      (List.map
+         (fun v ->
+           let b = Bytes.create 8 in
+           Bytes.set_int64_be b 0 (Int64.of_int (String.length v));
+           Bytes.to_string b ^ v)
+         values)
+  in
+  let fields text =
+    Create_settings.fields (load ("project.name='x'\n" ^ text))
+  in
+  let digest text =
+    Create_settings.of_loaded (load ("project.name='x'\n" ^ text))
+  in
+  assert (fields "network.ports=[]" = []);
+  assert (
+    fields
+      "network.ports=[{host=3000,container=80},{host=53,container=53,protocol='udp',bind='::1'}]"
+    = [
+        ( "network.ports",
+          prefixed [ "127.0.0.1:3000:80/tcp"; "[::1]:53:53/udp" ] );
+      ]);
+  assert (
+    digest "network.ports=[{host=3000,container=80}]"
+    = digest
+        "network.ports=[{host=3000,container=80,protocol='tcp',bind='127.0.0.1'}]");
+  let all =
+    List.map digest
+      [
+        "";
+        "network.ports=[{host=3000,container=80}]";
+        "network.ports=[{host=3001,container=80}]";
+        "network.ports=[{host=3000,container=81}]";
+        "network.ports=[{host=3000,container=80,protocol='udp'}]";
+        "network.ports=[{host=3000,container=80,bind='0.0.0.0'}]";
+        "network.ports=[{host=3000,container=80},{host=4000,container=90}]";
+        "network.ports=[{host=4000,container=90},{host=3000,container=80}]";
+        "network={mode='pasta',ports=[{host=3000,container=80}]}";
+      ]
+  in
+  assert (List.length (List.sort_uniq compare all) = List.length all)

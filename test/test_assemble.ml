@@ -128,7 +128,7 @@ let () =
   let with_network mode dns =
     {
       loaded with
-      effective = { loaded.effective with network = { mode; dns } };
+      effective = { loaded.effective with network = { mode; dns; ports = [] } };
     }
   in
   let pasta = with_network (Some Config.Pasta) [] in
@@ -156,6 +156,34 @@ let () =
   assert (
     Container_runtime.incompatibilities (with_network None []) image current
     = []);
+  (* Adding, changing or removing a published port needs recreating too. *)
+  let with_ports ports =
+    {
+      loaded with
+      effective =
+        { loaded.effective with network = { mode = None; dns = []; ports } };
+    }
+  in
+  let port host : Config.Effective.port =
+    { host; container = 80; protocol = Config.Tcp; bind = "127.0.0.1" }
+  in
+  let published = with_ports [ port 3000 ] in
+  assert (
+    Container_runtime.incompatibilities published image current = [ settings ]);
+  assert (
+    Container_runtime.incompatibilities published image
+      (digest (Create_settings.of_loaded published))
+    = []);
+  assert (
+    Container_runtime.incompatibilities
+      (with_ports [ port 3001 ])
+      image
+      (digest (Create_settings.of_loaded published))
+    = [ settings ]);
+  assert (
+    Container_runtime.incompatibilities (with_ports []) image
+      (digest (Create_settings.of_loaded published))
+    = [ settings ]);
   (* Reported after the field-by-field checks. *)
   assert (
     Container_runtime.incompatibilities loaded image

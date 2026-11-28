@@ -189,7 +189,7 @@ label existed is treated as created with all of them unset, and it stays
 compatible as long as the configuration leaves them unset. The
 [container security options](#container-security-options), the
 [container environment](#container-environment), the
-[network mode and DNS servers](#container-network) and the
+[network mode, DNS servers and published ports](#container-network) and the
 [workspace protection](#workspace-protection) mounts contribute; the other
 advanced settings planned for v0.4.0 will once they are applied. Env file contents do
 not contribute, so editing an env file never makes a container incompatible.
@@ -224,7 +224,8 @@ and user mode, the container security options (privileged mode, devices,
 added capabilities and security options are flagged; dropped capabilities are
 listed), the environment variable names and env file paths (flagged when a
 file is outside the project; values and file contents are never shown), the
-network mode (flagged when it is `host`) and DNS servers, and
+network mode (flagged when it is `host`), DNS servers and published ports
+(flagged when bound to a non-loopback address), and
 the workspace mount (flagged when its source is outside the project) and its
 [protection](#workspace-protection) (flagged when `.git` is left writable).
 Planned settings that are accepted but not applied yet are listed with their
@@ -420,13 +421,17 @@ run `deco refresh` to pick up the change.
 
 ### Container network
 
-`[network]` selects the container's network mode and DNS servers, as the v1
-specification describes:
+`[network]` selects the container's network mode, DNS servers and published
+ports, as the v1 specification describes:
 
 ```toml
 [network]
 mode = "pasta"                     # --network=pasta
 dns = ["192.0.2.53"]               # --dns=192.0.2.53
+
+[[network.ports]]
+host = 3000                        # --publish=127.0.0.1:3000:3000/tcp
+container = 3000
 ```
 
 `mode` is `bridge`, `host` or `pasta`, and every template sets `pasta`.
@@ -437,23 +442,49 @@ identifiers and short forms like `127.1` are rejected. They are passed in
 configured order, in any mode: with `host` networking, Podman still writes
 them into the container's `/etc/resolv.conf`.
 
+Each `[[network.ports]]` entry publishes one container port. `host` and
+`container` are required and must be in 1-65535; `protocol` is `tcp` (the
+default) or `udp`; `bind` is the host address to listen on, a literal IP
+address that defaults to `127.0.0.1`, so a port is reachable only from this
+machine unless you choose otherwise. Entries are passed in configured order as
+`--publish=BIND:HOST:CONTAINER/PROTOCOL`, with an IPv6 bind in brackets
+(`[::1]:3000:3000/tcp`). The same container port may be published more than
+once, but two entries must not share a `bind`, `host` and `protocol`. Ports
+must be absent or empty with `mode = "host"`: Podman would otherwise discard
+them with only a warning. The `deco trust` review flags every port whose
+`bind` is not a loopback address (`127.0.0.0/8` or `::1`), such as `0.0.0.0`,
+`::` or a LAN address, because other hosts can reach it.
+
 Unlike the full v1 specification:
 
 - An omitted `mode` does not mean `bridge`: Deco passes no `--network`, so
   Podman's own default applies (for rootless Podman, `pasta` on Podman 5 and
   `slirp4netns` on Podman 4). `deco info` reports it as `Podman default`
   (`null` in JSON).
-- `[[network.ports]]` is still a planned setting: it is accepted and listed as
-  ignored, but no port is published.
+- Duplicate ports are detected on the `bind` address as written, so `::1` and
+  `0:0:0:0:0:0:0:1` count as different addresses. Podman accepts such a pair
+  when creating the container, and starting it then fails with a forwarding
+  conflict.
 
 `pasta` needs Podman 4.4 or later with passt installed. When `podman create`
 fails with `mode = "pasta"`, Deco's error adds a note saying so; Deco never
 falls back to another mode. On hosts without pasta, such as Ubuntu 22.04
 (Podman 3.4), set `mode = "bridge"` or remove the key.
 
-The network is a create-time setting: changing the mode or the DNS servers
-makes an existing container incompatible until `deco refresh` recreates it
-(see [Create-time settings](#create-time-settings)).
+Rootless Podman cannot listen on host ports below
+`net.ipv4.ip_unprivileged_port_start` (usually 1024). Deco does not check
+this: `podman create` succeeds, and starting the container fails with
+Podman's error, such as
+`Listen failed for HOST TCP port 127.0.0.1/80: Permission denied`. The
+created container is kept; choose a higher `host` port and run
+`deco refresh`, or lower the sysctl. The same limit applies inside the
+container: with the templates' non-root user and `cap_drop = ["ALL"]`, a
+server there cannot listen below 1024 either, so publish a high container
+port too.
+
+The network is a create-time setting: changing the mode, the DNS servers or
+the published ports makes an existing container incompatible until
+`deco refresh` recreates it (see [Create-time settings](#create-time-settings)).
 
 ### Workspace protection
 
@@ -1067,7 +1098,7 @@ Network
   DNS:         none
 
 Ports
-  none
+  127.0.0.1:3000 -> 3000/tcp
 
 Hooks
   post_create
@@ -1166,7 +1197,9 @@ Use `--format json` (before or after the command) for a stable object:
   ],
   "network": { "mode": "pasta", "dns": [] },
   "dns": [],
-  "ports": [],
+  "ports": [
+    { "host": 3000, "container": 3000, "protocol": "tcp", "bind": "127.0.0.1" }
+  ],
   "hooks": ["post_create", "post_start"],
   "actions": ["lint", "test"]
 }
@@ -1201,8 +1234,9 @@ and the `protected` mounts are described under
 [Workspace protection](#workspace-protection). `network` holds the configured
 `mode` and `dns` servers, the values Deco passes to `podman create`; `mode` is
 `null` when unset, so Podman's default applies, and the top-level `dns` repeats
-`network.dns`. Unlike the full v1 specification, `ports` is always empty and
-only the workspace and protection mounts are reported, because those settings
+`network.dns`. `ports` lists the published ports in configured order, with
+defaults applied and `bind` as written. Unlike the full v1 specification,
+only the workspace and protection mounts are reported, because other mounts
 are not applied yet; any that are configured appear under
 `Ignored planned settings` in the human report instead.
 
@@ -1220,12 +1254,12 @@ invalid TOML, and errors in implemented fields still fail. Planned fields receiv
 structural/type checks only: semantic constraints such as port ranges,
 namespace conflicts, and host path existence are deferred.
 
-Port publishing, namespaces, additional mounts, and secrets remain inactive.
+Namespaces, additional mounts, and secrets remain inactive.
 The [container security options](#container-security-options), the
 [container environment](#container-environment) and the
-[network mode and DNS servers](#container-network) are applied. Planned
-tables can be written either inline (`ports = [{ ... }]`) or as arrays of
-tables (`[[network.ports]]`).
+[network settings](#container-network) are applied. Planned tables can be
+written either inline (`volumes = [{ ... }]`) or as arrays of tables
+(`[[mounts.volumes]]`).
 
 `[container.resources]` (CPU, memory, swap and process limits) is specified
 in v1 but is not one of the planned fields that are accepted yet. Until it is

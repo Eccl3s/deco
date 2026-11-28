@@ -281,3 +281,51 @@ let () =
       ("network.dns=['1.1.1.1','127.1']", [ "dns[1]" ]);
       ("network.dns=['fe80::1%eth0']", [ "dns[0]" ]);
     ]
+
+(* Published ports: ranges, bind literals, duplicate (bind, host, protocol)
+   tuples, and host mode. *)
+let () =
+  List.iter
+    (fun suffix -> valid (config suffix))
+    [
+      "network.ports=[{host=1,container=65535}]";
+      "network.ports=[{host=3000,container=3000,protocol='udp',bind='::1'}]";
+      (* The same container port, or the same host port on another bind or
+         protocol, may be published more than once. *)
+      "network.ports=[{host=3000,container=80},{host=3001,container=80}]";
+      "network.ports=[{host=53,container=53},{host=53,container=53,protocol='udp'}]";
+      "network.ports=[{host=80,container=80},{host=80,container=80,bind='::1'}]";
+      "network={mode='host',ports=[]}";
+      "network={mode='pasta',ports=[{host=8080,container=80}]}";
+    ];
+  List.iter
+    (fun (suffix, path) ->
+      match Config.Validate.check (config suffix) with
+      | Error [ e ] -> if e.path <> "network" :: path then failwith suffix
+      | _ -> failwith suffix)
+    [
+      ("network.ports=[{host=0,container=1}]", [ "ports[0]"; "host" ]);
+      ("network.ports=[{host=1,container=65536}]", [ "ports[0]"; "container" ]);
+      ("network.ports=[{host=-1,container=1}]", [ "ports[0]"; "host" ]);
+      ( "network.ports=[{host=1,container=1,bind='localhost'}]",
+        [ "ports[0]"; "bind" ] );
+      ( "network.ports=[{host=1,container=1,bind='[::1]'}]",
+        [ "ports[0]"; "bind" ] );
+      (* An omitted bind and protocol duplicate their defaults. *)
+      ( "network.ports=[{host=80,container=80},\n\
+        \  {host=80,container=81,bind='127.0.0.1',protocol='tcp'}]",
+        [ "ports[1]" ] );
+      ( "network.ports=[{host=1,container=1},{host=2,container=2},\n\
+        \  {host=2,container=3}]",
+        [ "ports[2]" ] );
+      ("network={mode='host',ports=[{host=1,container=1}]}", [ "ports" ]);
+    ];
+  match
+    Config.Validate.check
+      (config
+         "network.ports=[{host=1,container=1},{host=2,container=2},{host=1,container=3}]")
+  with
+  | Error [ e ] ->
+      assert (
+        e.message = "Duplicates network.ports[0]: same bind, host and protocol")
+  | _ -> assert false

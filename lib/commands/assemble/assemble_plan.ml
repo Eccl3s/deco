@@ -218,6 +218,8 @@ let make (loaded : Config_loader.t) =
                     (Option.map Config.Effective.network_mode_name
                        c.network.mode) );
                 ("--dns", c.network.dns);
+                ( "--publish",
+                  List.map Config.Effective.publish_value c.network.ports );
               ]
           @ List.concat_map (fun path -> [ "--env-file"; path ]) paths.env_files
           )
