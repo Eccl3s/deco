@@ -32,6 +32,13 @@ let fields (loaded : Config_loader.t) =
       ]
   @ (if network.dns = [] then []
      else [ ("network.dns", length_prefixed network.dns) ])
+  @ (if network.ports = [] then []
+     else
+       [
+         ( "network.ports",
+           length_prefixed
+             (List.map Config.Effective.publish_value network.ports) );
+       ])
   @
   match loaded.host_paths.protected with
   | [] -> []

@@ -30,6 +30,10 @@ val fields : Config_loader.t -> (string * string) list
     [network.dns] list contributes its addresses in configured order,
     length-prefixed like the lists above. Configuring any mode, even Podman's
     own default, therefore makes a container created without it incompatible.
+    The non-empty [network.ports] list contributes each port's
+    {!Config.Effective.publish_value} ([BIND:HOST:CONTAINER/PROTOCOL], with
+    defaults applied) in configured order, length-prefixed, so writing a default
+    explicitly does not change the digest but reordering ports does.
 
     [mounts.protected] contributes the {!Host_paths.protected_path} list, each
     source followed by its target, whenever it is non-empty. Since [.deco/] is
