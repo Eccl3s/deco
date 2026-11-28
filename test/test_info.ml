@@ -157,7 +157,8 @@ let () =
   assert (r.container.compatible = Some true);
   assert (r.container.incompatibilities = []);
   assert (r.runtime = { user_mode = "image"; workdir = Some "/"; shell = "sh" });
-  assert (r.mounts = [] && r.dns = [] && r.ports = []);
+  assert (r.mounts = [] && r.ports = []);
+  assert (r.network = { mode = None; dns = [] });
   assert (r.hooks = [] && r.actions = []);
   (* Configured hooks are listed by name in execution order. *)
   let hooked =
@@ -245,6 +246,33 @@ let () =
     [
       Info.render_json reported; Info.render_human ~now:0. ~ignored:[] reported;
     ];
+  (* The network comes from the configuration; DNS keeps configured order. *)
+  let run, _ = fake (ok (container "running")) in
+  let networked =
+    collect
+      ~loaded:
+        (load
+           "[project]\n\
+            name = 'example'\n\
+            [network]\n\
+            mode = 'pasta'\n\
+            dns = ['9.9.9.9', '2606:4700:4700::1111']\n")
+      run
+  in
+  assert (
+    networked.network
+    = { mode = Some "pasta"; dns = [ "9.9.9.9"; "2606:4700:4700::1111" ] });
+  let json = Info.render_json networked in
+  assert (
+    contains json
+      {|"network": {
+    "mode": "pasta",
+    "dns": [ "9.9.9.9", "2606:4700:4700::1111" ]
+  },
+  "dns": [ "9.9.9.9", "2606:4700:4700::1111" ],|});
+  let human = Info.render_human ~now:0. ~ignored:[] networked in
+  assert (contains human "\nNetwork\n  Mode:        pasta\n");
+  assert (contains human "  DNS:         9.9.9.9, 2606:4700:4700::1111\n");
   assert (
     r.trust
     = Some
@@ -303,6 +331,7 @@ let () =
   "environment": { "variables": [], "env_files": [] },
   "protection": { "deco": "not-applicable", "git": "not-applicable" },
   "mounts": [],
+  "network": { "mode": null, "dns": [] },
   "dns": [],
   "ports": [],
   "hooks": [],

@@ -40,6 +40,7 @@ type security = {
 
 type environment = { variables : string list; env_files : string list }
 type protection = { deco : string; git : string }
+type network = { mode : string option; dns : string list }
 
 type mount = {
   source : string;
@@ -70,7 +71,7 @@ type report = {
   environment : environment;
   protection : protection;
   mounts : mount list;
-  dns : string list;
+  network : network;
   ports : port list;
   hooks : string list;
   actions : string list;
@@ -282,7 +283,11 @@ let build ~trust (loaded : Config_loader.t) observed =
         git = protection_state loaded.host_paths.git_protection;
       };
     mounts;
-    dns = [];
+    network =
+      {
+        mode = Option.map Config.Effective.network_mode_name e.network.mode;
+        dns = e.network.dns;
+      };
     ports = [];
     hooks = List.map fst (Config.Effective.configured_hooks e.hooks);
     actions = List.map fst e.actions;
@@ -418,7 +423,11 @@ let render_json r =
                      ("protected", bool m.protected);
                    ])
                r.mounts) );
-        ("dns", strings r.dns);
+        ( "network",
+          `Assoc
+            [ ("mode", opt str r.network.mode); ("dns", strings r.network.dns) ]
+        );
+        ("dns", strings r.network.dns);
         ( "ports",
           `List
             (List.map
@@ -535,7 +544,10 @@ let render_human ~now ~ignored r =
             (safe m.relabel)
             (if m.protected then ", protected" else ""))
         mounts);
-  items "DNS" safe r.dns;
+  section false "Network";
+  field "Mode"
+    (match r.network.mode with Some m -> safe m | None -> "Podman default");
+  field "DNS" (list r.network.dns);
   items "Ports"
     (fun (p : port) ->
       Printf.sprintf "%s:%d -> %d/%s" (safe p.bind) p.host p.container

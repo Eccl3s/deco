@@ -83,6 +83,16 @@ type protection = {
     ([specs/deco-cli.md], Workspace protection), determined from the host
     filesystem. *)
 
+type network = {
+  mode : string option;
+      (** The configured [network.mode]: [bridge], [host] or [pasta]; [None]
+          when unset, so Podman's default applies. *)
+  dns : string list;
+      (** The configured [network.dns] addresses, in configured order. *)
+}
+(** The configured network, like {!security} taken from the configuration rather
+    than the existing container. *)
+
 type mount = {
   source : string;  (** Host path, or ["-"] for source-less mounts. *)
   target : string;
@@ -120,15 +130,15 @@ type report = {
   environment : environment;
   protection : protection;
   mounts : mount list;
-  dns : string list;
+  network : network;
   ports : port list;
   hooks : string list;
   actions : string list;
 }
 (** [hooks] names the configured lifecycle hooks in execution order:
     [post_create], [post_start], [pre_enter], [pre_stop]. [actions] names the
-    configured actions sorted by name. [dns] and [ports] are always empty until
-    those settings are implemented. *)
+    configured actions sorted by name. [ports] is always empty until that
+    setting is implemented. *)
 
 val state_of_podman : string -> string
 (** Simplify a Podman state: [running] stays [running]; [created], [configured],
@@ -153,15 +163,16 @@ val collect :
 val render_json : report -> string
 (** The spec's JSON shape, followed by one newline. Every field is present:
     unknown values are [null] and timestamps are UTC RFC 3339 with second
-    precision. [trust] is [null] when unknown. *)
+    precision. [trust] is [null] when unknown, and so is [network.mode] when no
+    mode is configured. The top-level [dns] repeats [network.dns]. *)
 
 val render_human : now:float -> ignored:string list list -> report -> string
 (** Labelled sections in the spec's order: Project, Trust, Podman, Image,
-    Container, Runtime, Mounts, DNS, Ports, Hooks and Actions. Changed trust
-    entries are listed under the Trust section. Unknown values are ["-"],
-    booleans are [yes] or [no], timestamps are UTC with their age relative to
-    [now] (see {!Timestamp.to_human}), each incompatibility is listed, and an
-    empty collection is [none]. A non-empty [ignored] list of setting paths ends
-    the report as in [deco validate]. Every value is escaped with
-    {!Terminal_text.escape}; the output has no styling and ends with a newline.
-*)
+    Container, Runtime, Security, Environment, Mounts, Network, Ports, Hooks and
+    Actions. Changed trust entries are listed under the Trust section. Unknown
+    values are ["-"], booleans are [yes] or [no], timestamps are UTC with their
+    age relative to [now] (see {!Timestamp.to_human}), each incompatibility is
+    listed, and an empty collection is [none]. A non-empty [ignored] list of
+    setting paths ends the report as in [deco validate]. Every value is escaped
+    with {!Terminal_text.escape}; the output has no styling and ends with a
+    newline. *)
