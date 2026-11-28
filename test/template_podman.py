@@ -64,6 +64,8 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
         # cap_drop = ["ALL"] empties the capability bounding set.
         result=deco('--project-dir',str(root),'exec','--','/bin/sh','-c','grep ^CapBnd: /proc/self/status')
         assert result.stdout.split()==['CapBnd:','0000000000000000'],result.stdout
+        def network_mode():
+            return podman('container','inspect','--format','{{.HostConfig.NetworkMode}}','--',container).stdout.strip()
         def running():
             return podman('container','inspect','--format','{{.State.Status}}','--',container).stdout.strip()=='running'
         def ids():
@@ -89,6 +91,9 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
         assert report['runtime']=={'user_mode':'keep-id','workdir':'/workspace','shell':'bash'},report
         assert report['security']=={'privileged':False,'devices':[],'cap_add':[],
                                     'cap_drop':['ALL'],'security_options':[]},report
+        # The template's pasta networking is applied, not just reported.
+        assert report['network']=={'mode':'pasta','dns':[]} and report['dns']==[],report
+        assert network_mode()=='pasta'
         # .deco is mounted read-only over the workspace; the project has no .git.
         assert report['protection']=={'deco':'protected','git':'not-applicable'},report
         assert report['mounts']==[{'source':str(root),'target':'/workspace','type':'bind',
@@ -222,6 +227,49 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
         shutil.rmtree(root/'.git')
         deco('--project-dir',str(root),'refresh','--keep-image')
         assert info('--project-dir',str(root))['protection']=={'deco':'protected','git':'not-applicable'}
+        # Network: DNS servers and another mode each make the container
+        # incompatible until refresh recreates it with them. Rootless bridge
+        # networking is avoided: removing such a container needs the rootless
+        # netns helper, which some hosts' confinement refuses to signal.
+        def reconfigure(network):
+            text=originals[config_path].decode()
+            assert text.count('[network]\nmode = "pasta"\n')==1,text
+            config_path.write_text(text.replace('[network]\nmode = "pasta"\n','[network]\n'+network))
+            review=deco('--project-dir',str(root),'trust','--yes').stdout
+            result=in_container('true')
+            assert result.returncode==4 and 'run deco refresh' in result.stderr,result
+            assert info('--project-dir',str(root))['container']['compatible'] is False
+            return review
+        def nameservers():
+            result=in_container('cat /etc/resolv.conf')
+            assert result.returncode==0,result
+            return [line.split()[1] for line in result.stdout.splitlines() if line.startswith('nameserver ')]
+        review=reconfigure('mode = "pasta"\ndns = ["192.0.2.53"]\n')
+        assert 'Mode:           pasta\n  DNS:            192.0.2.53\n' in review,review
+        result=deco('--project-dir',str(root),'validate')
+        assert 'Ignored planned settings' not in result.stdout,result.stdout
+        assert info('--project-dir',str(root))['network']=={'mode':'pasta','dns':['192.0.2.53']}
+        result=deco('--project-dir',str(root),'refresh','--keep-image','--dry-run')
+        assert '--network=pasta' in result.stdout and '--dns=192.0.2.53' in result.stdout,result.stdout
+        deco('--project-dir',str(root),'refresh','--keep-image')
+        assert network_mode()=='pasta' and running()
+        assert nameservers()==['192.0.2.53']
+        assert info('--project-dir',str(root))['container']['compatible'] is True
+        human=deco('info',cwd=root).stdout
+        assert 'Network\n  Mode:        pasta\n  DNS:         192.0.2.53\n' in human,human
+        review=reconfigure('mode = "host"\n')
+        assert 'Mode:           host  [removes network isolation]' in review,review
+        deco('--project-dir',str(root),'refresh','--keep-image')
+        assert network_mode()=='host' and running()
+        assert info('--project-dir',str(root))['network']=={'mode':'host','dns':[]}
+        assert info('--project-dir',str(root))['container']['compatible'] is True
+        # Restoring the original configuration restores its earlier approval.
+        config_path.write_bytes(originals[config_path])
+        result=in_container('true')
+        assert result.returncode==4 and 'run deco refresh' in result.stderr,result
+        deco('--project-dir',str(root),'refresh','--keep-image')
+        assert network_mode()=='pasta' and running()
+        assert '192.0.2.53' not in nameservers()
         # Lifecycle hooks: each appends its name to a marker in the workspace,
         # which the hooks see as their working directory.
         hook_names=['post_create','post_start','pre_enter','pre_stop']
