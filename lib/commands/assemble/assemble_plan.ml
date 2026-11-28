@@ -213,6 +213,11 @@ let make (loaded : Config_loader.t) =
                 ("--cap-add", c.container.cap_add);
                 ("--cap-drop", c.container.cap_drop);
                 ("--security-opt", c.container.security_options);
+                ( "--network",
+                  Option.to_list
+                    (Option.map Config.Effective.network_mode_name
+                       c.network.mode) );
+                ("--dns", c.network.dns);
               ]
           @ List.concat_map (fun path -> [ "--env-file"; path ]) paths.env_files
           )

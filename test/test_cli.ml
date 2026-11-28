@@ -169,7 +169,8 @@ let () =
             configured.environment;
           assert (contains preview "--env " = (configured.environment <> []));
           assert (contains preview "--env-file" = (configured.env_files <> []));
-          assert (not (contains preview "--network"));
+          (* Every template selects pasta networking, which is applied. *)
+          assert (contains preview "--network=pasta");
 
           let file = Filename.concat path ".deco/config.toml" in
           let original = In_channel.with_open_bin file In_channel.input_all in

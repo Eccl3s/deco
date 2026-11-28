@@ -241,5 +241,12 @@ let () =
       let text = plan "[container]\ncap_add = ['SYS_ADMIN']\n" keep_image in
       assert (contains text note);
       assert (index text note < index text "If the container is running");
-      assert (not (contains (plan "" keep_image) "io.containers.capabilities")))
+      assert (not (contains (plan "" keep_image) "io.containers.capabilities"));
+      (* The replacement container gets the configured network. *)
+      let text =
+        plan "[network]\nmode = 'pasta'\ndns = ['192.0.2.53']\n" keep_image
+      in
+      assert (contains text "--network=pasta \\\n");
+      assert (contains text "--dns=192.0.2.53 \\\n");
+      assert (not (contains (plan "" keep_image) "--network")))
     [ false; true ]

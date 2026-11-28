@@ -59,6 +59,11 @@ type t = {
   actions : (string * string) list;
 }
 
+let network_mode_name = function
+  | Config_types.Bridge -> "bridge"
+  | Config_types.Host_network -> "host"
+  | Config_types.Pasta -> "pasta"
+
 let image_reference (image : image) = image.name ^ ":" ^ image.tag
 
 let configured_hooks (hooks : hooks) =

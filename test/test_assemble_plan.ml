@@ -704,3 +704,86 @@ let () =
           (with_paths (fun h -> { h with git_protection }))
         = None))
     [ Host_paths.Disabled; Not_applicable ]
+
+(* The network mode and DNS servers become create flags after the security
+   options, in configured order; an unset mode passes no --network. *)
+let () =
+  let loaded text : Config_loader.t =
+    let source =
+      Result.get_ok
+        (Config.Decode.from_string ("project.name='example'\n" ^ text))
+    in
+    {
+      ignored_paths = [];
+      contents = "";
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      source;
+      effective = Result.get_ok (Config.Resolve.apply source);
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+        };
+      identity = User_identity.Image;
+    }
+  in
+  let create text =
+    let plan = get (Assemble_plan.make (loaded text)) in
+    ( Assemble_plan.resolve ~image_id:"iid" ~container_id:"cid"
+        plan.Assemble_plan.create,
+      Assemble_plan.render plan )
+  in
+  let networked argv =
+    List.filter
+      (fun arg ->
+        String.starts_with ~prefix:"--network" arg
+        || String.starts_with ~prefix:"--dns" arg)
+      argv
+  in
+  let plain, _ = create "" in
+  assert (networked plain = []);
+  assert (networked (fst (create "network={}")) = []);
+  List.iter
+    (fun mode ->
+      assert (
+        networked (fst (create ("network.mode='" ^ mode ^ "'")))
+        = [ "--network=" ^ mode ]))
+    [ "bridge"; "host"; "pasta" ];
+  let argv, preview =
+    create
+      "container.cap_drop=['ALL']\n\
+       container.workdir='/work'\n\
+       network={mode='pasta',dns=['9.9.9.9','2606:4700:4700::1111']}"
+  in
+  assert (
+    networked argv
+    = [ "--network=pasta"; "--dns=9.9.9.9"; "--dns=2606:4700:4700::1111" ]);
+  let index x =
+    let rec go i = function
+      | [] -> raise Not_found
+      | y :: rest -> if y = x then i else go (i + 1) rest
+    in
+    go 0 argv
+  in
+  assert (index "--cap-drop=ALL" < index "--network=pasta");
+  (* Host networking takes DNS servers too: Podman writes them into the
+     container's resolv.conf. *)
+  assert (
+    networked (fst (create "network={mode='host',dns=['192.0.2.53']}"))
+    = [ "--network=host"; "--dns=192.0.2.53" ]);
+  assert (index "--dns=2606:4700:4700::1111" < index "--workdir");
+  let contains text =
+    let rec loop i =
+      i + String.length text <= String.length preview
+      && (String.sub preview i (String.length text) = text || loop (i + 1))
+    in
+    loop 0
+  in
+  assert (contains "--network=pasta \\\n");
+  assert (contains "--dns=9.9.9.9 \\\n")

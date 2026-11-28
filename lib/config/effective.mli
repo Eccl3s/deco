@@ -84,6 +84,10 @@ val image_reference : image -> string
     removing it: [name:tag]. The parts are joined as configured, with no
     normalisation; validation has already checked their syntax. *)
 
+val network_mode_name : Config_types.network_mode -> string
+(** The TOML spelling of a network mode, which is also the value Podman takes
+    for [--network]: ["bridge"], ["host"] or ["pasta"]. *)
+
 val configured_hooks : hooks -> (string * string) list
 (** The configured hooks as [(key, command)] pairs in execution order:
     [post_create], [post_start], [pre_enter], [pre_stop]. *)
