@@ -188,7 +188,8 @@ Deco does not say which setting changed. Only settings that add something to
 label existed is treated as created with all of them unset, and it stays
 compatible as long as the configuration leaves them unset. The
 [container security options](#container-security-options), the
-[container environment](#container-environment) and the
+[container environment](#container-environment), the
+[network mode and DNS servers](#container-network) and the
 [workspace protection](#workspace-protection) mounts contribute; the other
 advanced settings planned for v0.4.0 will once they are applied. Env file contents do
 not contribute, so editing an env file never makes a container incompatible.
@@ -222,7 +223,8 @@ settings, build argument names, the image, the container name, shell, workdir
 and user mode, the container security options (privileged mode, devices,
 added capabilities and security options are flagged; dropped capabilities are
 listed), the environment variable names and env file paths (flagged when a
-file is outside the project; values and file contents are never shown), and
+file is outside the project; values and file contents are never shown), the
+network mode (flagged when it is `host`) and DNS servers, and
 the workspace mount (flagged when its source is outside the project) and its
 [protection](#workspace-protection) (flagged when `.git` is left writable).
 Planned settings that are accepted but not applied yet are listed with their
@@ -415,6 +417,43 @@ incompatible until `deco refresh` recreates it (see
 [Create-time settings](#create-time-settings)). Editing an env file's contents
 does not, and the running container keeps the values it was created with;
 run `deco refresh` to pick up the change.
+
+### Container network
+
+`[network]` selects the container's network mode and DNS servers, as the v1
+specification describes:
+
+```toml
+[network]
+mode = "pasta"                     # --network=pasta
+dns = ["192.0.2.53"]               # --dns=192.0.2.53
+```
+
+`mode` is `bridge`, `host` or `pasta`, and every template sets `pasta`.
+`host` shares the host's network namespace, which removes network isolation,
+so the `deco trust` review flags it. `dns` entries must be literal IPv4 or
+IPv6 addresses, such as `1.1.1.1` or `2606:4700:4700::1111`; hostnames, zone
+identifiers and short forms like `127.1` are rejected. They are passed in
+configured order, in any mode: with `host` networking, Podman still writes
+them into the container's `/etc/resolv.conf`.
+
+Unlike the full v1 specification:
+
+- An omitted `mode` does not mean `bridge`: Deco passes no `--network`, so
+  Podman's own default applies (for rootless Podman, `pasta` on Podman 5 and
+  `slirp4netns` on Podman 4). `deco info` reports it as `Podman default`
+  (`null` in JSON).
+- `[[network.ports]]` is still a planned setting: it is accepted and listed as
+  ignored, but no port is published.
+
+`pasta` needs Podman 4.4 or later with passt installed. When `podman create`
+fails with `mode = "pasta"`, Deco's error adds a note saying so; Deco never
+falls back to another mode. On hosts without pasta, such as Ubuntu 22.04
+(Podman 3.4), set `mode = "bridge"` or remove the key.
+
+The network is a create-time setting: changing the mode or the DNS servers
+makes an existing container incompatible until `deco refresh` recreates it
+(see [Create-time settings](#create-time-settings)).
 
 ### Workspace protection
 
@@ -1023,8 +1062,9 @@ Mounts
   /home/user/my-project/.deco -> /workspace/.deco (bind, read-only, relabel none, protected)
   /home/user/my-project/.git -> /workspace/.git (bind, read-only, relabel none, protected)
 
-DNS
-  none
+Network
+  Mode:        pasta
+  DNS:         none
 
 Ports
   none
@@ -1038,7 +1078,7 @@ Actions
   test
 
 Ignored planned settings (not applied yet):
-  network.mode
+  container.namespaces.pid
 ```
 
 `State` is `running`, `stopped`, `paused`, or `unknown`, followed by Podman's
@@ -1124,6 +1164,7 @@ Use `--format json` (before or after the command) for a stable object:
       "protected": true
     }
   ],
+  "network": { "mode": "pasta", "dns": [] },
   "dns": [],
   "ports": [],
   "hooks": ["post_create", "post_start"],
@@ -1157,9 +1198,11 @@ container created with different values is reported as incompatible.
 `environment` lists the configured variable names, sorted, and the canonical
 env file paths in configured order; values are never reported. `protection`
 and the `protected` mounts are described under
-[Workspace protection](#workspace-protection). Unlike the full v1
-specification, `dns` and `ports` are always empty and only the workspace and
-protection mounts are reported, because those settings
+[Workspace protection](#workspace-protection). `network` holds the configured
+`mode` and `dns` servers, the values Deco passes to `podman create`; `mode` is
+`null` when unset, so Podman's default applies, and the top-level `dns` repeats
+`network.dns`. Unlike the full v1 specification, `ports` is always empty and
+only the workspace and protection mounts are reported, because those settings
 are not applied yet; any that are configured appear under
 `Ignored planned settings` in the human report instead.
 
@@ -1177,9 +1220,12 @@ invalid TOML, and errors in implemented fields still fail. Planned fields receiv
 structural/type checks only: semantic constraints such as port ranges,
 namespace conflicts, and host path existence are deferred.
 
-Network settings, namespaces, additional mounts, and secrets remain inactive.
-The [container security options](#container-security-options) and the
-[container environment](#container-environment) are applied.
+Port publishing, namespaces, additional mounts, and secrets remain inactive.
+The [container security options](#container-security-options), the
+[container environment](#container-environment) and the
+[network mode and DNS servers](#container-network) are applied. Planned
+tables can be written either inline (`ports = [{ ... }]`) or as arrays of
+tables (`[[network.ports]]`).
 
 `[container.resources]` (CPU, memory, swap and process limits) is specified
 in v1 but is not one of the planned fields that are accepted yet. Until it is

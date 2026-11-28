@@ -49,6 +49,19 @@ releases may change behaviour.
 - `deco info` reports workspace protection in its `Mounts` section and a JSON
   `protection` object, and marks protection mounts with `protected`; the
   `deco trust` review shows it, flagging a writable `.git`.
+- Container network: `network.mode` (`bridge`, `host` or `pasta`) and
+  `network.dns` are validated and passed to `podman create` as `--network`
+  and `--dns`. Earlier releases accepted them but did not apply them; in
+  particular, the templates' `mode = "pasta"` now takes effect. Unlike the v1
+  specification, an omitted mode passes no `--network`, so Podman's default
+  applies. DNS entries must be literal IP addresses. Both contribute to
+  `dev.deco.create-digest`. `network.ports` is still accepted and ignored.
+- When `podman create` fails with `mode = "pasta"`, the error notes that pasta
+  needs Podman 4.4 or later with passt installed.
+- `deco info` reports the network in a `Network` section, which replaces
+  `DNS`, and a JSON `network` object with `mode` (`null` when unset) and
+  `dns`; the top-level `dns` field is now filled. The `deco trust` review
+  shows the mode and DNS servers, flagging `host` networking.
 
 ### Changed
 
@@ -65,6 +78,10 @@ releases may change behaviour.
   images while installing packages with `apt-get`, and now use Debian trixie.
 - The podman template no longer sets `cap_add`, which its base image's
   `io.containers.capabilities` label made Podman unable to apply.
+- Planned settings written as arrays of tables, such as `[[network.ports]]`,
+  `[[mounts.volumes]]` and `[[container.secrets]]`, are accepted. They were
+  rejected as "Incorrect type for planned setting", so only the inline form
+  worked, and uncommenting a template's example failed validation.
 
 ### Upgrade notes
 
@@ -73,6 +90,12 @@ releases may change behaviour.
   with the options applied. The same holds for configurations that set
   `[container.environment]` or `container.env_files`, including those
   generated from the `python` template.
+- Containers created from the templates, or from any configuration that sets
+  `network.mode` or `network.dns`, are incompatible until `deco refresh`
+  recreates them with the network applied. Podman older than 4.4, such as
+  Ubuntu 22.04's 3.4, cannot use pasta: on such hosts, set
+  `mode = "bridge"` or remove the key from `.deco/config.toml`, then approve
+  the change with `deco trust`.
 - Every container with a workspace is now incompatible until `deco refresh`
   recreates it with the read-only `.deco/` (and `.git`) mounts. Inside the
   container, Git commands that write to the repository, such as `git commit`,
