@@ -96,6 +96,14 @@ let apply (config : Config_types.t) =
             build;
             user;
             container;
+            network =
+              {
+                mode = Option.bind config.network (fun network -> network.mode);
+                dns =
+                  get config.network
+                    (fun (network : Config_types.network) -> network.dns)
+                    [];
+              };
             mounts = { workspace };
             hooks =
               Option.value config.hooks

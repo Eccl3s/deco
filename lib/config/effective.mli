@@ -49,6 +49,13 @@ type workspace = {
           read-only. The project's [.deco/] is always protected. *)
 }
 
+type network = {
+  mode : Config_types.network_mode option;
+      (** [None] when omitted: Deco passes no [--network], so Podman's default
+          applies. *)
+  dns : string list;  (** Empty when omitted; keeps the configured order. *)
+}
+
 type mounts = { workspace : workspace option }
 
 type hooks = Config_types.hooks = {
@@ -64,6 +71,7 @@ type t = {
   build : build;
   user : user;
   container : container;
+  network : network;
   mounts : mounts;
   hooks : hooks;  (** Configured lifecycle hooks; all [None] when omitted. *)
   actions : (string * string) list;

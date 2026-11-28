@@ -19,8 +19,7 @@
 
     Tables from the v1 specification that the current commands do not need are
     intentionally not modelled yet: [[container.namespaces]],
-    [[container.secrets]], [[network]], [[network.ports]], [[mounts.volumes]],
-    and [[container.environment]]. Runtime environment files and user modes
+    [[container.secrets]], [[network.ports]] and [[mounts.volumes]]. User modes
     ["host-user"] and ["root"] are also deferred. Future parsing must reject
     deferred features rather than silently ignore them. Generated templates will
     explicitly select ["keep-id"] with account ["dev"]; omitted user
@@ -41,6 +40,12 @@ type relabel =
   | Shared  (** TOML ["shared"]; equivalent to the [:z] mount option. *)
   | Private  (** TOML ["private"]; equivalent to the [:Z] mount option. *)
   | No_relabel  (** TOML ["none"]: do not request SELinux relabeling. *)
+
+(** Container network mode from [[network.mode]]. *)
+type network_mode =
+  | Bridge  (** TOML ["bridge"]: an engine-managed network namespace. *)
+  | Host_network  (** TOML ["host"]: share the host network namespace. *)
+  | Pasta  (** TOML ["pasta"]: Podman's pasta user-mode networking. *)
 
 type project = {
   name : string;
@@ -119,6 +124,15 @@ type workspace = {
 (** The [[mounts.workspace]] table: bind mount of the project workspace into the
     container. *)
 
+type network = {
+  mode : network_mode option;
+      (** Network mode; when omitted, Deco passes no [--network] and Podman's
+          default applies (a deviation from the v1 ["bridge"] default). *)
+  dns : string list option;
+      (** DNS server addresses, as IP literals, in configured order. *)
+}
+(** The [[network]] table, without the still-planned [[network.ports]]. *)
+
 type mounts = {
   workspace : workspace option;
       (** [[mounts.workspace]]; [None] when not configured. *)
@@ -143,6 +157,7 @@ type t = {
   build : build option;  (** [[build]]; [None] means all build defaults. *)
   user : user option;  (** [[user]]; [None] is equivalent to mode ["image"]. *)
   container : container option;  (** [[container]]; [None] when omitted. *)
+  network : network option;  (** [[network]]; [None] when omitted. *)
   mounts : mounts option;  (** [[mounts]]; [None] when omitted. *)
   hooks : hooks option;  (** [[hooks]]; [None] when omitted. *)
   actions : (string * string) list option;

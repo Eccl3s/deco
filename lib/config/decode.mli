@@ -18,7 +18,8 @@ val from_string_with_ignored :
 val planned_settings : string -> (string list * string) list
 (** The planned settings {!from_string_with_ignored} reports, sorted by path,
     each with its value rendered on one line in TOML style, such as
-    [["network"; "mode"], "\"pasta\""]. Invalid TOML yields [[]]. *)
+    [["container"; "namespaces"; "pid"], "\"host\""]. Invalid TOML yields [[]].
+*)
 
 val project_name : string -> string option
 (** The [project.name] string, if the input is syntactically valid TOML and has

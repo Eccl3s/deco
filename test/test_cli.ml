@@ -129,9 +129,8 @@ let () =
                 (Filename.concat (Unix.realpath temp) ("generated-" ^ name)));
           assert (trust_state path = Some "trusted");
           let validation = run temp [ "validate"; "--project-dir"; path ] 0 in
-          assert (
-            contains validation "Ignored planned settings"
-            && contains validation "network.mode");
+          (* Every setting the templates enable is applied. *)
+          assert (not (contains validation "Ignored planned settings"));
           List.iter
             (fun value -> assert (not (contains validation value)))
             [ "pasta"; "SYS_ADMIN"; "label=disable" ];

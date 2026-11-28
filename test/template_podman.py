@@ -53,8 +53,8 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
     originals={p:p.read_bytes() for p in (root/'.deco/config.toml',root/'.deco/build/Containerfile')}
     try:
         result=deco('--project-dir',str(root),'validate')
-        # Security options are applied, so only network.mode is still ignored.
-        assert 'container.cap_drop' not in result.stdout and 'network.mode' in result.stdout
+        # Every setting the templates enable is applied, so none is ignored.
+        assert 'Ignored planned settings' not in result.stdout,result.stdout
         assert 'pasta' not in result.stdout and 'ALL' not in result.stdout
         deco('--project-dir',str(root),'assemble','--dry-run')
         deco('--project-dir',str(root),'assemble')
@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
                                    'readonly':True,'relabel':'none','protected':True}],report
         human=deco('info',cwd=root).stdout
         assert container_id in human and ' UTC (' in human and 'Compatible:  yes' in human,human
-        assert '\x1b' not in human and 'network.mode' in human,human
+        assert '\x1b' not in human and 'Ignored planned settings' not in human,human
         table=subprocess.run([binary,'list'],check=True,capture_output=True,text=True,timeout=60,cwd='/',env=env).stdout
         assert container in table and str(root) in table and '\x1b' not in table,table
         # --project selects the listed project by name from an unrelated directory,

@@ -205,6 +205,18 @@ let from_string_with_ignored input =
           (fun target -> { source; target; relabel; protect_git })
           target)
   in
+  let network =
+    record [ "mode"; "dns" ] (fun p f ->
+        {
+          mode =
+            field p f "mode"
+              (enum
+                 [
+                   ("bridge", Bridge); ("host", Host_network); ("pasta", Pasta);
+                 ]);
+          dns = field p f "dns" strings;
+        })
+  in
   let mounts =
     record [ "workspace" ] (fun p f ->
         { workspace = field p f "workspace" workspace })
@@ -232,6 +244,7 @@ let from_string_with_ignored input =
             "build";
             "user";
             "container";
+            "network";
             "mounts";
             "hooks";
             "actions";
@@ -245,6 +258,7 @@ let from_string_with_ignored input =
           let build = field [] fields "build" build in
           let user = field [] fields "user" user in
           let container = field [] fields "container" container in
+          let network = field [] fields "network" network in
           let mounts = field [] fields "mounts" mounts in
           let hooks = field [] fields "hooks" hooks in
           let actions = field [] fields "actions" args in
@@ -257,6 +271,7 @@ let from_string_with_ignored input =
                     build;
                     user;
                     container;
+                    network;
                     mounts;
                     hooks;
                     actions;

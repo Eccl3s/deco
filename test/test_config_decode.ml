@@ -262,3 +262,30 @@ let () =
   | _ -> assert false);
   let c = decoded "container.name='n'" in
   assert (c.env_files = None && c.environment = None)
+
+(* [network] decodes mode and dns; ports remain planned and are stripped. *)
+let () =
+  let n =
+    Option.get
+      (ok
+         "project.name='x'\n\
+          [network]\n\
+          mode='host'\n\
+          dns=['1.1.1.1']\n\
+          ports=[{host=1,container=1}]")
+        .network
+  in
+  assert (n.mode = Some Config.Host_network && n.dns = Some [ "1.1.1.1" ]);
+  assert ((Option.get (ok "project.name='x'\nnetwork={}").network).mode = None);
+  assert (
+    (Option.get (ok "project.name='x'\nnetwork.mode='bridge'").network).mode
+    = Some Config.Bridge);
+  List.iter
+    (fun text -> ignore (bad ("project.name='x'\n" ^ text)))
+    [
+      "network.mode='slirp4netns'";
+      "network.mode=1";
+      "network.dns='1.1.1.1'";
+      "network.dns=[1]";
+      "network=[]";
+    ]

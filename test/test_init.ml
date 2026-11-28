@@ -54,8 +54,7 @@ let () =
           assert (Otoml.find tree Otoml.get_boolean [ "build"; "pull" ]);
           assert (not (String.contains text '{'));
           (match Deco.Config_loader.load p with
-          | Ok loaded ->
-              assert (List.mem [ "network"; "mode" ] loaded.ignored_paths)
+          | Ok loaded -> assert (loaded.ignored_paths = [])
           | Error e -> failwith (Deco.Config_loader.error_to_string e));
           assert (
             read (Filename.concat path ".deco/build/Containerfile")

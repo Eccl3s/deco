@@ -258,3 +258,26 @@ let () =
       ("container.env_files=['.env','  ']", [ "env_files[1]" ]);
       ("container.env_files=[\"a\\u0000b\"]", [ "env_files[0]" ]);
     ]
+
+(* DNS entries must be literal IP addresses, in any network mode. *)
+let () =
+  List.iter
+    (fun suffix -> valid (config suffix))
+    [
+      "network.mode='bridge'";
+      "network={mode='pasta',dns=['192.0.2.53','2606:4700:4700::1111']}";
+      "network={mode='host'}";
+      "network={mode='host',dns=[]}";
+      "network={mode='host',dns=['1.1.1.1']}";
+      "network.dns=['1.1.1.1']";
+    ];
+  List.iter
+    (fun (suffix, path) ->
+      match Config.Validate.check (config suffix) with
+      | Error [ e ] -> assert (e.path = "network" :: path)
+      | _ -> failwith suffix)
+    [
+      ("network.dns=['dns.example']", [ "dns[0]" ]);
+      ("network.dns=['1.1.1.1','127.1']", [ "dns[1]" ]);
+      ("network.dns=['fe80::1%eth0']", [ "dns[0]" ]);
+    ]

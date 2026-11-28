@@ -37,6 +37,7 @@ type workspace = {
   protect_git : bool;
 }
 
+type network = { mode : Config_types.network_mode option; dns : string list }
 type mounts = { workspace : workspace option }
 
 type hooks = Config_types.hooks = {
@@ -52,6 +53,7 @@ type t = {
   build : build;
   user : user;
   container : container;
+  network : network;
   mounts : mounts;
   hooks : hooks;
   actions : (string * string) list;

@@ -181,3 +181,16 @@ let () =
   in
   assert (c.env_files = [ "b.env"; "a.env" ]);
   assert (c.environment = [ ("ZED", "z"); ("ALPHA", "a") ])
+
+(* An omitted network mode stays unset, so Podman's default applies; DNS
+   defaults to empty and keeps configured order. *)
+let () =
+  let n = (resolve (decode "")).network in
+  assert (n.mode = None && n.dns = []);
+  assert ((resolve (decode "network={}")).network = n);
+  let n =
+    (resolve (decode "network={mode='pasta',dns=['9.9.9.9','1.1.1.1']}"))
+      .network
+  in
+  assert (n.mode = Some Config.Pasta);
+  assert (n.dns = [ "9.9.9.9"; "1.1.1.1" ])
