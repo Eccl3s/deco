@@ -988,6 +988,33 @@ dune build @fmt
 dune runtest
 ```
 
+### Developing Deco in its own environment
+
+The repository's `.deco/` describes a Deco environment for working on Deco: an
+openSUSE Tumbleweed image with OCaml 5.5.2, Deco's opam dependencies,
+ocamlformat 0.29.0 and Python 3. With Podman and a built `deco` on the host:
+
+```sh
+deco trust        # review and approve .deco/
+deco assemble     # the first build compiles OCaml, so it takes a while
+deco actions      # list the actions
+deco run ci       # the pre-PR checks, with TERM set and unset
+deco shell        # an interactive shell in /workspace
+```
+
+The actions are `build`, `check`, `fmt`, `format`, `test`, `test-noterm`, `pty`,
+`release-test`, `deps` (run it after changing `deco.opam`) and `ci`. They pass
+`--pkg=disabled` to dune, as the release workflow does, so the opam switch is
+used rather than `dune.lock/`.
+
+Builds in the container go to `_build-deco/`, so they never clash with a host
+`_build/`. The dune cache is kept in the `deco-dev-dune-cache` named volume,
+which survives `deco refresh`; `deco refresh --volumes` empties it. `.deco/`
+and `.git` are read-only in the container, so commit on the host. The live
+Podman suites (`test/*_podman.py`) also run on the host, since the container
+has no Podman of its own. `deco remove` removes the container, the cache
+volume and the image.
+
 ## Specifications
 
 Deco is developed against three specifications:
