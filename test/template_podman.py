@@ -403,6 +403,60 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
         finally:
             config_path.write_bytes(originals[config_path])
             podman('secret','rm',secret_name,check=False)
+        # Additional mounts: a read-only bind of a host file, a writable bind of
+        # a host directory, a tmpfs, and an image mount of the project image,
+        # which is never checked because refresh builds it when missing.
+        with tempfile.TemporaryDirectory(prefix='deco-mounts-') as host_dir:
+            host=pathlib.Path(host_dir).resolve()
+            (host/'note').write_text('from-host')
+            (host/'shared').mkdir()
+            uid=in_container('id -u').stdout.strip()
+            mounts_config=(originals[config_path].decode()
+                +'\n[[mounts.volumes]]\nsource = "%s"\ntarget = "/opt/note"\nreadonly = true\n'%(host/'note')
+                +'\n[[mounts.volumes]]\nsource = "%s"\ntarget = "/opt/shared"\n'%(host/'shared')
+                +'\n[[mounts.volumes]]\ntarget = "/opt/scratch"\ntype = "tmpfs"\nmode = "1770"\nchown = true\n'
+                +'\n[[mounts.volumes]]\nsource = "%s"\ntarget = "/opt/self"\ntype = "image"\nsubpath = "/etc"\n'%image)
+            config_path.write_text(mounts_config)
+            result=deco('--project-dir',str(root),'validate')
+            assert 'Ignored planned settings' not in result.stdout,result.stdout
+            review=deco('--project-dir',str(root),'trust','--yes').stdout
+            assert '%s -> /opt/note (bind, read-only)  [outside the project]'%(host/'note') in review,review
+            assert '%s -> /opt/shared (bind, read-write)  [outside the project, read-write]'%(host/'shared') in review,review
+            result=in_container('true')
+            assert result.returncode==4 and 'run deco refresh' in result.stderr,result
+            result=deco('--project-dir',str(root),'refresh','--keep-image','--dry-run')
+            assert '--mount type=tmpfs,destination=/opt/scratch,tmpfs-mode=1770,U=true' in result.stdout,result.stdout
+            assert 'image exists' not in result.stdout,result.stdout
+            deco('--project-dir',str(root),'refresh','--keep-image')
+            assert running() and info('--project-dir',str(root))['container']['compatible'] is True
+            result=in_container('cat /opt/note; echo; echo x >> /opt/note && echo WROTE || echo refused')
+            assert result.stdout.split()==['from-host','refused'],result
+            assert (host/'note').read_text()=='from-host'
+            assert in_container('printf from-container > /opt/shared/out').returncode==0
+            assert (host/'shared'/'out').read_text()=='from-container'
+            result=in_container('stat -c "%a %u" /opt/scratch; touch /opt/scratch/f && echo ok')
+            assert result.stdout.split()==['1770',uid,'ok'],result
+            result=in_container('test -f /opt/self/debian_version && echo image; touch /opt/self/x && echo WROTE || echo refused')
+            assert result.stdout.split()==['image','refused'],result
+            mounts=info('--project-dir',str(root))['mounts']
+            assert {'source':str(host/'note'),'target':'/opt/note','type':'bind','readonly':True,
+                    'relabel':'none','protected':False} in mounts,mounts
+            assert {'source':'-','target':'/opt/scratch','type':'tmpfs','readonly':False,
+                    'relabel':'none','protected':False} in mounts,mounts
+            # A missing image source stops refresh before anything changes.
+            missing='localhost/deco-test-missing-%d:latest'%os.getpid()
+            config_path.write_text(mounts_config
+                +'\n[[mounts.volumes]]\nsource = "%s"\ntarget = "/opt/missing"\ntype = "image"\n'%missing)
+            deco('--project-dir',str(root),'trust','--yes')
+            before=ids()[0]
+            result=deco('--project-dir',str(root),'refresh','--keep-image',check=False)
+            assert result.returncode==4 and 'Image %s does not exist locally'%missing in result.stderr,result
+            assert ids()[0]==before and running()
+            # Restore the configuration and drop the mounts before the host
+            # directory goes away.
+            config_path.write_bytes(originals[config_path])
+            deco('--project-dir',str(root),'refresh','--keep-image')
+            assert in_container('test -e /opt/note').returncode!=0
         # Lifecycle hooks: each appends its name to a marker in the workspace,
         # which the hooks see as their working directory.
         hook_names=['post_create','post_start','pre_enter','pre_stop']
