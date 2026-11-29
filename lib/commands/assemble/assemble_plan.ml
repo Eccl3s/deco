@@ -48,6 +48,14 @@ let resource_controller = function
   | "memory" | "memory_swap" -> "memory"
   | _ -> "pids"
 
+let describe_resources limits =
+  String.concat ", "
+    (List.map
+       (fun (key, value) ->
+         key ^ " = " ^ Terminal_text.escape value ^ ", needing the "
+         ^ resource_controller key ^ " cgroup controller")
+       limits)
+
 let render t =
   let command operation =
     (List.find (fun step -> step.operation = operation) t.steps).command
@@ -61,12 +69,7 @@ let render t =
       | limits ->
           [
             "Check that Podman can apply each configured resource limit ("
-            ^ String.concat ", "
-                (List.map
-                   (fun (key, value) ->
-                     key ^ " = " ^ Terminal_text.escape value ^ ", needing the "
-                     ^ resource_controller key ^ " cgroup controller")
-                   limits)
+            ^ describe_resources limits
             ^ "); one it cannot apply stops assemble.\n\n    "
             ^ render_command (literals Podman_command.info)
             ^ "\n";

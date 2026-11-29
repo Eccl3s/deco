@@ -839,3 +839,82 @@ let () =
   | Error _, mutations, _ ->
       assert (mutations = [ "build"; "stop"; "rm"; "volume create"; "create" ])
   | Ok _, _, _ -> assert false
+
+(* Resource limits Podman cannot apply stop refresh before anything is built
+   or removed; supported ones reach the replacement's podman create. *)
+let () =
+  let source =
+    Result.get_ok
+      (Config.Decode.from_string
+         "[project]\nname='example'\n[container.resources]\ncpus=2\npids=64\n")
+  in
+  let effective = Result.get_ok (Config.Resolve.apply source) in
+  let loaded : Config_loader.t =
+    {
+      ignored_paths = [];
+      contents = "";
+      source;
+      effective;
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+          volume_sources = [];
+        };
+      identity = User_identity.Image;
+    }
+  in
+  let refresh info =
+    let created = ref [] in
+    let w =
+      world
+        ~image:{ id = "old"; owned = Owned }
+        ~container:
+          { cid = "oldc"; state = "running"; image_id = "old"; owner = Owned }
+        ()
+    in
+    let execute output argv =
+      match argv with
+      | [ "podman"; "--remote=false"; "info"; "--format"; "json" ] -> ok info
+      | "podman" :: "--remote=false" :: "create" :: _ ->
+          created := argv;
+          execute w output argv
+      | _ -> execute w output argv
+    in
+    let result =
+      Refresh.run ~execute
+        ~probe:(fun () -> Some false)
+        ~progress:(fun event -> w.events <- event :: w.events)
+        loaded ~keep_image:false
+    in
+    (result, List.rev w.mutations, !created)
+  in
+  let host controllers =
+    Printf.sprintf
+      {|{"host":{"cgroupVersion":"v2","cgroupControllers":[%s],"cpus":4,"security":{"rootless":true}}}|}
+      (String.concat "," (List.map (Printf.sprintf "%S") controllers))
+  in
+  (match refresh (host [ "memory"; "pids" ]) with
+  | Error { cause = Planning message; completed = [] }, [], [] ->
+      assert (
+        message
+        = "container.resources.cpus requires the cpu cgroup controller, which \
+           Podman cannot use on this host")
+  | _ -> assert false);
+  (* Unknown controllers fail closed too. *)
+  (match refresh "{}" with
+  | Error { cause = Planning _; completed = [] }, [], [] -> ()
+  | _ -> assert false);
+  match refresh (host [ "cpu"; "pids" ]) with
+  | _, mutations, created ->
+      assert (
+        List.filteri (fun i _ -> i < 4) mutations
+        = [ "build"; "stop"; "rm"; "create" ]);
+      assert (List.mem "--cpus=2" created && List.mem "--pids-limit=64" created)

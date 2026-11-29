@@ -74,6 +74,11 @@ val render_command : argument list -> string
 val render_multiline : argument list -> string
 (** Indented POSIX shell command with continuations between argument groups. *)
 
+val describe_resources : (string * string) list -> string
+(** The configured limits for a preview, each with the cgroup controller it
+    needs, e.g. ["cpus = 2, needing the cpu cgroup controller"], joined with
+    [", "]. *)
+
 val render : t -> string
 (** The ordered workflow: the resource limit check when limits are configured,
     inspection (including named volume ownership), build, named volume creation,

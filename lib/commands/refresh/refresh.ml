@@ -75,6 +75,14 @@ let run ?execute ?read_many ?probe ?hook ?warn
     | Ok () -> Ok ()
     | Error e -> fail (Podman e)
   in
+  (* A limit Podman cannot apply would fail only after the old container is
+     gone; refuse it first, and never drop it. *)
+  let* () =
+    match Container_runtime.check_resources ~run:capture loaded with
+    | Ok [] -> Ok ()
+    | Ok problems -> fail (Planning (String.concat "; " problems))
+    | Error e -> fail (Podman e)
+  in
   let* container =
     owned (Container_runtime.inspect_owned_container ~run:initial loaded)
   in
