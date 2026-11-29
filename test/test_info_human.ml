@@ -95,6 +95,14 @@ let () =
             relabel = "none";
             protected = true;
           };
+          {
+            source = "-";
+            target = "/tmp/build";
+            kind = "tmpfs";
+            readonly = false;
+            relabel = "none";
+            protected = false;
+          };
         ];
       protection = { deco = "protected"; git = "unprotected" };
       network = { mode = Some "pasta"; dns = [ "1.1.1.1"; "fe80::1\x1b[2J" ] };
@@ -181,6 +189,7 @@ Mounts
   .git:        unprotected
   /project -> /workspace (bind, read-write, relabel private)
   /project/.deco -> /workspace/.deco (bind, read-only, relabel none, protected)
+  - -> /tmp/build (tmpfs, read-write, relabel none)
 
 Network
   Mode:        pasta

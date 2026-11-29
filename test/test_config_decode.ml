@@ -444,3 +444,95 @@ let () =
         [ "container"; "secrets[0]"; "typo" ] );
       ("container.secrets={name='a'}", [ "container"; "secrets" ]);
     ]
+
+(* [[mounts.volumes]] decodes every key, inline or as an array of tables;
+   target is required and the type is a closed set. *)
+let () =
+  let volumes text =
+    Option.get (Option.get (ok ("project.name='x'\n" ^ text)).mounts).volumes
+  in
+  let empty : Config.volume =
+    {
+      source = None;
+      target = "/t";
+      kind = None;
+      readonly = None;
+      relabel = None;
+      subpath = None;
+      size = None;
+      mode = None;
+      uid = None;
+      gid = None;
+      max = None;
+      chown = None;
+    }
+  in
+  assert (
+    volumes
+      "[[mounts.volumes]]\n\
+       source='~/.ssh'\n\
+       target='/t'\n\
+       readonly=true\n\
+       relabel='private'\n\
+       [[mounts.volumes]]\n\
+       target='/t'\n\
+       type='tmpfs'\n\
+       size=1024\n\
+       mode='1777'\n\
+       chown=true"
+    = [
+        {
+          empty with
+          source = Some "~/.ssh";
+          readonly = Some true;
+          relabel = Some Config.Private;
+        };
+        {
+          empty with
+          kind = Some Config.Tmpfs_mount;
+          size = Some 1024;
+          mode = Some "1777";
+          chown = Some true;
+        };
+      ]);
+  assert (
+    volumes
+      "mounts.volumes=[{target='/t',type='devpts',uid=0,gid=5,max=10},\n\
+      \  {source='alpine',target='/t',type='image',subpath='/etc'}]"
+    = [
+        {
+          empty with
+          kind = Some Config.Devpts_mount;
+          uid = Some 0;
+          gid = Some 5;
+          max = Some 10;
+        };
+        {
+          empty with
+          source = Some "alpine";
+          kind = Some Config.Image_mount;
+          subpath = Some "/etc";
+        };
+      ]);
+  let schema_paths text =
+    List.filter_map
+      (function Config.Decode.Schema_error e -> Some e.path | _ -> None)
+      (bad ("project.name='x'\n" ^ text))
+  in
+  List.iter
+    (fun (text, path) ->
+      if not (List.mem path (schema_paths text)) then failwith text)
+    [
+      ("mounts.volumes=[{source='/a'}]", [ "mounts"; "volumes[0]"; "target" ]);
+      ( "mounts.volumes=[{target='/t',type='overlay'}]",
+        [ "mounts"; "volumes[0]"; "type" ] );
+      ( "mounts.volumes=[{target='/t',relabel='z'}]",
+        [ "mounts"; "volumes[0]"; "relabel" ] );
+      ( "mounts.volumes=[{target='/t',readonly='yes'}]",
+        [ "mounts"; "volumes[0]"; "readonly" ] );
+      ( "mounts.volumes=[{target='/t',size='1g'}]",
+        [ "mounts"; "volumes[0]"; "size" ] );
+      ( "mounts.volumes=[{target='/t',typo=1}]",
+        [ "mounts"; "volumes[0]"; "typo" ] );
+      ("mounts.volumes={target='/t'}", [ "mounts"; "volumes" ]);
+    ]

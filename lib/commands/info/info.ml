@@ -220,6 +220,36 @@ let build ~trust (loaded : Config_loader.t) observed =
               })
             loaded.host_paths.protected
   in
+  (* Additional mounts follow, in configured order. A bind mount reports its
+     canonical source, an image mount the image, and the others none. *)
+  let mounts =
+    mounts
+    @
+    if
+      List.length e.mounts.volumes
+      <> List.length loaded.host_paths.volume_sources
+    then []
+    else
+      List.map2
+        (fun (v : Config.Effective.volume) source ->
+          {
+            source =
+              (match (source, v.source) with
+              | Some canonical, _ -> canonical
+              | None, Some configured -> configured
+              | None, None -> "-");
+            target = v.target;
+            kind = Config.Effective.mount_type_name v.kind;
+            readonly = v.readonly;
+            relabel =
+              (match v.relabel with
+              | Config.Shared -> "shared"
+              | Private -> "private"
+              | No_relabel -> "none");
+            protected = false;
+          })
+        e.mounts.volumes loaded.host_paths.volume_sources
+  in
   let protection_state = function
     | Host_paths.Protected -> "protected"
     | Unprotected -> "unprotected"

@@ -329,8 +329,9 @@ Otherwise, Deco prints a review to stdout containing:
    - every `[[network.ports]]` entry, flagging any whose `bind` address is not
      a loopback address (`127.0.0.0/8` or `::1`), because the port is then
      reachable from other hosts;
-   - every bind mount whose canonical source is outside the project root, with
-     read-write mounts flagged;
+   - every `[[mounts.volumes]]` entry, flagging each bind mount whose canonical
+     source is outside the project root and, among those, each read-write
+     one;
    - the workspace protection states reported by `deco info` as `protection`,
      flagging `protect_git = false` and a Git directory left unprotected
      because `.git` is a file;

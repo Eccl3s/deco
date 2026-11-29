@@ -32,6 +32,9 @@ type t = private {
   secrets : string list;
       (** Configured secret names, sorted and without duplicates: those checked
           with [podman secret exists] before a container is created. *)
+  image_sources : string list;
+      (** {!Container_runtime.image_mount_sources}: images checked with
+          [podman image exists] before a container is created. *)
   post_create : argument list option;
       (** The configured [post_create] hook; [None] when it is not set. *)
   post_start : argument list option;

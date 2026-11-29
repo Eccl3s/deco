@@ -22,6 +22,10 @@ type t = {
   workspace_source : string option;
   env_files : string list;
       (** Canonical [container.env_files] paths, in configured order. *)
+  volume_sources : string option list;
+      (** Aligned with [Config.Effective.mounts.volumes]: the canonical source
+          of each bind mount, which must be an existing file or directory, and
+          [None] for other mount types. *)
   protected : protected_path list;
       (** The [.deco] directory, then the [.git] directory, each when
           {!Protected}. *)
@@ -54,5 +58,7 @@ val resolve :
     override must be absolute when used. Independent errors are collected and
     sorted; invalid contexts suppress Containerfile checks. Protection is
     determined from the filesystem at resolution time, so a [.git] created later
-    is reflected the next time the configuration is loaded. Does not read config
-    contents or create resources. *)
+    is reflected the next time the configuration is loaded. A volume mount whose
+    target is a protected path or lies under one is an error, because it would
+    replace that path's read-only mount. Does not read config contents or create
+    resources. *)

@@ -266,3 +266,45 @@ let () =
         "npmrc,type=mount,target=/home/dev/.npmrc,uid=1000,gid=1000,mode=0400";
         "github-token,type=env,target=GITHUB_TOKEN";
       ])
+
+(* Applied mounts default by type, leave named volumes out, and render one
+   --mount value each. *)
+let () =
+  assert ((resolve (decode "")).mounts.volumes = []);
+  let volumes =
+    (resolve
+       (decode
+          "mounts.volumes=[{source='~/.ssh',target='/home/dev/.ssh',readonly=true,relabel='private'},\n\
+          \  {source='cache',target='/cache',type='volume'},\n\
+          \  {source='src',target='/src'},\n\
+          \  {source='alpine',target='/i',type='image',subpath='/etc'},\n\
+          \  {source='alpine',target='/j',type='image',readonly=false},\n\
+          \  \
+           {target='/t',type='tmpfs',size=1048576,mode='1777',chown=true,readonly=true},\n\
+          \  {target='/dev/pts2',type='devpts',uid=0,gid=5,mode='620',max=10}]"))
+      .mounts
+      .volumes
+  in
+  assert (
+    List.map (fun (v : Config.Effective.volume) -> v.target) volumes
+    = [ "/home/dev/.ssh"; "/src"; "/i"; "/j"; "/t"; "/dev/pts2" ]);
+  assert (
+    List.map (fun (v : Config.Effective.volume) -> v.readonly) volumes
+    = [ true; false; true; false; true; false ]);
+  assert (
+    List.map
+      (fun v ->
+        Config.Effective.mount_value v
+          ~source:
+            (if v.Config.Effective.kind = Config.Bind_mount then
+               Some ("/host/" ^ v.target)
+             else None))
+      volumes
+    = [
+        "type=bind,source=/host//home/dev/.ssh,destination=/home/dev/.ssh,ro=true,relabel=private";
+        "type=bind,source=/host//src,destination=/src";
+        "type=image,source=alpine,destination=/i,subpath=/etc";
+        "type=image,source=alpine,destination=/j,rw=true";
+        "type=tmpfs,destination=/t,tmpfs-size=1048576,tmpfs-mode=1777,ro=true,U=true";
+        "type=devpts,destination=/dev/pts2,uid=0,gid=5,mode=620,max=10";
+      ])

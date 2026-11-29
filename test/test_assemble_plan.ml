@@ -24,6 +24,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -81,6 +82,7 @@ let () =
                     relabel;
                     protect_git = true;
                   };
+              volumes = [];
             };
         }
       in
@@ -194,6 +196,7 @@ let () =
                       relabel = Config.No_relabel;
                       protect_git = true;
                     };
+                volumes = [];
               };
           };
       }
@@ -288,6 +291,7 @@ let () =
            protected = [];
            deco_protection = Not_applicable;
            git_protection = Not_applicable;
+           volume_sources = [];
          };
        identity = User_identity.Image;
      }
@@ -355,6 +359,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -405,6 +410,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -521,6 +527,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -634,6 +641,7 @@ let () =
             ];
           deco_protection = Protected;
           git_protection = Protected;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -690,6 +698,7 @@ let () =
           h with
           protected = [ List.hd h.protected ];
           git_protection = Unprotected;
+          volume_sources = [];
         })
   in
   (match Assemble_plan.unprotected_git unprotected with
@@ -729,6 +738,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -858,6 +868,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -955,6 +966,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -1020,7 +1032,7 @@ let () =
     not
       (contains
          "If the container is missing, check that each configured Podman \
-          secret exists before building; a missing secret stops assemble.\n\n\
+          secret exists before building; a missing one stops assemble.\n\n\
          \    podman --remote=false secret exists -- github-token\n\
          \    podman --remote=false secret exists -- npmrc\n")
   then failwith preview;
@@ -1032,3 +1044,96 @@ let () =
       && (String.sub plain i (String.length text) = text || loop (i + 1))
     in
     not (loop 0))
+
+(* Additional mounts follow the workspace and its protection mounts in
+   configured order; bind mounts use their canonical sources. *)
+let () =
+  let loaded ?(volume_sources = []) text : Config_loader.t =
+    let source =
+      Result.get_ok
+        (Config.Decode.from_string
+           ("project.name='example'\nmounts.workspace.target='/workspace'\n"
+          ^ text))
+    in
+    {
+      ignored_paths = [];
+      contents = "";
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      source;
+      effective = Result.get_ok (Config.Resolve.apply source);
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = Some "/project";
+          env_files = [];
+          volume_sources;
+          protected =
+            [ { source = "/project/.deco"; target = "/workspace/.deco" } ];
+          deco_protection = Protected;
+          git_protection = Not_applicable;
+        };
+      identity = User_identity.Image;
+    }
+  in
+  let create l =
+    Assemble_plan.resolve ~image_id:"iid" ~container_id:"cid"
+      (get (Assemble_plan.make l)).Assemble_plan.create
+  in
+  let mounts argv =
+    let rec go = function
+      | ("--volume" | "--mount") :: value :: rest -> value :: go rest
+      | _ :: rest -> go rest
+      | [] -> []
+    in
+    go argv
+  in
+  let text =
+    "mounts.volumes=[{source='~/.ssh',target='/home/dev/.ssh',readonly=true},\n\
+    \  {source='cache',target='/cache',type='volume'},\n\
+    \  {target='/tmp/build',type='tmpfs',mode='1777'},\n\
+    \  {source='alpine',target='/opt/alpine',type='image'}]"
+  in
+  let configured =
+    loaded ~volume_sources:[ Some "/home/user/.ssh"; None; None ] text
+  in
+  assert (
+    mounts (create configured)
+    = [
+        "/project:/workspace";
+        "type=bind,source=/project/.deco,destination=/workspace/.deco,ro=true";
+        "type=bind,source=/home/user/.ssh,destination=/home/dev/.ssh,ro=true";
+        "type=tmpfs,destination=/tmp/build,tmpfs-mode=1777";
+        "type=image,source=alpine,destination=/opt/alpine";
+      ]);
+  let preview = Assemble_plan.render (get (Assemble_plan.make configured)) in
+  let contains text =
+    let rec loop i =
+      i + String.length text <= String.length preview
+      && (String.sub preview i (String.length text) = text || loop (i + 1))
+    in
+    loop 0
+  in
+  assert (
+    contains
+      "--mount \
+       type=bind,source=/home/user/.ssh,destination=/home/dev/.ssh,ro=true \\\n");
+  assert (not (contains "/cache"));
+  (* The image mount's source is checked before building. *)
+  assert (
+    contains
+      "check that each image used by an image mount exists locally before \
+       building; a missing one stops assemble.\n\n\
+      \    podman --remote=false image exists -- alpine\n");
+  (* No volumes adds nothing after the protection mounts. *)
+  assert (List.length (mounts (create (loaded ""))) = 2);
+  (* A canonical source may contain a comma the configured one did not. *)
+  assert (
+    Assemble_plan.make
+      (loaded ~volume_sources:[ Some "/home/a,b" ]
+         "mounts.volumes=[{source='~/link',target='/l'}]")
+    = Error "Bind mount sources cannot contain commas");
+  assert (
+    Assemble_plan.make (loaded "mounts.volumes=[{source='/s',target='/l'}]")
+    = Error "Mount configuration and resolved paths disagree")

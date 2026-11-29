@@ -107,15 +107,21 @@ type network = {
     than the existing container. *)
 
 type mount = {
-  source : string;  (** Host path, or ["-"] for source-less mounts. *)
+  source : string;
+      (** The canonical host path of a bind mount, the image of an image mount,
+          or ["-"] for source-less mounts such as [tmpfs] and [devpts]. *)
   target : string;
-  kind : string;  (** Mount type, such as ["bind"]. *)
+  kind : string;  (** Mount type: [bind], [image], [tmpfs] or [devpts]. *)
   readonly : bool;
   relabel : string;  (** [shared], [private] or [none]. *)
   protected : bool;
       (** [true] for the read-only mounts workspace protection adds after the
           workspace mount. *)
 }
+(** A mount Deco applies when it creates the container: the workspace, its
+    protection mounts, then each applied [[[mounts.volumes]]] entry in
+    configured order. Named volume entries are not applied yet and are not
+    listed. *)
 
 type port = {
   host : int;

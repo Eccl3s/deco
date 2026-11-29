@@ -8,18 +8,7 @@ type schema =
 
 let strings names = List.map (fun key -> (key, String)) names
 let integers names = List.map (fun key -> (key, Integer)) names
-
-let registry = function
-  | [ "mounts" ] ->
-      [
-        ( "volumes",
-          Rows
-            (strings
-               [ "source"; "target"; "type"; "relabel"; "subpath"; "mode" ]
-            @ integers [ "size"; "uid"; "gid"; "max" ]
-            @ [ ("readonly", Boolean); ("chown", Boolean) ]) );
-      ]
-  | _ -> []
+let registry = function _ -> []
 
 let quote s =
   let buffer = Buffer.create (String.length s + 2) in

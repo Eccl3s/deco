@@ -586,3 +586,28 @@ let () =
   with
   | Error (Podman.Unavailable _) -> ()
   | _ -> assert false
+
+(* Podman reports an image mount with "Options": null; it decodes as no
+   options rather than making the container unreadable. *)
+let () =
+  let c =
+    Result.get_ok
+      (Podman.decode_container
+         {|[{"Id":"cid","Image":"iid","Config":{"Labels":{}},"State":{"Status":"created"},"HostConfig":{"UsernsMode":""},"Mounts":[{"Type":"image","Source":"docker.io/library/alpine:latest","Destination":"/img","Options":null,"RW":false},{"Type":"bind","Source":"/s","Destination":"/b"}]}]|})
+  in
+  assert (
+    List.map (fun (m : Podman.mount) -> (m.kind, m.options)) c.mounts
+    = [ ("image", []); ("bind", []) ])
+
+(* podman image exists maps like secret exists and never pulls. *)
+let () =
+  let run status argv =
+    assert (
+      argv = [ "podman"; "--remote=false"; "image"; "exists"; "--"; "alpine" ]);
+    Ok (result status)
+  in
+  assert (Podman.image_exists ~run:(run (Unix.WEXITED 0)) "alpine" = Ok true);
+  assert (Podman.image_exists ~run:(run (Unix.WEXITED 1)) "alpine" = Ok false);
+  match Podman.image_exists ~run:(run (Unix.WEXITED 125)) "alpine" with
+  | Error (Podman.Runtime { operation = "image exists"; _ }) -> ()
+  | _ -> assert false

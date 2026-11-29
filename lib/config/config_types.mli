@@ -18,11 +18,12 @@
     - No default values are resolved here; [None] always means "omitted".
 
     Tables from the v1 specification that the current commands do not need are
-    intentionally not modelled yet: [[mounts.volumes]]. User modes ["host-user"]
-    and ["root"] are also deferred. Future parsing must reject deferred features
-    rather than silently ignore them. Generated templates will explicitly select
-    ["keep-id"] with account ["dev"]; omitted user configuration retains the v1
-    ["image"] default. *)
+    intentionally not modelled yet: named-volume behaviour for
+    [[mounts.volumes]] entries of type ["volume"], which are decoded but not
+    applied. User modes ["host-user"] and ["root"] are also deferred. Future
+    parsing must reject deferred features rather than silently ignore them.
+    Generated templates will explicitly select ["keep-id"] with account ["dev"];
+    omitted user configuration retains the v1 ["image"] default. *)
 
 (** User identity strategy from [[user.mode]]. *)
 type user_mode =
@@ -179,11 +180,41 @@ type network = {
 }
 (** The [[network]] table. *)
 
+(** Mount type from [[mounts.volumes.type]]. *)
+type mount_type =
+  | Bind_mount  (** TOML ["bind"], the default: a host file or directory. *)
+  | Volume_mount
+      (** TOML ["volume"]: a named volume; decoded and validated but not applied
+          in this version. *)
+  | Image_mount  (** TOML ["image"]: the content of a local image. *)
+  | Tmpfs_mount  (** TOML ["tmpfs"]: an in-memory filesystem. *)
+  | Devpts_mount  (** TOML ["devpts"]: a pseudo-terminal filesystem. *)
+
+type volume = {
+  source : string option;
+      (** Host path, volume name or image reference; required by [bind],
+          [volume] and [image], rejected otherwise. *)
+  target : string;  (** Required absolute container path. *)
+  kind : mount_type option;  (** TOML [type]; default [Bind_mount]. *)
+  readonly : bool option;  (** Default [true] for [image], [false] otherwise. *)
+  relabel : relabel option;  (** [bind] only; default [No_relabel]. *)
+  subpath : string option;  (** [image] only: an absolute path in the image. *)
+  size : int option;  (** [tmpfs] only: size in bytes. *)
+  mode : string option;  (** [tmpfs] and [devpts]: 1-4 octal digits. *)
+  uid : int option;  (** [devpts] only. *)
+  gid : int option;  (** [devpts] only. *)
+  max : int option;  (** [devpts] only: maximum pseudo-terminals. *)
+  chown : bool option;  (** [tmpfs] only: chown to the container user. *)
+}
+(** One [[[mounts.volumes]]] entry. *)
+
 type mounts = {
   workspace : workspace option;
       (** [[mounts.workspace]]; [None] when not configured. *)
+  volumes : volume list option;
+      (** [[[mounts.volumes]]] entries in configured order. *)
 }
-(** The [[mounts]] table. Only the workspace mount is modelled. *)
+(** The [[mounts]] table. *)
 
 type hooks = {
   post_create : string option;

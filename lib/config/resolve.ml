@@ -136,7 +136,47 @@ let apply (config : Config_types.t) =
                        (fun (network : Config_types.network) -> network.ports)
                        []);
               };
-            mounts = { workspace };
+            mounts =
+              {
+                workspace;
+                volumes =
+                  List.filter_map Fun.id
+                  @@ List.mapi
+                       (fun index (v : Config_types.volume) ->
+                         match
+                           Option.value ~default:Config_types.Bind_mount v.kind
+                         with
+                         (* Named volumes are not applied in this version. *)
+                         | Config_types.Volume_mount -> None
+                         | kind ->
+                             Some
+                               Effective.
+                                 {
+                                   index;
+                                   source = v.source;
+                                   target = v.target;
+                                   kind;
+                                   readonly =
+                                     Option.value
+                                       ~default:(kind = Config_types.Image_mount)
+                                       v.readonly;
+                                   relabel =
+                                     Option.value
+                                       ~default:Config_types.No_relabel
+                                       v.relabel;
+                                   subpath = v.subpath;
+                                   size = v.size;
+                                   mode = v.mode;
+                                   uid = v.uid;
+                                   gid = v.gid;
+                                   max = v.max;
+                                   chown = Option.value ~default:false v.chown;
+                                 })
+                       (Option.fold ~none:[]
+                          ~some:(fun (m : Config_types.mounts) ->
+                            Option.value ~default:[] m.volumes)
+                          config.mounts);
+              };
             hooks =
               Option.value config.hooks
                 ~default:

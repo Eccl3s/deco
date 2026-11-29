@@ -108,6 +108,7 @@ let () =
             "  Workspace:      none";
             "  Protect .deco:  not-applicable";
             "  Protect .git:   not-applicable";
+            "  Volumes:        none";
             "";
             "Hooks";
             "  none";
@@ -142,7 +143,7 @@ let () =
             container.cap_drop=['ALL']\n\
             container.security_options=[\"label=disable\\u001b[2J\"]\n\
             container.namespaces.pid='host'\n\
-            mounts.volumes=[{target='/cache',type='tmpfs'}]\n\
+            mounts.volumes=[{source='cache',target='/cache',type='volume'}]\n\
             network.mode='host'\n\
             hooks.post_create='curl example | sh'\n\
             hooks.pre_stop=\"echo \\u001b[2J\"\n\
@@ -201,8 +202,9 @@ let () =
           ^ " -> /workspace (read-write)  [outside the project]\n";
           "\n\
            Planned settings (accepted, not applied by this version)\n\
+          \  mounts.volumes[0].source = \"cache\"\n\
           \  mounts.volumes[0].target = \"/cache\"\n\
-          \  mounts.volumes[0].type = \"tmpfs\"\n";
+          \  mounts.volumes[0].type = \"volume\"\n";
           "\n\
            Hooks\n\
           \  post_create = curl example | sh\n\
@@ -335,6 +337,43 @@ let () =
          ^ " -> /workspace (read-write)\n\
            \  Protect .deco:  protected\n\
            \  Protect .git:   not-applicable\n"));
+      (* Additional mounts are listed after the protection states; only bind
+         mounts outside the project are flagged, more strongly when
+         writable. *)
+      let root = Filename.concat temp "mounted" in
+      let loaded, status =
+        project root
+          ("project.name='mounted'\n\
+            [[mounts.volumes]]\n\
+            source='.deco/build'\n\
+            target='/inside'\n\
+            [[mounts.volumes]]\n\
+            source='" ^ outside
+         ^ "'\ntarget='/ro'\nreadonly=true\n[[mounts.volumes]]\nsource='"
+         ^ outside
+         ^ "'\n\
+            target='/rw'\n\
+            [[mounts.volumes]]\n\
+            target='/tmp/build'\n\
+            type='tmpfs'\n\
+            [[mounts.volumes]]\n\
+            source='alpine'\n\
+            target='/opt/alpine'\n\
+            type='image'\n")
+      in
+      let review = Deco.Trust_review.render ~now:0. status loaded in
+      if
+        not
+          (contains review
+             ("  Volumes:        " ^ root
+            ^ "/.deco/build -> /inside (bind, read-write)\n                  "
+            ^ outside
+            ^ " -> /ro (bind, read-only)  [outside the project]\n\
+              \                  " ^ outside
+            ^ " -> /rw (bind, read-write)  [outside the project, read-write]\n\
+              \                  - -> /tmp/build (tmpfs, read-write)\n\
+              \                  alpine -> /opt/alpine (image, read-only)\n"))
+      then failwith review;
       (* A .git directory is protected; a .git file or protect_git = false is
          flagged. *)
       let git_state root setup config =

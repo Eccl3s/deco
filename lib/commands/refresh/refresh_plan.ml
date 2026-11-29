@@ -8,6 +8,7 @@ type t = {
   create : Command_plan.argument list;
   start : Command_plan.argument list;
   secrets : string list;
+  image_sources : string list;
   pre_stop : string option;
   post_create : Command_plan.argument list option;
   post_start : Command_plan.argument list option;
@@ -38,6 +39,7 @@ let make (loaded : Config_loader.t) ~keep_image =
               create = assemble.create;
               start;
               secrets = assemble.secrets;
+              image_sources = assemble.image_sources;
               pre_stop = remove.pre_stop;
               post_create = assemble.post_create;
               post_start = assemble.post_start;
@@ -57,21 +59,23 @@ let render plan =
          "\n   The image must already exist; a missing image is a conflict."
        else "")
     ^
-    match plan.secrets with
-    | [] -> ""
-    | names ->
-        "\n\
-        \   Check that each configured Podman secret exists; a missing secret \
-         is a conflict:\n"
-        ^ String.concat "\n"
-            (List.map
-               (fun name ->
-                 "    "
-                 ^ Command_plan.render_command
-                     (List.map
-                        (fun s -> Command_plan.Literal s)
-                        (Podman_command.exists "secret" name)))
-               names)
+    let check kind what = function
+      | [] -> ""
+      | names ->
+          "\n   Check that each " ^ what ^ "; a missing one is a conflict:\n"
+          ^ String.concat "\n"
+              (List.map
+                 (fun name ->
+                   "    "
+                   ^ Command_plan.render_command
+                       (List.map
+                          (fun s -> Command_plan.Literal s)
+                          (Podman_command.exists kind name)))
+                 names)
+    in
+    check "secret" "configured Podman secret exists" plan.secrets
+    ^ check "image" "image used by an image mount exists locally"
+        plan.image_sources
   in
   let image =
     match plan.build with

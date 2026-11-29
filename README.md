@@ -191,7 +191,8 @@ compatible as long as the configuration leaves them unset. The
 [container namespaces](#container-namespaces), the
 [container environment](#container-environment), the
 [container secrets](#container-secrets) (names and options, not their values),
-the [network mode, DNS servers and published ports](#container-network) and the
+the [network mode, DNS servers and published ports](#container-network), the
+[additional mounts](#additional-mounts) (with canonical bind sources) and the
 [workspace protection](#workspace-protection) mounts contribute; the other
 advanced settings planned for v0.4.0 will once they are applied. Env file contents do
 not contribute, so editing an env file never makes a container incompatible.
@@ -230,8 +231,10 @@ file is outside the project; values and file contents are never shown), the
 secret names, types and targets (contents are never read), the
 network mode (flagged when it is `host`), DNS servers and published ports
 (flagged when bound to a non-loopback address), and
-the workspace mount (flagged when its source is outside the project) and its
-[protection](#workspace-protection) (flagged when `.git` is left writable).
+the workspace mount (flagged when its source is outside the project), its
+[protection](#workspace-protection) (flagged when `.git` is left writable), and
+the [additional mounts](#additional-mounts) (bind mounts outside the project
+are flagged, noting read-write ones).
 Planned settings that are accepted but not applied yet are listed with their
 values.
 
@@ -647,6 +650,72 @@ such as a `Makefile`, `package.json` scripts, a direnv `.envrc`, editor
 settings or a `core.hooksPath` directory like `.husky`, can still be changed
 from the container. Review changes made in the container before building,
 running or committing them on the host (see `specs/deco-trust.md`).
+
+### Additional mounts
+
+`[[mounts.volumes]]` adds bind, tmpfs, image and devpts mounts, as the v1
+specification describes. Each entry becomes one `--mount`, after the workspace
+and its protection mounts, in configured order:
+
+```toml
+[[mounts.volumes]]
+source = "~/.ssh"                  # --mount type=bind,source=/home/user/.ssh,destination=/home/dev/.ssh,ro=true
+target = "/home/dev/.ssh"
+readonly = true
+
+[[mounts.volumes]]
+target = "/tmp/build"              # --mount type=tmpfs,destination=/tmp/build,tmpfs-size=268435456,tmpfs-mode=1777,U=true
+type = "tmpfs"
+size = 268435456
+mode = "1777"
+chown = true
+
+[[mounts.volumes]]
+source = "docker.io/library/alpine:3.23"   # --mount type=image,source=docker.io/library/alpine:3.23,destination=/opt/alpine
+target = "/opt/alpine"
+type = "image"
+```
+
+| Type | Required | Optional |
+| --- | --- | --- |
+| `bind` (default) | `source`, `target` | `readonly`, `relabel` |
+| `tmpfs` | `target` | `readonly`, `size`, `mode`, `chown` |
+| `image` | `source`, `target` | `readonly` (default `true`), `subpath` |
+| `devpts` | `target` | `uid`, `gid`, `mode`, `max` |
+
+Any other key for a type is an error. Targets must be absolute container paths,
+unique across the workspace and every entry, and no value may contain `,`.
+`mode` is one to four octal digits, and an image `subpath` is an absolute path
+inside the image.
+
+- **bind**: `source` is a host file or directory that must exist. `~` and `~/`
+  expand to your home directory, relative paths resolve from the project root,
+  and the canonical path is what Deco mounts, reports and compares. Writes
+  through a writable bind mount reach the host.
+- **tmpfs**: an in-memory filesystem, owned by root unless `chown = true`
+  chowns it to the container user.
+- **image**: the content of a local image, read-only unless
+  `readonly = false`. Deco never pulls mount sources, and Podman would create
+  the container and fail only when starting it, so `assemble` (when creating
+  a container) and `refresh` first check with `podman image exists` that each
+  image is present and stop with exit code 4 otherwise. The project's own
+  image is not checked, since the same command builds it when it is missing.
+- **devpts**: a pseudo-terminal filesystem.
+
+A mount at or under a protected workspace path, such as
+`/workspace/.git/hooks`, is an error: it would replace that path's read-only
+mount, which [workspace protection](#workspace-protection) exists to keep.
+
+Unlike the full v1 specification:
+
+- `relabel` on a bind mount behaves like the workspace's: `shared` and
+  `private` are passed to Podman, and a host without SELinux is not an error.
+- `type = "volume"` entries (named volumes) are validated but not applied yet;
+  they appear under `Ignored planned settings`.
+
+Mounts are create-time settings: adding, removing or changing an entry, or
+moving a bind mount's source, makes an existing container incompatible until
+`deco refresh` recreates it.
 
 ### Lifecycle hooks
 
@@ -1365,10 +1434,11 @@ and the `protected` mounts are described under
 `mode` and `dns` servers, the values Deco passes to `podman create`; `mode` is
 `null` when unset, so Podman's default applies, and the top-level `dns` repeats
 `network.dns`. `ports` lists the published ports in configured order, with
-defaults applied and `bind` as written. Unlike the full v1 specification,
-only the workspace and protection mounts are reported, because other mounts
-are not applied yet; any that are configured appear under
-`Ignored planned settings` in the human report instead.
+defaults applied and `bind` as written. `mounts` lists the workspace mount,
+its protection mounts, then each [additional mount](#additional-mounts) in
+configured order, with a bind mount's canonical source, an image mount's
+image, or `-`. Named volumes are not applied yet and are not listed; they
+appear under `Ignored planned settings` in the human report instead.
 
 ### Planned configuration compatibility
 
@@ -1380,18 +1450,16 @@ ignore those settings. Values are not printed, except in the `deco trust`
 review, which shows them so that you can see what you are approving.
 
 Only documented v1 keys are tolerated. Unknown keys, nested typos, wrong types,
-invalid TOML, and errors in implemented fields still fail. Planned fields receive
-structural/type checks only: semantic constraints such as mount targets and
-host path existence are deferred.
+invalid TOML, and errors in implemented fields still fail. Named volume entries
+are validated like the other mount types.
 
-Only `[[mounts.volumes]]` remains inactive.
+Only named volumes (`[[mounts.volumes]]` entries with `type = "volume"`)
+remain inactive; the other [mount types](#additional-mounts) are applied.
 The [container security options](#container-security-options), the
 [container namespaces](#container-namespaces), the
 [container environment](#container-environment), the
 [container secrets](#container-secrets) and the
-[network settings](#container-network) are applied. Planned tables can be
-written either inline (`volumes = [{ ... }]`) or as arrays of tables
-(`[[mounts.volumes]]`).
+[network settings](#container-network) are applied too.
 
 `[container.resources]` (CPU, memory, swap and process limits) is specified
 in v1 but is not one of the planned fields that are accepted yet. Until it is

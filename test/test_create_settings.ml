@@ -18,6 +18,7 @@ let load text =
          protected = [];
          deco_protection = Not_applicable;
          git_protection = Not_applicable;
+         volume_sources = [];
        };
      identity = User_identity.Image;
    }
@@ -452,5 +453,140 @@ let () =
         "container.secrets=[{name='a'},{name='b'}]";
         "container.secrets=[{name='b'},{name='a'}]";
       ]
+  in
+  assert (List.length (List.sort_uniq compare all) = List.length all)
+
+(* Image mount sources leave out the project image, however it is written,
+   and each missing one is named; nothing runs without image mounts. *)
+let () =
+  let sources text =
+    Container_runtime.image_mount_sources (load ("project.name='x'\n" ^ text))
+  in
+  assert (sources "mounts.volumes=[{target='/t',type='tmpfs'}]" = []);
+  assert (
+    sources
+      "mounts.volumes=[{source='b',target='/1',type='image'},\n\
+      \  {source='x-dev-image:latest',target='/2',type='image'},\n\
+      \  {source='localhost/x-dev-image:latest',target='/3',type='image'},\n\
+      \  {source='x-dev-image',target='/4',type='image'},\n\
+      \  {source='localhost/x-dev-image',target='/5',type='image'},\n\
+      \  {source='a',target='/6',type='image'},\n\
+      \  {source='b',target='/7',type='image',subpath='/etc'},\n\
+      \  {source='b',target='/8',type='volume'}]"
+    = [ "a"; "b" ]);
+  (* With another tag, the untagged name is a different image. *)
+  assert (
+    sources
+      "image.tag='dev'\n\
+       mounts.volumes=[{source='x-dev-image',target='/1',type='image'},\n\
+      \  {source='x-dev-image:dev',target='/2',type='image'}]"
+    = [ "x-dev-image" ]);
+  let check ~existing text =
+    let asked = ref [] in
+    let run = function
+      | [ "podman"; "--remote=false"; "image"; "exists"; "--"; name ] ->
+          asked := name :: !asked;
+          Ok
+            {
+              Process.status =
+                Unix.WEXITED (if List.mem name existing then 0 else 1);
+              stdout = "";
+              stderr = "";
+            }
+      | argv -> failwith (String.concat " " argv)
+    in
+    let result =
+      Container_runtime.check_image_sources ~run
+        (load ("project.name='x'\n" ^ text))
+    in
+    (result, List.rev !asked)
+  in
+  let two =
+    "mounts.volumes=[{source='b',target='/1',type='image'},\n\
+    \  {source='a',target='/2',type='image'}]"
+  in
+  assert (check ~existing:[] "" = (Ok (), []));
+  assert (check ~existing:[ "a"; "b" ] two = (Ok (), [ "a"; "b" ]));
+  assert (
+    fst (check ~existing:[ "a" ] two)
+    = Error
+        (Container_runtime.Conflict
+           "Image b does not exist locally; pull or build it, since Deco does \
+            not pull mount sources"));
+  assert (
+    fst (check ~existing:[] two)
+    = Error
+        (Container_runtime.Conflict
+           "Images a, b do not exist locally; pull or build them, since Deco \
+            does not pull mount sources"))
+
+(* Applied mounts contribute their --mount values, with canonical bind
+   sources, in configured order; named volumes and no mounts contribute
+   nothing. *)
+let () =
+  let prefixed values =
+    String.concat ""
+      (List.map
+         (fun v ->
+           let b = Bytes.create 8 in
+           Bytes.set_int64_be b 0 (Int64.of_int (String.length v));
+           Bytes.to_string b ^ v)
+         values)
+  in
+  let load ?sources text =
+    let loaded = load ("project.name='x'\n" ^ text) in
+    let volume_sources =
+      match sources with
+      | Some s -> s
+      | None -> List.map (fun _ -> None) loaded.effective.mounts.volumes
+    in
+    { loaded with host_paths = { loaded.host_paths with volume_sources } }
+  in
+  let fields ?sources text = Create_settings.fields (load ?sources text) in
+  let digest ?sources text = Create_settings.of_loaded (load ?sources text) in
+  assert (fields "mounts.volumes=[]" = []);
+  assert (
+    fields "mounts.volumes=[{source='cache',target='/c',type='volume'}]" = []);
+  assert (
+    fields
+      ~sources:[ Some "/home/u/.ssh"; None ]
+      "mounts.volumes=[{source='~/.ssh',target='/s',readonly=true},\n\
+      \  {source='cache',target='/c',type='volume'},\n\
+      \  {target='/t',type='tmpfs'}]"
+    = [
+        ( "mounts.volumes",
+          prefixed
+            [
+              "type=bind,source=/home/u/.ssh,destination=/s,ro=true";
+              "type=tmpfs,destination=/t";
+            ] );
+      ]);
+  (* The digest follows the canonical source, not the configured spelling. *)
+  assert (
+    digest ~sources:[ Some "/home/u/.ssh" ]
+      "mounts.volumes=[{source='~/.ssh',target='/s'}]"
+    = digest ~sources:[ Some "/home/u/.ssh" ]
+        "mounts.volumes=[{source='/home/u/.ssh',target='/s'}]");
+  let all =
+    [
+      digest "";
+      digest ~sources:[ Some "/a" ] "mounts.volumes=[{source='a',target='/s'}]";
+      digest ~sources:[ Some "/b" ] "mounts.volumes=[{source='a',target='/s'}]";
+      digest ~sources:[ Some "/a" ]
+        "mounts.volumes=[{source='a',target='/s',readonly=true}]";
+      digest ~sources:[ Some "/a" ]
+        "mounts.volumes=[{source='a',target='/s',relabel='shared'}]";
+      digest "mounts.volumes=[{target='/t',type='tmpfs'}]";
+      digest "mounts.volumes=[{target='/t',type='tmpfs',size=1}]";
+      digest "mounts.volumes=[{target='/u',type='tmpfs'}]";
+      digest "mounts.volumes=[{source='alpine',target='/i',type='image'}]";
+      digest
+        "mounts.volumes=[{source='alpine',target='/i',type='image',readonly=false}]";
+      digest "mounts.volumes=[{target='/p',type='devpts'}]";
+      digest
+        "mounts.volumes=[{target='/t',type='tmpfs'},{target='/u',type='tmpfs'}]";
+      digest
+        "mounts.volumes=[{target='/u',type='tmpfs'},{target='/t',type='tmpfs'}]";
+    ]
   in
   assert (List.length (List.sort_uniq compare all) = List.length all)

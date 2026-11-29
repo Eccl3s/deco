@@ -41,6 +41,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -164,6 +165,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -226,6 +228,10 @@ let () =
             protected = [];
             deco_protection = Not_applicable;
             git_protection = Not_applicable;
+            volume_sources =
+              List.map
+                (fun _ -> None)
+                (Result.get_ok (Config.Resolve.apply source)).mounts.volumes;
           };
         identity = User_identity.Image;
       }
@@ -261,9 +267,27 @@ let () =
       assert (contains text "--secret=npmrc,type=mount \\\n");
       assert (
         contains text
-          "   Check that each configured Podman secret exists; a missing \
-           secret is a conflict:\n\
+          "   Check that each configured Podman secret exists; a missing one \
+           is a conflict:\n\
           \    podman --remote=false secret exists -- npmrc\n");
       assert (not (contains (plan "" keep_image) "secret exists"));
-      assert (not (contains (plan "" keep_image) "--secret")))
+      assert (not (contains (plan "" keep_image) "--secret"));
+      let text =
+        plan "[[mounts.volumes]]\ntarget = '/tmp/t'\ntype = 'tmpfs'\n"
+          keep_image
+      in
+      assert (contains text "--mount type=tmpfs,destination=/tmp/t \\\n");
+      let text =
+        plan
+          "[[mounts.volumes]]\n\
+           source = 'alpine'\n\
+           target = '/a'\n\
+           type = 'image'\n"
+          keep_image
+      in
+      assert (
+        contains text
+          "   Check that each image used by an image mount exists locally; a \
+           missing one is a conflict:\n\
+          \    podman --remote=false image exists -- alpine\n"))
     [ false; true ]

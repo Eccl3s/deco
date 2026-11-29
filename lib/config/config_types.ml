@@ -76,7 +76,29 @@ type network = {
   ports : port list option;
 }
 
-type mounts = { workspace : workspace option }
+type mount_type =
+  | Bind_mount
+  | Volume_mount
+  | Image_mount
+  | Tmpfs_mount
+  | Devpts_mount
+
+type volume = {
+  source : string option;
+  target : string;
+  kind : mount_type option;
+  readonly : bool option;
+  relabel : relabel option;
+  subpath : string option;
+  size : int option;
+  mode : string option;
+  uid : int option;
+  gid : int option;
+  max : int option;
+  chown : bool option;
+}
+
+type mounts = { workspace : workspace option; volumes : volume list option }
 
 type hooks = {
   post_create : string option;

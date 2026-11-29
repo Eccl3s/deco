@@ -83,7 +83,32 @@ type network = {
   ports : port list;  (** Empty when omitted; keeps the configured order. *)
 }
 
-type mounts = { workspace : workspace option }
+type volume = {
+  index : int;
+      (** Position in the configured [[[mounts.volumes]]] array, counting named
+          volume entries, for diagnostics such as [mounts.volumes[2].source]. *)
+  source : string option;
+      (** As configured; bind sources are resolved later by [Host_paths]. *)
+  target : string;
+  kind : Config_types.mount_type;  (** Never [Volume_mount] in this version. *)
+  readonly : bool;
+      (** Defaults to [true] for image mounts, [false] otherwise. *)
+  relabel : Config_types.relabel;  (** [No_relabel] unless a bind sets it. *)
+  subpath : string option;
+  size : int option;
+  mode : string option;
+  uid : int option;
+  gid : int option;
+  max : int option;
+  chown : bool;
+}
+
+type mounts = {
+  workspace : workspace option;
+  volumes : volume list;
+      (** The applied [[[mounts.volumes]]] entries in configured order: every
+          type except ["volume"], whose named volumes are not applied yet. *)
+}
 
 type hooks = Config_types.hooks = {
   post_create : string option;
@@ -127,6 +152,18 @@ val secret_value : secret -> string
 (** The [podman create --secret] value:
     [NAME,type=TYPE[,target=T][,uid=N][,gid=N][,mode=M]], with only the
     configured options. It names the secret; it never contains its contents. *)
+
+val mount_type_name : Config_types.mount_type -> string
+(** ["bind"], ["volume"], ["image"], ["tmpfs"] or ["devpts"]. *)
+
+val mount_value : volume -> source:string option -> string
+(** The [podman create --mount] value, with only the configured options:
+    [type=bind,source=S,destination=T[,ro=true][,relabel=shared|private]],
+    [type=image,source=I,destination=T[,subpath=P][,rw=true]] (image mounts are
+    read-only unless [rw=true]),
+    [type=tmpfs,destination=T[,tmpfs-size=N][,tmpfs-mode=M][,ro=true][,U=true]]
+    or [type=devpts,destination=T[,uid=N][,gid=N][,mode=M][,max=N]]. [source]
+    replaces the configured source, for a bind's canonical host path. *)
 
 val network_mode_name : Config_types.network_mode -> string
 (** The TOML spelling of a network mode, which is also the value Podman takes

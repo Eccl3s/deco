@@ -187,6 +187,43 @@ let render ~now (status : Trust.status) (loaded : Config_loader.t) =
   in
   field "Protect .deco" (state host.deco_protection);
   field "Protect .git" (state host.git_protection);
+  (* A bind mount exposes host files to the container; one outside the
+     project is flagged, and more so when the container can write to it. *)
+  let volume (v : Config.Effective.volume) source =
+    let shown =
+      match (source, v.source) with
+      | Some canonical, _ -> canonical
+      | None, Some configured -> configured
+      | None, None -> "-"
+    in
+    let note =
+      match (v.kind, source) with
+      | Config.Bind_mount, Some canonical when not (within ~dir:root canonical)
+        ->
+          Some
+            (if v.readonly then "outside the project"
+             else "outside the project, read-write")
+      | _ -> None
+    in
+    flag (Option.is_some note)
+      (Option.value ~default:"" note)
+      (safe shown ^ " -> " ^ safe v.target ^ " ("
+      ^ Config.Effective.mount_type_name v.kind
+      ^ (if v.readonly then ", read-only" else ", read-write")
+      ^ ")")
+  in
+  (match
+     if List.length effective.mounts.volumes = List.length host.volume_sources
+     then List.map2 volume effective.mounts.volumes host.volume_sources
+     else []
+   with
+  | [] -> field "Volumes" "none"
+  | lines ->
+      List.iteri
+        (fun index value ->
+          if index = 0 then field "Volumes" value
+          else line "  %-15s %s" "" value)
+        lines);
   section false "Hooks";
   (match Config.Effective.configured_hooks effective.hooks with
   | [] -> line "  none"

@@ -263,11 +263,15 @@ let run ?execute ?read_many
   in
   let* () = ready image container in
   (* Podman reports a missing secret only when creating the container, after
-     a build; check before building anything. *)
+     a build, and a missing image mount source only when starting it; check
+     both before building anything. *)
   let* () =
     if Option.is_some container then Ok ()
     else
-      match Container_runtime.check_secrets ~run:read loaded with
+      match
+        Result.bind (Container_runtime.check_secrets ~run:read loaded)
+          (fun () -> Container_runtime.check_image_sources ~run:read loaded)
+      with
       | Ok () -> Ok ()
       | Error (Container_runtime.Conflict e) -> fail (Conflict e)
       | Error (Container_runtime.Podman e) -> fail (Podman e)

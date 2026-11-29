@@ -19,9 +19,12 @@ val render : now:float -> Trust.status -> Config_loader.t -> string
     variables are listed by name only, never with their values. Env files are
     listed by canonical path, one per line, and those outside the project root
     are flagged; their contents are never read. Secrets are listed by name, type
-    and target, unflagged; their contents are never read. Every configured hook
-    command is shown in full, in execution order, and so is every action
-    command, sorted by name. Planned settings are listed with their values from
-    the parsed configuration bytes. Every value is escaped with
-    {!Terminal_text.escape}; the output has no styling and ends with a newline.
-    Times use {!Timestamp.to_human} relative to [now]. *)
+    and target, unflagged; their contents are never read. Applied
+    [[[mounts.volumes]]] entries follow the workspace protection states, one per
+    line with their canonical bind sources; a bind mount outside the project
+    root is flagged, noting when it is read-write, and other mounts are listed
+    unflagged. Every configured hook command is shown in full, in execution
+    order, and so is every action command, sorted by name. Planned settings are
+    listed with their values from the parsed configuration bytes. Every value is
+    escaped with {!Terminal_text.escape}; the output has no styling and ends
+    with a newline. Times use {!Timestamp.to_human} relative to [now]. *)

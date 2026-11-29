@@ -49,8 +49,24 @@ let incompatibilities ?(selinux_enabled = true) (loaded : Config_loader.t)
         "User namespace mapping differs or cannot be verified");
   (match (expected.mounts.workspace, loaded.host_paths.workspace_source) with
   | None, None ->
+      (* Configured mounts are compared through the create-settings digest;
+         Podman reports devpts mounts as bind mounts too. *)
+      let rec trim s =
+        let n = String.length s in
+        if n > 1 && s.[n - 1] = '/' then trim (String.sub s 0 (n - 1)) else s
+      in
+      let configured =
+        List.map
+          (fun (v : Config.Effective.volume) -> trim v.target)
+          expected.mounts.volumes
+      in
       check
-        (not (List.exists (fun (m : Podman.mount) -> m.kind = "bind") c.mounts))
+        (not
+           (List.exists
+              (fun (m : Podman.mount) ->
+                m.kind = "bind"
+                && not (List.mem (trim m.destination) configured))
+              c.mounts))
         "Unexpected bind mount"
   | Some w, Some source -> (
       let matches =
@@ -298,6 +314,51 @@ let check_secrets ?run (loaded : Config_loader.t) =
            ("Secrets "
            ^ String.concat ", " (List.map Terminal_text.escape names)
            ^ " do not exist; create them with podman secret create"))
+
+let image_mount_sources (loaded : Config_loader.t) =
+  let e = loaded.effective in
+  let reference = Config.Effective.image_reference e.image in
+  (* The project image, however it is written, is built when missing. *)
+  let project =
+    [ reference; "localhost/" ^ reference ]
+    @
+    if e.image.tag = "latest" then [ e.image.name; "localhost/" ^ e.image.name ]
+    else []
+  in
+  List.sort_uniq String.compare
+    (List.filter_map
+       (fun (v : Config.Effective.volume) ->
+         match (v.kind, v.source) with
+         | Config.Image_mount, Some source when not (List.mem source project) ->
+             Some source
+         | _ -> None)
+       e.mounts.volumes)
+
+let check_image_sources ?run (loaded : Config_loader.t) =
+  let rec missing acc = function
+    | [] -> Ok (List.rev acc)
+    | name :: rest -> (
+        match Podman.image_exists ?run name with
+        | Error e -> Error (Podman e)
+        | Ok true -> missing acc rest
+        | Ok false -> missing (name :: acc) rest)
+  in
+  match missing [] (image_mount_sources loaded) with
+  | Error e -> Error e
+  | Ok [] -> Ok ()
+  | Ok [ name ] ->
+      Error
+        (Conflict
+           ("Image " ^ Terminal_text.escape name
+          ^ " does not exist locally; pull or build it, since Deco does not \
+             pull mount sources"))
+  | Ok names ->
+      Error
+        (Conflict
+           ("Images "
+           ^ String.concat ", " (List.map Terminal_text.escape names)
+           ^ " do not exist locally; pull or build them, since Deco does not \
+              pull mount sources"))
 
 let verify_ownership (loaded : Config_loader.t) resource labels =
   match
