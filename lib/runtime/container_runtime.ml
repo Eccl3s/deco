@@ -283,7 +283,7 @@ let classify ~run = function
       | Ok _ -> Error (Podman original))
   | Error e -> Error (Podman e)
 
-type resource = Image of string | Container of string
+type resource = Image of string | Container of string | Volume of string
 
 let check_secrets ?run (loaded : Config_loader.t) =
   let names =
@@ -371,6 +371,7 @@ let verify_ownership (loaded : Config_loader.t) resource labels =
         match resource with
         | Image r -> (`Image, r)
         | Container r -> (`Container, r)
+        | Volume r -> (`Volume, r)
       in
       Error (Conflict (Ownership.describe ~kind ~reference conflicts))
 
@@ -450,3 +451,63 @@ let inspect_owned_image ?(run = fun argv -> Process.run argv) ?image_id
       Result.map
         (fun () -> Podman.Present image)
         (verify_ownership loaded (Image reference) image.labels)
+
+let inspect_owned_volumes ?(run = fun argv -> Process.run argv)
+    (loaded : Config_loader.t) =
+  let rec go acc = function
+    | [] -> Ok (List.rev acc)
+    | name :: rest -> (
+        match Podman.inspect_volume ~run name with
+        | Error _ as e -> classify ~run e
+        | Ok Podman.Absent -> go ((name, Podman.Absent) :: acc) rest
+        | Ok (Podman.Present (volume : Podman.volume)) -> (
+            match verify_ownership loaded (Volume name) volume.labels with
+            | Error e -> Error e
+            | Ok () -> go ((name, Podman.Present volume) :: acc) rest))
+  in
+  go [] (Config.Effective.named_volumes loaded.effective)
+
+let check_volume_users ?(run = fun argv -> Process.run argv) ~except names =
+  let rec go acc = function
+    | [] -> Ok (List.rev acc)
+    | name :: rest -> (
+        match Podman.volume_users ~run name with
+        | Error e -> Error (Podman e)
+        | Ok users -> (
+            match
+              List.filter
+                (fun (c : Podman.container_summary) ->
+                  not (List.mem c.id except))
+                users
+              |> List.sort (fun (a : Podman.container_summary) b ->
+                  String.compare a.id b.id)
+            with
+            | [] -> go acc rest
+            | others -> go ((name, others) :: acc) rest))
+  in
+  match go [] names with
+  | Error e -> Error e
+  | Ok [] -> Ok ()
+  | Ok in_use ->
+      let text = Terminal_text.escape in
+      let container (c : Podman.container_summary) =
+        let id = String.sub c.id 0 (min 12 (String.length c.id)) in
+        match c.names with
+        | name :: _ -> text name ^ " (" ^ text id ^ ")"
+        | [] -> text id
+      in
+      Error
+        (Conflict
+           (String.concat "\n"
+              (List.map
+                 (fun (name, users) ->
+                   "Volume " ^ text name ^ " is used by "
+                   ^ (match users with
+                     | [ _ ] -> "another container: "
+                     | _ -> "other containers: ")
+                   ^ String.concat ", " (List.map container users))
+                 in_use
+              @ [
+                  "  Deco does not remove a volume another container uses; \
+                   remove those containers first.";
+                ])))

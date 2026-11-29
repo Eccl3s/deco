@@ -36,6 +36,8 @@ type container = {
   created : string option;
 }
 
+type volume = { name : string; labels : labels }
+
 let default_run argv = Process.run argv
 
 let message (r : Process.result) =
@@ -226,6 +228,14 @@ let inspect (run : runner) kind decode name =
 
 let inspect_image ?(run = default_run) name = inspect run "image" image name
 
+let volume json : volume =
+  {
+    name = string (field "Name" json);
+    labels = optional "Labels" [] labels json;
+  }
+
+let inspect_volume ?(run = default_run) name = inspect run "volume" volume name
+
 let inspect_container ?(run = default_run) name =
   inspect run "container" container name
 
@@ -247,6 +257,13 @@ let decode_image text =
     | _ -> Error "Expected one image"
   with Failure e | Yojson.Json_error e -> Error e
 
+let decode_volume text =
+  try
+    match Yojson.Basic.from_string text with
+    | `List [ json ] -> Ok (volume json)
+    | _ -> Error "Expected one volume"
+  with Failure e | Yojson.Json_error e -> Error e
+
 let decode_container text =
   try
     match Yojson.Basic.from_string text with
@@ -256,9 +273,9 @@ let decode_container text =
 
 type container_summary = { id : string; image_id : string; names : string list }
 
-let list_containers ?(run = default_run) () =
+let summaries (run : runner) argv =
   let operation = "container list" in
-  match run Podman_command.list_containers with
+  match run argv with
   | Error e -> Error (failure ~operation e)
   | Ok r when r.Process.status <> Unix.WEXITED 0 ->
       Error (Runtime { operation; message = message r })
@@ -278,6 +295,12 @@ let list_containers ?(run = default_run) () =
         Ok (List.map decode (list (Yojson.Basic.from_string r.stdout)))
       with Failure message | Yojson.Json_error message ->
         Error (Invalid_response { operation; message }))
+
+let list_containers ?(run = default_run) () =
+  summaries run Podman_command.list_containers
+
+let volume_users ?(run = default_run) name =
+  summaries run (Podman_command.list_volume_users name)
 
 type listed_container = {
   id : string;

@@ -86,8 +86,9 @@ val availability : ?run:Podman.runner -> unit -> (bool, Podman.error) result
 type resource =
   | Image of string
   | Container of string
+  | Volume of string
       (** A resource and the reference used to select it: the configured
-          [name:tag] or name, or a supplied ID. *)
+          [name:tag] or name, a supplied ID, or a named volume's name. *)
 
 val verify_ownership :
   Config_loader.t -> resource -> Podman.labels -> (unit, error) result
@@ -161,3 +162,23 @@ val preflight :
   (Podman.runner, Podman.error) result
 (** Prefetch independent reads when batching is enabled. Results are consumed
     once; injected single runners retain sequential fail-fast execution. *)
+
+val inspect_owned_volumes :
+  ?run:Podman.runner ->
+  Config_loader.t ->
+  ((string * Podman.volume Podman.presence) list, error) result
+(** Inspect every {!Config.Effective.named_volumes} entry in order and verify
+    the ownership of each one that exists, stopping at the first failure. An
+    unowned volume is a [Conflict] from {!verify_ownership} that names it. No
+    command runs when no named volume is configured. Nothing is changed. *)
+
+val check_volume_users :
+  ?run:Podman.runner ->
+  except:string list ->
+  string list ->
+  (unit, error) result
+(** Check with {!Podman.volume_users} that no container other than those whose
+    full IDs are in [except] (the project container) uses any of the named
+    volumes. Otherwise fail with one [Conflict] naming, for each volume in use,
+    the volume and its other containers (name and short ID, escaped), followed
+    by a hint. *)
