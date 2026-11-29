@@ -122,6 +122,18 @@ let render ~now (status : Trust.status) (loaded : Config_loader.t) =
           if index = 0 then field "Env files" value
           else line "  %-15s %s" "" value)
         files);
+  (* Names and targets only: Deco never reads a secret's contents, and a
+     secret exposes only what its owner stored in Podman. *)
+  section false "Secrets";
+  (match container.secrets with
+  | [] -> line "  none"
+  | secrets ->
+      List.iter
+        (fun (s : Config.Effective.secret) ->
+          line "  %s (%s%s)" (safe s.name)
+            (Config.Effective.secret_type_name s.kind)
+            (match s.target with Some t -> ", " ^ safe t | None -> ""))
+        secrets);
   (* Host networking shares the host's network namespace, so it is flagged. *)
   section false "Network";
   field "Mode"

@@ -94,6 +94,9 @@ let () =
             "  Variables:      none";
             "  Env files:      none";
             "";
+            "Secrets";
+            "  none";
+            "";
             "Network";
             "  Mode:           Podman default";
             "  DNS:            none";
@@ -146,6 +149,7 @@ let () =
             actions.test='''line one\n\
             line two'''\n\
             container.environment.TOKEN='SECRET_VALUE'\n\
+            container.secrets=[{name='npmrc',target='/home/dev/.npmrc',mode='0400'},{name=\"TOKEN\\u001b[2J\",type='env',target='TOKEN'}]\n\
             mounts.workspace={source='" ^ outside ^ "',target='/workspace'}\n")
       in
       let status =
@@ -184,6 +188,9 @@ let () =
            Environment\n\
           \  Variables:      TOKEN\n\
           \  Env files:      none\n\n\
+           Secrets\n\
+          \  npmrc (mount, /home/dev/.npmrc)\n\
+          \  TOKEN\\x1b[2J (env, TOKEN)\n\n\
            Network\n\
           \  Mode:           host  [removes network isolation]\n\
           \  DNS:            none\n\n\
@@ -206,6 +213,8 @@ let () =
         ];
       assert (not (contains review "secret-looking-value"));
       assert (not (contains review "SECRET_VALUE"));
+      (* A secret's mode and contents are not part of the review. *)
+      assert (not (contains review "0400"));
       assert (not (String.contains review '\027'));
       (* A build context inside a symlinked .deco is not flagged. *)
       let root = Filename.concat temp "linked" in
