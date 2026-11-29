@@ -1,7 +1,9 @@
 type mutation =
   | Stop_container
   | Remove_container
+  | Remove_volume
   | Build_image
+  | Create_volume
   | Create_container
   | Start_container
 
@@ -42,6 +44,9 @@ type progress =
   | Container_removed of { stopped : bool }
       (** The old container was removed; [stopped] if it had been running. *)
   | No_container  (** There was no old container to remove. *)
+  | Volumes_removed of string list
+      (** With [volumes], the named volumes that existed were removed, after the
+          old container. *)
   | Container_started  (** The replacement was created and started. *)
 
 val run :
@@ -51,6 +56,7 @@ val run :
   ?hook:Hook.runner ->
   ?warn:(string -> unit) ->
   ?progress:(progress -> unit) ->
+  ?volumes:bool ->
   Config_loader.t ->
   keep_image:bool ->
   (outcome, error) result
@@ -67,4 +73,12 @@ val run :
     instead of creating one. [read_many] batches the initial inspections only.
     [progress] is called as each stage completes; [Container_started] comes
     before the replacement's hooks. The previous image is left in place, and no
-    output or volumes are handled. *)
+    output is written.
+
+    Every configured named volume must be missing or owned, checked before
+    anything changes. With [volumes] ([--volumes], default [false]), each
+    existing one must not be used by any container but the old project
+    container, also checked before anything changes; after the old container is
+    removed, each is removed and its absence verified ([Volumes_removed]).
+    Assemble then creates the missing volumes ([Create_volume]) before the
+    replacement. *)

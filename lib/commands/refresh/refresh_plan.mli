@@ -13,6 +13,17 @@ type t = private {
   image_sources : string list;
       (** Images used by image mounts, checked with [podman image exists] at the
           same point. *)
+  volumes : string list;
+      (** {!Config.Effective.named_volumes}: inspected at the same point, each
+          one missing or owned. *)
+  recreate_volumes : bool;  (** [--volumes]. *)
+  remove_volumes : Command_plan.argument list list;
+      (** With [--volumes], the [podman volume rm] command for each configured
+          volume, run for those that exist after the old container is removed;
+          empty otherwise. *)
+  create_volumes : Command_plan.argument list list;
+      (** The {!Assemble_plan.t.volumes} commands, run for each missing volume
+          before the replacement is created. *)
   pre_stop : string option;
       (** The rendered [pre_stop] step from {!Remove_plan}; [None] when unset.
       *)
@@ -25,10 +36,13 @@ type t = private {
     Commands are taken from {!Assemble_plan} and {!Remove_plan} so refresh
     builds, creates, stops, and removes exactly as those commands do. *)
 
-val make : Config_loader.t -> keep_image:bool -> (t, string) result
+val make :
+  ?volumes:bool -> Config_loader.t -> keep_image:bool -> (t, string) result
 (** Plan a refresh. [keep_image] omits the rebuild and requires the configured
-    image to exist at run time. Errors from the underlying planners, such as NUL
-    bytes in arguments, are returned unchanged. Volumes are deferred. *)
+    image to exist at run time. [volumes] (default [false], [--volumes]) removes
+    the existing named volumes after the old container, so they are recreated
+    empty. Errors from the underlying planners, such as NUL bytes in arguments,
+    are returned unchanged. *)
 
 val render : t -> string
 (** Describe the complete ordered operation, including the [pre_stop] hook

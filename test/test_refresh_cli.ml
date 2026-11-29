@@ -176,7 +176,7 @@ let () =
       List.iter
         (fun args -> ignore (run args 2))
         [
-          [ "refresh"; "--volumes" ];
+          [ "refresh"; "--volumes=yes" ];
           [ "refresh"; "unexpected" ];
           [ "refresh"; "--project-dir"; "/nonexistent/deco" ];
         ];
@@ -190,7 +190,9 @@ let () =
           assert (contains out "podman --remote=false container")
           (* container rm *))
         [
-          [ "refresh"; "-d" ]; [ "--project-dir"; temp; "refresh"; "--dry-run" ];
+          [ "refresh"; "-d" ];
+          [ "--project-dir"; temp; "refresh"; "--dry-run" ];
+          [ "refresh"; "--volumes"; "-d" ];
         ];
       let full, _ = run ~path:"/nonexistent" [ "refresh"; "-d" ] 0 in
       let kept, _ =
