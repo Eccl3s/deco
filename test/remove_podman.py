@@ -1,4 +1,5 @@
 """Opt-in removal integration test; only uniquely labelled child images and uniquely named volumes are deleted."""
+import json
 import os
 import pathlib
 import signal
@@ -78,6 +79,13 @@ with tempfile.TemporaryDirectory(prefix='deco-remove-live-') as directory:
     def marker(present):
         test = 'test -e /data/marker' if present else 'test ! -e /data/marker'
         deco(0, 'exec', '--', 'sh', '-c', test)
+    def limits_config(name, limits):
+        (root / '.deco/config.toml').write_text(
+            f'[project]\nname="{project}"\n[image]\nname="{image_name}"\n[container]\nname="{name}"\n'
+            f'[container.resources]\n{limits}')
+        deco(0, 'trust', '--yes')
+    def host_config(name):
+        return json.loads(podman('container', 'inspect', '--', name).stdout)[0]['HostConfig']
     def built():
         if exists('image', image_name):
             images.add(podman('image', 'inspect', '--format', '{{.Id}}', image_name).stdout.strip())
@@ -144,6 +152,39 @@ with tempfile.TemporaryDirectory(prefix='deco-remove-live-') as directory:
         assert not exists('container', name)
         result = deco(4, 'remove', '--keep-volumes')
         assert volume in result.stderr and exists('volume', volume), result
+        # Resource limits are applied when Podman can apply them, and refused
+        # before anything is built or created when it cannot. What it can
+        # apply depends on the host's cgroup controllers.
+        host = json.loads(podman('info', '--format', 'json').stdout)['host']
+        rootless_v1 = host.get('security', {}).get('rootless') and host.get('cgroupVersion') == 'v1'
+        def usable(controller):
+            return not rootless_v1 and controller in (host.get('cgroupControllers') or [])
+        name = project + '-limits'; containers.append(name)
+        if usable('memory') and usable('pids'):
+            limits_config(name, 'memory="64m"\npids=128\n')
+            deco(0, 'assemble'); built()
+            applied = host_config(name)
+            assert applied['Memory'] == 64 * 1024 * 1024 and applied['PidsLimit'] == 128, applied
+            # A changed limit makes the container incompatible until refreshed.
+            limits_config(name, 'memory="64m"\npids=256\n')
+            result = deco(4, 'exec', '--', 'true')
+            assert 'deco refresh' in result.stderr, result
+            deco(0, 'refresh', '--keep-image')
+            assert host_config(name)['PidsLimit'] == 256
+            deco(0, 'remove')
+            assert not exists('container', name) and not exists('image', image_name)
+        else:
+            print('Skipped applied memory and pids limits: controllers unavailable')
+        limits_config(name, 'cpus=1\n')
+        if usable('cpu'):
+            deco(0, 'assemble'); built()
+            assert host_config(name)['NanoCpus'] == 1_000_000_000
+            deco(0, 'remove')
+        else:
+            for command in ('validate', 'assemble', 'refresh'):
+                result = deco(2, command)
+                assert 'container.resources.cpus' in result.stderr and 'cpu cgroup controller' in result.stderr, result
+            assert not exists('container', name) and not exists('image', image_name)
     finally:
         failures=[]
         for cid in reversed(containers):

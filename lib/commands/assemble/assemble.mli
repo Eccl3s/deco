@@ -37,9 +37,13 @@ val run :
   Config_loader.t ->
   (outcome, error) result
 (** Inspect, build the missing image, create the missing container and start it,
-    verifying each step. Every configured named volume is inspected on each run
-    and must be missing or owned ([Conflict] otherwise, before any change); just
-    before a container is created, each missing one is created with
+    verifying each step. Right after the availability check, on every run,
+    configured resource limits are checked with
+    {!Container_runtime.check_resources}; any limit Podman cannot apply fails
+    with [Planning], naming each one, before anything is inspected, built or
+    created. Every configured named volume is inspected on each run and must be
+    missing or owned ([Conflict] otherwise, before any change); just before a
+    container is created, each missing one is created with
     {!Assemble_plan.t.volumes} and verified. [on_ready] is called once the
     container is verified running, before any hook; an error from it fails the
     run with that cause and runs no hook. Then a container on its first start

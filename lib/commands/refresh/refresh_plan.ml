@@ -10,6 +10,7 @@ type t = {
   secrets : string list;
   image_sources : string list;
   volumes : string list;
+  resources : (string * string) list;
   recreate_volumes : bool;
   remove_volumes : Command_plan.argument list list;
   create_volumes : Command_plan.argument list list;
@@ -60,6 +61,7 @@ let make ?(volumes = false) (loaded : Config_loader.t) ~keep_image =
                   (fun (_, command) ->
                     List.map (fun s -> Command_plan.Literal s) command)
                   assemble.volumes;
+              resources = assemble.resources;
               pre_stop = remove.pre_stop;
               post_create = assemble.post_create;
               post_start = assemble.post_start;
@@ -78,6 +80,14 @@ let render plan =
     ^ (if plan.keep_image then
          "\n   The image must already exist; a missing image is a conflict."
        else "")
+    ^ (match plan.resources with
+      | [] -> ""
+      | limits ->
+          "\n   Check that Podman can apply each configured resource limit ("
+          ^ Assemble_plan.describe_resources limits
+          ^ "); one it cannot apply stops refresh:\n    "
+          ^ Command_plan.render_command
+              (List.map (fun s -> Command_plan.Literal s) Podman_command.info))
     ^
     let check kind what = function
       | [] -> ""

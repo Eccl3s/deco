@@ -39,6 +39,7 @@ type security = {
 }
 
 type namespaces = Config.Effective.namespaces
+type resources = Config.Effective.resources
 type secret = { name : string; kind : string; target : string option }
 type environment = { variables : string list; env_files : string list }
 type protection = { deco : string; git : string }
@@ -72,6 +73,7 @@ type report = {
   runtime : runtime;
   security : security;
   namespaces : namespaces;
+  resources : resources;
   secrets : secret list;
   environment : environment;
   protection : protection;
@@ -319,6 +321,7 @@ let build ~trust (loaded : Config_loader.t) observed =
         security_options = e.container.security_options;
       };
     namespaces = e.container.namespaces;
+    resources = e.container.resources;
     secrets =
       List.map
         (fun (s : Config.Effective.secret) ->
@@ -509,6 +512,20 @@ let render_json r =
                      ("target", opt str s.target);
                    ])
                r.secrets) );
+        ( "resources",
+          let (l : resources) = r.resources in
+          let cpus c =
+            if Float.is_integer c && Float.abs c < 1e15 then
+              `Int (int_of_float c)
+            else `Float c
+          in
+          `Assoc
+            [
+              ("cpus", opt cpus l.cpus);
+              ("memory", opt str l.memory);
+              ("memory_swap", opt str l.memory_swap);
+              ("pids", opt (fun n -> `Int n) l.pids);
+            ] );
         ( "protection",
           `Assoc
             [ ("deco", str r.protection.deco); ("git", str r.protection.git) ]
@@ -657,6 +674,11 @@ let render_human ~now ~ignored r =
       ^ (match s.target with Some t -> ", " ^ safe t | None -> "")
       ^ ")")
     r.secrets;
+  section false "Resources";
+  field "CPUs" (opt Config.Effective.cpus_value r.resources.cpus);
+  field "Memory" (text r.resources.memory);
+  field "Memory+swap" (text r.resources.memory_swap);
+  field "PIDs" (opt string_of_int r.resources.pids);
   section false "Mounts";
   field ".deco" (safe r.protection.deco);
   field ".git" (safe r.protection.git);

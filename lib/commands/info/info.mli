@@ -68,6 +68,11 @@ type namespaces = Config.Effective.namespaces
     so Podman's default applies. Like {!security} they come from the
     configuration rather than the existing container. *)
 
+type resources = Config.Effective.resources
+(** The configured [[container.resources]] limits, [None] when unset so Podman's
+    default applies. Like {!security} they come from the configuration rather
+    than the existing container. *)
+
 type secret = {
   name : string;
   kind : string;  (** [mount] or [env]; reported as JSON [type]. *)
@@ -163,6 +168,7 @@ type report = {
   runtime : runtime;
   security : security;
   namespaces : namespaces;
+  resources : resources;
   secrets : secret list;
   environment : environment;
   protection : protection;
@@ -203,14 +209,15 @@ val render_json : report -> string
 (** The spec's JSON shape, followed by one newline. Every field is present:
     unknown values are [null] and timestamps are UTC RFC 3339 with second
     precision. [trust] is [null] when unknown, and so is [network.mode] when no
-    mode is configured. The top-level [dns] repeats [network.dns]. *)
+    mode is configured. The top-level [dns] repeats [network.dns]. Each
+    [resources] key is [null] when unset; [cpus] is an integer when whole. *)
 
 val render_human : now:float -> ignored:string list list -> report -> string
 (** Labelled sections in the spec's order: Project, Trust, Podman, Image,
-    Container, Runtime, Security, Namespaces, Environment, Secrets, Mounts,
-    Volumes, Network, Ports, Hooks and Actions. Changed trust entries are listed
-    under the Trust section. Unknown values are ["-"], booleans are [yes] or
-    [no], timestamps are UTC with their age relative to [now] (see
+    Container, Runtime, Security, Namespaces, Environment, Secrets, Resources,
+    Mounts, Volumes, Network, Ports, Hooks and Actions. Changed trust entries
+    are listed under the Trust section. Unknown values are ["-"], booleans are
+    [yes] or [no], timestamps are UTC with their age relative to [now] (see
     {!Timestamp.to_human}), each incompatibility is listed, and an empty
     collection is [none]. A non-empty [ignored] list of setting paths ends the
     report as in [deco validate]. Every value is escaped with

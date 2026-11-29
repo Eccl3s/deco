@@ -16,6 +16,9 @@ type t = private {
   volumes : string list;
       (** {!Config.Effective.named_volumes}: inspected at the same point, each
           one missing or owned. *)
+  resources : (string * string) list;
+      (** {!Assemble_plan.t.resources}: checked against [podman info] at the
+          same point, before anything is built or removed. *)
   recreate_volumes : bool;  (** [--volumes]. *)
   remove_volumes : Command_plan.argument list list;
       (** With [--volumes], the [podman volume rm] command for each configured

@@ -41,6 +41,10 @@ type t = private {
           {!Ownership.labels}, that creates it when it is missing just before
           the container is created. Every configured volume is inspected, and
           must be absent or owned, on every run. *)
+  resources : (string * string) list;
+      (** {!Config.Effective.configured_resources}: checked against
+          [podman info] on every run, before anything is inspected or built. The
+          [create] command carries their {!Config.Effective.resource_flags}. *)
   post_create : argument list option;
       (** The configured [post_create] hook; [None] when it is not set. *)
   post_start : argument list option;
@@ -70,8 +74,13 @@ val render_command : argument list -> string
 val render_multiline : argument list -> string
 (** Indented POSIX shell command with continuations between argument groups. *)
 
+val describe_resources : (string * string) list -> string
+(** The configured limits for a preview, each with the cgroup controller it
+    needs, e.g. ["cpus = 2, needing the cpu cgroup controller"], joined with
+    [", "]. *)
+
 val render : t -> string
-(** The ordered workflow: inspection (including named volume ownership), build,
-    named volume creation, create and start, then the configured [post_create]
-    (on a container's first start) and [post_start] (after a creation or start)
-    hooks. *)
+(** The ordered workflow: the resource limit check when limits are configured,
+    inspection (including named volume ownership), build, named volume creation,
+    create and start, then the configured [post_create] (on a container's first
+    start) and [post_start] (after a creation or start) hooks. *)

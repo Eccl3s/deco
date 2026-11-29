@@ -356,6 +356,76 @@ let () =
         "user" );
     ]
 
+(* Resource limits: cpus is a positive finite number; sizes are positive
+   integers without leading zeros and an optional b, k, m or g suffix;
+   memory_swap is -1 or at least memory and requires it; pids is positive. *)
+let () =
+  List.iter
+    (fun suffix -> valid (config suffix))
+    [
+      "container.resources={cpus=2.5,memory='4g',memory_swap='6g',pids=1024}";
+      "container.resources={cpus=1}";
+      "container.resources={cpus=0.01}";
+      "container.resources={memory='512M'}";
+      "container.resources={memory='1073741824'}";
+      "container.resources={memory='100b'}";
+      "container.resources={memory='4K',memory_swap='-1'}";
+      "container.resources={memory='1g',memory_swap='1024m'}";
+      "container.resources={pids=1}";
+      "container.resources={}";
+    ];
+  List.iter
+    (fun (suffix, key, message) ->
+      match Config.Validate.check (config suffix) with
+      | Error [ e ] ->
+          if e.path <> [ "container"; "resources"; key ] then failwith suffix;
+          if e.message <> message then failwith (suffix ^ ": " ^ e.message)
+      | _ -> failwith suffix)
+    [
+      ("container.resources.cpus=0", "cpus", "Must be greater than 0");
+      ("container.resources.cpus=-1.5", "cpus", "Must be greater than 0");
+      ("container.resources.cpus=inf", "cpus", "Expected a finite number");
+      ("container.resources.cpus=nan", "cpus", "Expected a finite number");
+      ("container.resources.pids=0", "pids", "Must be a positive integer");
+      ("container.resources.pids=-1", "pids", "Must be a positive integer");
+      ( "container.resources.memory_swap='4g'",
+        "memory_swap",
+        "Requires container.resources.memory" );
+      ( "container.resources.memory_swap='-1'",
+        "memory_swap",
+        "Requires container.resources.memory" );
+      ( "container.resources={memory='4g',memory_swap='4095m'}",
+        "memory_swap",
+        "Must not be smaller than container.resources.memory" );
+      ( "container.resources.memory='99999999999999999999'",
+        "memory",
+        "Size is too large" );
+      ( "container.resources.memory='9999999999999999g'",
+        "memory",
+        "Size is too large" );
+    ];
+  let size_error =
+    "Expected a size: a positive integer without leading zeros and an optional \
+     b, k, m or g suffix"
+  in
+  List.iter
+    (fun value ->
+      List.iter
+        (fun (suffix, key) ->
+          match Config.Validate.check (config suffix) with
+          | Error [ e ] ->
+              if
+                e.path <> [ "container"; "resources"; key ]
+                || e.message <> size_error
+              then failwith suffix
+          | _ -> failwith suffix)
+        [
+          ("container.resources.memory='" ^ value ^ "'", "memory");
+          ( "container.resources={memory='1g',memory_swap='" ^ value ^ "'}",
+            "memory_swap" );
+        ])
+    [ ""; "0"; "04g"; "g"; "4gb"; "4 g"; "4t"; "-4g"; "1.5g"; "+4g"; "4k " ]
+
 (* Secrets: names and relative targets must not contain the --secret
    separators; env secrets take a variable name and no file options; mount
    secrets take a container path or target name, IDs and an octal mode. *)

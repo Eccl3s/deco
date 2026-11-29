@@ -31,6 +31,15 @@ type namespaces = Config_types.namespaces = {
   user : string option;
 }
 
+type resources = Config_types.resources = {
+  cpus : float option;
+  memory : string option;
+  memory_swap : string option;
+  pids : int option;
+}
+(** The [[container.resources]] limits; every key [None] when omitted, so no
+    flag is passed and Podman's default applies. *)
+
 type secret = {
   name : string;
   kind : Config_types.secret_type;  (** [Secret_mount] when omitted. *)
@@ -57,6 +66,7 @@ type container = {
       (** Variables in configured order; values are literal and never shown. *)
   namespaces : namespaces;  (** Every mode [None] when omitted. *)
   secrets : secret list;  (** Configured order; empty when omitted. *)
+  resources : resources;  (** Every limit [None] when omitted. *)
 }
 
 type workspace = {
@@ -139,6 +149,19 @@ val image_reference : image -> string
 val configured_namespaces : namespaces -> (string * string) list
 (** The configured namespace modes as [(key, mode)] pairs in the fixed order
     [pid], [ipc], [uts], [cgroup], [user], omitting unset ones. *)
+
+val cpus_value : float -> string
+(** [cpus] as passed to Podman: the shortest decimal that reads back as the same
+    value, so [2.] is ["2"] and [2.5] is ["2.5"]. *)
+
+val configured_resources : resources -> (string * string) list
+(** The configured limits as [(key, value)] pairs in the fixed order [cpus],
+    [memory], [memory_swap], [pids], omitting unset ones. [cpus] is rendered
+    with {!cpus_value}; sizes are as written. *)
+
+val resource_flags : resources -> string list
+(** {!configured_resources} as [podman create] flags: [--cpus=], [--memory=],
+    [--memory-swap=] and [--pids-limit=]. *)
 
 val private_pid : namespaces -> bool
 (** Whether the container gets its own PID namespace: [pid] is unset or

@@ -30,6 +30,13 @@ type namespaces = {
   user : string option;
 }
 
+type resources = {
+  cpus : float option;
+  memory : string option;
+  memory_swap : string option;
+  pids : int option;
+}
+
 type secret_type = Secret_mount | Secret_env
 
 type secret = {
@@ -54,6 +61,7 @@ type container = {
   environment : (string * string) list option;
   namespaces : namespaces option;
   secrets : secret list option;
+  resources : resources option;
 }
 
 type workspace = {

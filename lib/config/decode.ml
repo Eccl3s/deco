@@ -90,6 +90,13 @@ let from_string_with_ignored input =
         error path "Expected an integer";
         None
   in
+  let number path = function
+    | Otoml.TomlInteger n -> Some (float_of_int n)
+    | Otoml.TomlFloat f -> Some f
+    | _ ->
+        error path "Expected a number";
+        None
+  in
   let id path = function
     | Otoml.TomlInteger n -> Some (Id n)
     | Otoml.TomlString "host" -> Some Host
@@ -201,6 +208,7 @@ let from_string_with_ignored input =
         "environment";
         "namespaces";
         "secrets";
+        "resources";
       ] (fun p f ->
         {
           name = field p f "name" string;
@@ -222,6 +230,15 @@ let from_string_with_ignored input =
                      uts = field p f "uts" string;
                      cgroup = field p f "cgroup" string;
                      user = field p f "user" string;
+                   }));
+          resources =
+            field p f "resources"
+              (record [ "cpus"; "memory"; "memory_swap"; "pids" ] (fun p f ->
+                   {
+                     cpus = field p f "cpus" number;
+                     memory = field p f "memory" string;
+                     memory_swap = field p f "memory_swap" string;
+                     pids = field p f "pids" integer;
                    }));
           secrets =
             field p f "secrets"

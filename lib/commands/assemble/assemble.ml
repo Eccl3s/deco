@@ -284,6 +284,13 @@ let run ?execute ?read_many
       Ok (container, true)
   in
   let* () = availability (command Availability) in
+  (* Podman must be able to apply every configured limit; none is dropped. *)
+  let* () =
+    match Container_runtime.check_resources ~run:read loaded with
+    | Ok [] -> Ok ()
+    | Ok problems -> fail (Planning (String.concat "; " problems))
+    | Error e -> fail (Podman e)
+  in
   let* image = inspect_image ~initial:true (command Image_inspect) in
   let* container =
     inspect_container ~initial:true (command Container_inspect)

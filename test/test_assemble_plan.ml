@@ -1171,3 +1171,85 @@ let () =
   assert (
     Assemble_plan.make (loaded "mounts.volumes=[{source='/s',target='/l'}]")
     = Error "Mount configuration and resolved paths disagree")
+
+(* Resource limits are checked first, naming each controller, and passed to
+   podman create after the security options; without limits nothing is
+   added. *)
+let () =
+  let loaded text : Config_loader.t =
+    let source =
+      Result.get_ok
+        (Config.Decode.from_string ("project.name='example'\n" ^ text))
+    in
+    {
+      ignored_paths = [];
+      contents = "";
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      source;
+      effective = Result.get_ok (Config.Resolve.apply source);
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+          volume_sources = [];
+        };
+      identity = User_identity.Image;
+    }
+  in
+  let literals command =
+    List.filter_map
+      (function Command_plan.Literal s -> Some s | _ -> None)
+      command
+  in
+  let contains text fragment =
+    let rec loop i =
+      i + String.length fragment <= String.length text
+      && (String.sub text i (String.length fragment) = fragment || loop (i + 1))
+    in
+    loop 0
+  in
+  let plan =
+    get
+      (Assemble_plan.make
+         (loaded
+            "container.cap_drop=['ALL']\n\
+             container.resources={cpus=2,memory='4g',memory_swap='-1',pids=1024}"))
+  in
+  assert (
+    plan.Assemble_plan.resources
+    = [
+        ("cpus", "2"); ("memory", "4g"); ("memory_swap", "-1"); ("pids", "1024");
+      ]);
+  let create = literals plan.create in
+  let rec after_cap_drop = function
+    | "--cap-drop=ALL" :: rest -> rest
+    | _ :: rest -> after_cap_drop rest
+    | [] -> assert false
+  in
+  assert (
+    List.filteri (fun i _ -> i < 4) (after_cap_drop create)
+    = [ "--cpus=2"; "--memory=4g"; "--memory-swap=-1"; "--pids-limit=1024" ]);
+  let preview = Assemble_plan.render plan in
+  assert (
+    contains preview
+      "1. Check that Podman can apply each configured resource limit (cpus = \
+       2, needing the cpu cgroup controller, memory = 4g, needing the memory \
+       cgroup controller, memory_swap = -1, needing the memory cgroup \
+       controller, pids = 1024, needing the pids cgroup controller); one it \
+       cannot apply stops assemble.\n\n\
+      \    podman --remote=false info --format json\n");
+  assert (contains preview "      --cpus=2 \\\n");
+  let plain = get (Assemble_plan.make (loaded "")) in
+  assert (plain.Assemble_plan.resources = []);
+  assert (not (contains (Assemble_plan.render plain) "resource limit"));
+  assert (
+    not
+      (List.exists
+         (fun arg -> String.starts_with ~prefix:"--pids-limit" arg)
+         (literals plain.create)))

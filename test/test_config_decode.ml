@@ -380,6 +380,41 @@ let () =
       "container.namespaces='host'";
     ]
 
+(* [container.resources] decodes cpus as an integer or float, the sizes as
+   strings and pids as an integer; anything else is an error. *)
+let () =
+  let resources text =
+    (Option.get (ok ("project.name='x'\n" ^ text)).container).resources
+  in
+  assert (resources "container.name='c'" = None);
+  assert (
+    resources
+      "[container.resources]\n\
+       cpus=2.5\n\
+       memory='4g'\n\
+       memory_swap='-1'\n\
+       pids=1024"
+    = Some
+        {
+          cpus = Some 2.5;
+          memory = Some "4g";
+          memory_swap = Some "-1";
+          pids = Some 1024;
+        });
+  assert (
+    resources "container.resources={cpus=2}"
+    = Some { cpus = Some 2.; memory = None; memory_swap = None; pids = None });
+  List.iter
+    (fun text -> ignore (bad ("project.name='x'\n" ^ text)))
+    [
+      "container.resources.cpus='2'";
+      "container.resources.memory=4096";
+      "container.resources.memory_swap=-1";
+      "container.resources.pids=1.5";
+      "container.resources.cpu=2";
+      "container.resources='4g'";
+    ]
+
 (* [[container.secrets]] decodes inline or as an array of tables; name is
    required. *)
 let () =

@@ -56,6 +56,20 @@ val unavailable : Process.error -> error
 
 val available : ?run:runner -> unit -> (unit, error) result
 
+type host_resources = {
+  cgroup_version : string option;  (** [host.cgroupVersion], e.g. ["v2"]. *)
+  controllers : string list option;
+      (** [host.cgroupControllers]: the controllers Podman can use. *)
+  cpus : int option;  (** [host.cpus]: the host's online CPU count. *)
+  rootless : bool option;  (** [host.security.rootless]. *)
+}
+(** What [podman info] reports about applying resource limits. Each field is
+    [None] when it is missing or has an unexpected type. *)
+
+val host_resources : string -> host_resources
+(** Read {!host_resources} from [podman info --format json] output. Never fails:
+    unparseable output gives every field [None]. *)
+
 val version : ?run:runner -> unit -> (string, error) result
 (** The Podman client version from [podman version --format json]. Like
     {!available}, a failure to run Podman is [Unavailable]; a response without a

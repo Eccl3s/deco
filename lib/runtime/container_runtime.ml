@@ -360,6 +360,54 @@ let check_image_sources ?run (loaded : Config_loader.t) =
            ^ " do not exist locally; pull or build them, since Deco does not \
               pull mount sources"))
 
+let resource_problems (host : Podman.host_resources)
+    (r : Config.Effective.resources) =
+  let path key = "container.resources." ^ key in
+  let configured = Config.Effective.configured_resources r in
+  if host.rootless = Some true && host.cgroup_version = Some "v1" then
+    List.map
+      (fun (key, _) ->
+        path key ^ " cannot be applied by rootless Podman on cgroups v1")
+      configured
+  else
+    List.filter_map
+      (fun (key, _) ->
+        let controller =
+          match key with
+          | "cpus" -> "cpu"
+          | "memory" | "memory_swap" -> "memory"
+          | _ -> "pids"
+        in
+        match host.controllers with
+        | Some controllers when List.mem controller controllers -> None
+        | Some _ ->
+            Some
+              (path key ^ " requires the " ^ controller
+             ^ " cgroup controller, which Podman cannot use on this host")
+        | None ->
+            Some
+              (path key ^ " requires the " ^ controller
+             ^ " cgroup controller, which Podman did not report"))
+      configured
+    @
+    match (r.cpus, host.cpus) with
+    | Some cpus, Some online when cpus > float_of_int online ->
+        [
+          Printf.sprintf "%s is %s, more than the host's %d online CPUs"
+            (path "cpus")
+            (Config.Effective.cpus_value cpus)
+            online;
+        ]
+    | _ -> []
+
+let check_resources ?run (loaded : Config_loader.t) =
+  let resources = loaded.effective.container.resources in
+  if Config.Effective.configured_resources resources = [] then Ok []
+  else
+    Result.map
+      (fun text -> resource_problems (Podman.host_resources text) resources)
+      (Podman.info ?run ())
+
 let verify_ownership (loaded : Config_loader.t) resource labels =
   match
     Ownership.verify ~project:loaded.effective.project.name

@@ -355,3 +355,52 @@ let () =
     contains none
       "No named volumes are configured, so --volumes changes nothing.\n");
   assert (not (contains (Refresh_plan.render (plan "")) "named volume"))
+
+(* Resource limits are checked in step 1, before anything is built or
+   removed, and passed to the replacement's podman create. *)
+let () =
+  let plan text =
+    let source =
+      Result.get_ok
+        (Config.Decode.from_string ("[project]\nname = 'example'\n" ^ text))
+    in
+    let loaded : Config_loader.t =
+      {
+        ignored_paths = [];
+        contents = "";
+        project =
+          { root = "/project"; config_path = "/project/.deco/config.toml" };
+        source;
+        effective = Result.get_ok (Config.Resolve.apply source);
+        host_paths =
+          {
+            build_context = "/project/.deco/build";
+            containerfile = "/project/.deco/build/Containerfile";
+            workspace_source = None;
+            env_files = [];
+            protected = [];
+            deco_protection = Not_applicable;
+            git_protection = Not_applicable;
+            volume_sources = [];
+          };
+        identity = User_identity.Image;
+      }
+    in
+    get (Refresh_plan.make loaded ~keep_image:false)
+  in
+  let limited = plan "[container.resources]\nmemory = '1g'\npids = 32\n" in
+  assert (limited.resources = [ ("memory", "1g"); ("pids", "32") ]);
+  let text = Refresh_plan.render limited in
+  assert (
+    contains text
+      "\n\
+      \   Check that Podman can apply each configured resource limit (memory = \
+       1g, needing the memory cgroup controller, pids = 32, needing the pids \
+       cgroup controller); one it cannot apply stops refresh:\n\
+      \    podman --remote=false info --format json\n");
+  assert (index text "info --format json" < index text "\n2. ");
+  assert (contains text "      --memory=1g \\\n");
+  assert (contains text "      --pids-limit=32 \\\n");
+  let plain = plan "" in
+  assert (plain.resources = []);
+  assert (not (contains (Refresh_plan.render plain) "resource limit"))

@@ -77,6 +77,13 @@ let () =
           variables = [ "NODE_ENV"; "TOKEN\x1b[2J" ];
           env_files = [ "/project/.env"; "/host/shared.env" ];
         };
+      resources =
+        {
+          cpus = Some 2.5;
+          memory = Some "4g\x1b[2J";
+          memory_swap = None;
+          pids = Some 1024;
+        };
       mounts =
         [
           {
@@ -191,6 +198,12 @@ Secrets
   npmrc (mount, /home/dev/.npmrc)
   TOKEN\x1b[2J (env)
 
+Resources
+  CPUs:        2.5
+  Memory:      4g\x1b[2J
+  Memory+swap: -
+  PIDs:        1024
+
 Mounts
   .deco:       protected
   .git:        unprotected
@@ -258,6 +271,8 @@ Actions
         { pid = None; ipc = None; uts = None; cgroup = None; user = None };
       secrets = [];
       environment = { variables = []; env_files = [] };
+      resources =
+        { cpus = None; memory = None; memory_swap = None; pids = None };
       protection = { deco = "not-applicable"; git = "disabled" };
       mounts = [];
       volumes = [];
@@ -328,6 +343,12 @@ Environment
 
 Secrets
   none
+
+Resources
+  CPUs:        -
+  Memory:      -
+  Memory+swap: -
+  PIDs:        -
 
 Mounts
   .deco:       not-applicable

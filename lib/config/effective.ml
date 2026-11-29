@@ -25,6 +25,13 @@ type namespaces = Config_types.namespaces = {
   user : string option;
 }
 
+type resources = Config_types.resources = {
+  cpus : float option;
+  memory : string option;
+  memory_swap : string option;
+  pids : int option;
+}
+
 type secret = {
   name : string;
   kind : Config_types.secret_type;
@@ -47,6 +54,7 @@ type container = {
   environment : (string * string) list;
   namespaces : namespaces;
   secrets : secret list;
+  resources : resources;
 }
 
 type workspace = {
@@ -116,6 +124,39 @@ let configured_namespaces (n : namespaces) =
       ("cgroup", n.cgroup);
       ("user", n.user);
     ]
+
+(* The shortest decimal that reads back as the same float, so 2. is "2" and
+   2.5 is "2.5". *)
+let cpus_value cpus =
+  if Float.is_integer cpus && Float.abs cpus < 1e15 then
+    Printf.sprintf "%.0f" cpus
+  else
+    let rec shortest precision =
+      let text = Printf.sprintf "%.*g" precision cpus in
+      if precision >= 17 || float_of_string text = cpus then text
+      else shortest (precision + 1)
+    in
+    shortest 1
+
+let configured_resources (r : resources) =
+  List.filter_map Fun.id
+    [
+      Option.map (fun cpus -> ("cpus", cpus_value cpus)) r.cpus;
+      Option.map (fun memory -> ("memory", memory)) r.memory;
+      Option.map (fun swap -> ("memory_swap", swap)) r.memory_swap;
+      Option.map (fun pids -> ("pids", string_of_int pids)) r.pids;
+    ]
+
+let resource_flags (r : resources) =
+  List.map
+    (fun (key, value) ->
+      (match key with
+        | "cpus" -> "--cpus="
+        | "memory" -> "--memory="
+        | "memory_swap" -> "--memory-swap="
+        | _ -> "--pids-limit=")
+      ^ value)
+    (configured_resources r)
 
 let private_pid (n : namespaces) =
   match n.pid with None | Some "private" -> true | Some _ -> false

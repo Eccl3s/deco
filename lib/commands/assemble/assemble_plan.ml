@@ -30,6 +30,7 @@ type t = {
   secrets : string list;
   image_sources : string list;
   volumes : (string * string list) list;
+  resources : (string * string) list;
   post_create : argument list option;
   post_start : argument list option;
 }
@@ -42,6 +43,19 @@ let resolve = Command_plan.resolve
 let render_command = Command_plan.render_command
 let render_multiline = Command_plan.render_multiline
 
+let resource_controller = function
+  | "cpus" -> "cpu"
+  | "memory" | "memory_swap" -> "memory"
+  | _ -> "pids"
+
+let describe_resources limits =
+  String.concat ", "
+    (List.map
+       (fun (key, value) ->
+         key ^ " = " ^ Terminal_text.escape value ^ ", needing the "
+         ^ resource_controller key ^ " cgroup controller")
+       limits)
+
 let render t =
   let command operation =
     (List.find (fun step -> step.operation = operation) t.steps).command
@@ -50,28 +64,39 @@ let render t =
     Option.map (fun command -> Hook.render_step ~condition name command ^ "\n")
   in
   let steps =
-    [
-      (match (t.secrets, t.image_sources) with
-      | [], [] -> "Check for an existing Deco project environment.\n"
-      | secrets, images ->
-          "Check for an existing Deco project environment. If the container is \
-           missing, check that each "
-          ^ (match (secrets, images) with
-            | _ :: _, [] -> "configured Podman secret exists"
-            | [], _ -> "image used by an image mount exists locally"
-            | _ ->
-                "configured Podman secret and each image used by an image \
-                 mount exists")
-          ^ " before building; a missing one stops assemble.\n\n"
-          ^ String.concat "\n"
-              (List.map
-                 (fun (kind, name) ->
-                   "    "
-                   ^ render_command (literals (Podman_command.exists kind name)))
-                 (List.map (fun n -> ("secret", n)) secrets
-                 @ List.map (fun n -> ("image", n)) images))
-          ^ "\n");
-    ]
+    (match t.resources with
+      | [] -> []
+      | limits ->
+          [
+            "Check that Podman can apply each configured resource limit ("
+            ^ describe_resources limits
+            ^ "); one it cannot apply stops assemble.\n\n    "
+            ^ render_command (literals Podman_command.info)
+            ^ "\n";
+          ])
+    @ [
+        (match (t.secrets, t.image_sources) with
+        | [], [] -> "Check for an existing Deco project environment.\n"
+        | secrets, images ->
+            "Check for an existing Deco project environment. If the container \
+             is missing, check that each "
+            ^ (match (secrets, images) with
+              | _ :: _, [] -> "configured Podman secret exists"
+              | [], _ -> "image used by an image mount exists locally"
+              | _ ->
+                  "configured Podman secret and each image used by an image \
+                   mount exists")
+            ^ " before building; a missing one stops assemble.\n\n"
+            ^ String.concat "\n"
+                (List.map
+                   (fun (kind, name) ->
+                     "    "
+                     ^ render_command
+                         (literals (Podman_command.exists kind name)))
+                   (List.map (fun n -> ("secret", n)) secrets
+                   @ List.map (fun n -> ("image", n)) images))
+            ^ "\n");
+      ]
     @ (match t.volumes with
       | [] -> []
       | volumes ->
@@ -300,6 +325,7 @@ let make (loaded : Config_loader.t) =
                 ( "--publish",
                   List.map Config.Effective.publish_value c.network.ports );
               ]
+          @ Config.Effective.resource_flags c.container.resources
           @ List.concat_map (fun path -> [ "--env-file"; path ]) paths.env_files
           )
         (* Values are never displayed; --env overrides --env-file in Podman
@@ -398,6 +424,8 @@ let make (loaded : Config_loader.t) =
                    c.container.secrets);
             image_sources = Container_runtime.image_mount_sources loaded;
             volumes;
+            resources =
+              Config.Effective.configured_resources c.container.resources;
             post_create = Hook.command loaded Hook.Post_create;
             post_start = Hook.command loaded Hook.Post_start;
           }

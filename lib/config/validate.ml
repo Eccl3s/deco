@@ -20,6 +20,32 @@ let variable_name key =
   && (ascii_letter key.[0] || key.[0] = '_')
   && String.for_all (fun c -> ascii_letter c || digit c || c = '_') key
 
+(* A positive decimal integer without leading zeros and an optional b, k, m or
+   g suffix in either case, converted to bytes. *)
+let size_bytes value =
+  let expected =
+    Error
+      "Expected a size: a positive integer without leading zeros and an \
+       optional b, k, m or g suffix"
+  in
+  let n = String.length value in
+  let digits, multiplier =
+    if n = 0 then ("", 1)
+    else
+      match Char.lowercase_ascii value.[n - 1] with
+      | 'b' -> (String.sub value 0 (n - 1), 1)
+      | 'k' -> (String.sub value 0 (n - 1), 1024)
+      | 'm' -> (String.sub value 0 (n - 1), 1024 * 1024)
+      | 'g' -> (String.sub value 0 (n - 1), 1024 * 1024 * 1024)
+      | _ -> (value, 1)
+  in
+  if digits = "" || digits.[0] = '0' || not (String.for_all digit digits) then
+    expected
+  else
+    match int_of_string_opt digits with
+    | Some count when count <= max_int / multiplier -> Ok (count * multiplier)
+    | _ -> Error "Size is too large"
+
 let check (config : Config_types.t) =
   let errors = ref [] in
   let error path message = errors := { path; message } :: !errors in
@@ -179,6 +205,46 @@ let check (config : Config_types.t) =
               [ "container"; "namespaces"; "user" ]
               "Must be omitted in keep-id mode, which sets the user namespace")
         container.namespaces;
+      Option.iter
+        (fun (resources : resources) ->
+          let path key = [ "container"; "resources"; key ] in
+          Option.iter
+            (fun cpus ->
+              if not (Float.is_finite cpus) then
+                error (path "cpus") "Expected a finite number"
+              else if cpus <= 0. then
+                error (path "cpus") "Must be greater than 0")
+            resources.cpus;
+          let size key value =
+            match size_bytes value with
+            | Ok bytes -> Some bytes
+            | Error message ->
+                error (path key) message;
+                None
+          in
+          let memory = Option.bind resources.memory (size "memory") in
+          (match resources.memory_swap with
+          | None -> ()
+          | Some swap -> (
+              let limit =
+                if swap = "-1" then None else size "memory_swap" swap
+              in
+              match (resources.memory, limit) with
+              | None, _ ->
+                  error (path "memory_swap")
+                    "Requires container.resources.memory"
+              | Some _, Some swap_bytes -> (
+                  match memory with
+                  | Some memory_bytes when swap_bytes < memory_bytes ->
+                      error (path "memory_swap")
+                        "Must not be smaller than container.resources.memory"
+                  | _ -> ())
+              | Some _, None -> ()));
+          Option.iter
+            (fun pids ->
+              if pids < 1 then error (path "pids") "Must be a positive integer")
+            resources.pids)
+        container.resources;
       (* Secret names and relative targets are joined into one
          comma-separated --secret value, so they must not contain the
          separators. *)

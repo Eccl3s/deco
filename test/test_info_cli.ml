@@ -200,6 +200,15 @@ let () =
               assert (at [ "podman"; "available" ] j = `Bool true);
               assert (at [ "podman"; "version" ] j = `String "5.7.0");
               assert (at [ "volumes" ] j = `List []);
+              assert (
+                at [ "resources" ] j
+                = `Assoc
+                    [
+                      ("cpus", `Null);
+                      ("memory", `Null);
+                      ("memory_swap", `Null);
+                      ("pids", `Null);
+                    ]);
               assert (at [ "image"; "id" ] j = `String "iid");
               assert (
                 at [ "image"; "created" ] j = `String "2020-01-01T10:00:00Z");
@@ -265,6 +274,7 @@ let () =
               "  State:       stopped (exited)\n";
               "  Compatible:  no\n    - Container init is disabled\n";
               "\nVolumes\n  none\n\nNetwork\n";
+              "\nResources\n  CPUs:        -\n";
               "Actions\n  test\n";
             ];
           assert (not (contains out "Ignored planned settings"));

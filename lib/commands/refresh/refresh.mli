@@ -75,6 +75,11 @@ val run :
     before the replacement's hooks. The previous image is left in place, and no
     output is written.
 
+    Configured resource limits are checked with
+    {!Container_runtime.check_resources} right after the availability check; a
+    limit Podman cannot apply fails with [Planning], naming each one, before
+    anything is built or removed.
+
     Every configured named volume must be missing or owned, checked before
     anything changes. With [volumes] ([--volumes], default [false]), each
     existing one must not be used by any container but the old project

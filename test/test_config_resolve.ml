@@ -243,6 +243,32 @@ let () =
     Config.Effective.configured_namespaces n
     = [ ("pid", "host"); ("user", "nomap") ])
 
+(* Resource limits default to unset and render in a fixed order, with cpus
+   as the shortest decimal that reads back as the same value. *)
+let () =
+  let r = (resolve (decode "")).container.resources in
+  assert (Config.Effective.configured_resources r = []);
+  assert (Config.Effective.resource_flags r = []);
+  let r =
+    (resolve
+       (decode
+          "container.resources={pids=64,memory_swap='6G',memory='4g',cpus=2.5}"))
+      .container
+      .resources
+  in
+  assert (
+    Config.Effective.configured_resources r
+    = [
+        ("cpus", "2.5"); ("memory", "4g"); ("memory_swap", "6G"); ("pids", "64");
+      ]);
+  assert (
+    Config.Effective.resource_flags r
+    = [ "--cpus=2.5"; "--memory=4g"; "--memory-swap=6G"; "--pids-limit=64" ]);
+  List.iter
+    (fun (cpus, expected) ->
+      if Config.Effective.cpus_value cpus <> expected then failwith expected)
+    [ (2., "2"); (0.5, "0.5"); (0.1, "0.1"); (1.25, "1.25"); (16., "16") ]
+
 (* Secrets default to mount secrets and render only the configured options. *)
 let () =
   assert ((resolve (decode "")).container.secrets = []);
