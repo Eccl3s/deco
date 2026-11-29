@@ -349,6 +349,13 @@ To rebuild the image and recreate the container:
 deco refresh
 ```
 
+`--keep-image` recreates only the container from the existing image. Configured
+[named volumes](#named-volumes) and their contents are kept; `--volumes` also
+removes them after the old container is removed, so the replacement starts
+with empty ones. A volume that another container uses is refused with exit
+code 4 before anything changes. `deco refresh --volumes -d` previews the
+removal.
+
 Changes to the Containerfile do not automatically trigger a rebuild when running `deco assemble`.
 
 ### Container security options
@@ -653,15 +660,20 @@ running or committing them on the host (see `specs/deco-trust.md`).
 
 ### Additional mounts
 
-`[[mounts.volumes]]` adds bind, tmpfs, image and devpts mounts, as the v1
-specification describes. Each entry becomes one `--mount`, after the workspace
-and its protection mounts, in configured order:
+`[[mounts.volumes]]` adds bind, named volume, tmpfs, image and devpts mounts,
+as the v1 specification describes. Each entry becomes one `--mount`, after the
+workspace and its protection mounts, in configured order:
 
 ```toml
 [[mounts.volumes]]
 source = "~/.ssh"                  # --mount type=bind,source=/home/user/.ssh,destination=/home/dev/.ssh,ro=true
 target = "/home/dev/.ssh"
 readonly = true
+
+[[mounts.volumes]]
+source = "my-project-cache"        # --mount type=volume,source=my-project-cache,destination=/home/dev/.cache
+target = "/home/dev/.cache"
+type = "volume"
 
 [[mounts.volumes]]
 target = "/tmp/build"              # --mount type=tmpfs,destination=/tmp/build,tmpfs-size=268435456,tmpfs-mode=1777,U=true
@@ -679,6 +691,7 @@ type = "image"
 | Type | Required | Optional |
 | --- | --- | --- |
 | `bind` (default) | `source`, `target` | `readonly`, `relabel` |
+| `volume` | `source`, `target` | `readonly` |
 | `tmpfs` | `target` | `readonly`, `size`, `mode`, `chown` |
 | `image` | `source`, `target` | `readonly` (default `true`), `subpath` |
 | `devpts` | `target` | `uid`, `gid`, `mode`, `max` |
@@ -692,6 +705,8 @@ inside the image.
   expand to your home directory, relative paths resolve from the project root,
   and the canonical path is what Deco mounts, reports and compares. Writes
   through a writable bind mount reach the host.
+- **volume**: a Podman named volume that Deco owns; see
+  [Named volumes](#named-volumes).
 - **tmpfs**: an in-memory filesystem, owned by root unless `chown = true`
   chowns it to the container user.
 - **image**: the content of a local image, read-only unless
@@ -710,12 +725,47 @@ Unlike the full v1 specification:
 
 - `relabel` on a bind mount behaves like the workspace's: `shared` and
   `private` are passed to Podman, and a host without SELinux is not an error.
-- `type = "volume"` entries (named volumes) are validated but not applied yet;
-  they appear under `Ignored planned settings`.
+- Removing a named volume that another container uses is refused, and
+  `--force` does not apply to volumes (see [Named volumes](#named-volumes)).
 
 Mounts are create-time settings: adding, removing or changing an entry, or
 moving a bind mount's source, makes an existing container incompatible until
 `deco refresh` recreates it.
+
+### Named volumes
+
+A `type = "volume"` entry mounts a Podman named volume, whose contents persist
+across container recreation. Its `source` is the volume name: letters, digits,
+`_`, `.` and `-`, starting with a letter or digit. Several entries may share a
+volume.
+
+Named volumes are Deco-owned resources like the image and container. Before
+creating the container, `assemble` (and `refresh`) creates each missing volume
+with `podman volume create` and the ownership labels `dev.deco.managed`,
+`dev.deco.project` and `dev.deco.project-root`, because Podman would otherwise
+create it unlabelled. `assemble`, `refresh` and `remove` inspect every
+configured volume before changing anything, and one that exists without this
+project's labels is a conflict: Deco names it and exits with code 4. To use
+such a volume, remove it with `podman volume rm` or pick another name.
+
+| Command | Named volumes |
+| --- | --- |
+| `deco assemble` | Creates missing ones before creating the container; reuses owned ones. |
+| `deco refresh` | Keeps them and their contents. |
+| `deco refresh --volumes` | Removes them after the old container, then recreates them empty. |
+| `deco remove` | Removes them after the container and before the image. |
+| `deco remove --keep-volumes` | Keeps them and their contents. |
+
+Before removing a volume, `remove` and `refresh --volumes` list the containers
+that use it. A volume used by any container other than the project container
+is refused with exit code 4, naming those containers, before anything is
+stopped or removed; remove those containers first. Dry runs show each
+`podman volume create`, `inspect` and `rm` command in order.
+
+`deco info` lists each configured volume in a `Volumes` section and a JSON
+`volumes` array (see [Show project information](#show-project-information)),
+and the `deco trust` review lists volume entries, unflagged, with the other
+mounts.
 
 ### Lifecycle hooks
 
@@ -1122,9 +1172,10 @@ DECO_TEST_IMAGE=your-local-image python3 test/stop_podman.py _build/default/bin/
 
 ### Remove the development environment
 
-Run `deco remove` to stop and remove the owned project container and remove its
-owned configured image. Missing resources are successful no-ops. Use
-`--keep-image` to skip all image operations, or `-d`/`--dry-run` for a conditional
+Run `deco remove` to stop and remove the owned project container, then remove
+its owned [named volumes](#named-volumes) and its owned configured image.
+Missing resources are successful no-ops. Use `--keep-volumes` to keep the named
+volumes and their contents, `--keep-image` to skip all image operations, or `-d`/`--dry-run` for a conditional
 preview without Podman queries or live dependency enumeration.
 
 Success reports removed or already-absent resources. An image with remaining
@@ -1138,8 +1189,9 @@ prevents the removal and returns the hook's exit status. `--no-hooks` skips
 which removes anyway with a warning (see
 [Configuration trust](#configuration-trust)).
 
-Unlike the full v1 specification, `remove` does not implement `--force`,
-`--keep-volumes`, or named-volume removal. Removal never changes
+Unlike the full v1 specification, `remove` does not implement `--force`, and a
+named volume that another container uses is refused before anything is removed
+(see [Named volumes](#named-volumes)). Removal never changes
 unrelated dependent containers or prunes parent images. Only `deco remove` is
 supported as the removal command.
 
@@ -1150,7 +1202,8 @@ DECO_TEST_IMAGE=your-local-image python3 test/remove_podman.py _build/default/bi
 ```
 
 The test builds disposable ownership-labelled child images without pulling,
-cleans up only its test resources, and preserves the supplied base image.
+exercises the named volume lifecycle with a uniquely named volume, cleans up
+only its test resources, and preserves the supplied base image.
 
 ### List managed containers
 
@@ -1276,6 +1329,10 @@ Mounts
   /home/user/my-project -> /workspace (bind, read-write, relabel private)
   /home/user/my-project/.deco -> /workspace/.deco (bind, read-only, relabel none, protected)
   /home/user/my-project/.git -> /workspace/.git (bind, read-only, relabel none, protected)
+  my-project-cache -> /home/dev/.cache (volume, read-write, relabel none)
+
+Volumes
+  my-project-cache (exists, owned)
 
 Network
   Mode:        pasta
@@ -1291,9 +1348,6 @@ Hooks
 Actions
   lint
   test
-
-Ignored planned settings (not applied yet):
-  mounts.volumes[0].target
 ```
 
 `State` is `running`, `stopped`, `paused`, or `unknown`, followed by Podman's
@@ -1387,7 +1441,18 @@ Use `--format json` (before or after the command) for a stable object:
       "readonly": true,
       "relabel": "none",
       "protected": true
+    },
+    {
+      "source": "my-project-cache",
+      "target": "/home/dev/.cache",
+      "type": "volume",
+      "readonly": false,
+      "relabel": "none",
+      "protected": false
     }
+  ],
+  "volumes": [
+    { "name": "my-project-cache", "exists": true, "owned": true }
   ],
   "network": { "mode": "pasta", "dns": [] },
   "dns": [],
@@ -1437,8 +1502,11 @@ and the `protected` mounts are described under
 defaults applied and `bind` as written. `mounts` lists the workspace mount,
 its protection mounts, then each [additional mount](#additional-mounts) in
 configured order, with a bind mount's canonical source, an image mount's
-image, or `-`. Named volumes are not applied yet and are not listed; they
-appear under `Ignored planned settings` in the human report instead.
+image, a named volume's name, or `-`. `volumes` lists each distinct configured
+[named volume](#named-volumes), sorted by name, with `exists` and `owned`;
+both are `null` when Podman is unavailable, and `owned` is `null` when the
+volume does not exist. In human output each is shown as `exists, owned`,
+`exists, not owned`, `missing`, or `-`.
 
 ### Planned configuration compatibility
 
@@ -1450,16 +1518,15 @@ ignore those settings. Values are not printed, except in the `deco trust`
 review, which shows them so that you can see what you are approving.
 
 Only documented v1 keys are tolerated. Unknown keys, nested typos, wrong types,
-invalid TOML, and errors in implemented fields still fail. Named volume entries
-are validated like the other mount types.
+invalid TOML, and errors in implemented fields still fail.
 
-Only named volumes (`[[mounts.volumes]]` entries with `type = "volume"`)
-remain inactive; the other [mount types](#additional-mounts) are applied.
-The [container security options](#container-security-options), the
+Every [mount type](#additional-mounts), including
+[named volumes](#named-volumes), is applied, and so are the
+[container security options](#container-security-options), the
 [container namespaces](#container-namespaces), the
 [container environment](#container-environment), the
 [container secrets](#container-secrets) and the
-[network settings](#container-network) are applied too.
+[network settings](#container-network).
 
 `[container.resources]` (CPU, memory, swap and process limits) is specified
 in v1 but is not one of the planned fields that are accepted yet. Until it is

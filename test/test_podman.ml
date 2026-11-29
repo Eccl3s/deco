@@ -611,3 +611,62 @@ let () =
   match Podman.image_exists ~run:(run (Unix.WEXITED 125)) "alpine" with
   | Error (Podman.Runtime { operation = "image exists"; _ }) -> ()
   | _ -> assert false
+
+(* Volume commands pass the name after "--", labels in order. *)
+let () =
+  assert (
+    Podman_command.create_volume
+      ~labels:[ ("dev.deco.managed", "true"); ("dev.deco.project", "x") ]
+      "cache"
+    = [
+        "podman";
+        "--remote=false";
+        "volume";
+        "create";
+        "--label";
+        "dev.deco.managed=true";
+        "--label";
+        "dev.deco.project=x";
+        "--";
+        "cache";
+      ]);
+  assert (
+    Podman_command.remove_volume "cache"
+    = [ "podman"; "--remote=false"; "volume"; "rm"; "--"; "cache" ]);
+  assert (List.mem "volume=cache" (Podman_command.list_volume_users "cache"))
+
+(* Volume inspection decodes the name and labels; a null or missing label set
+   is empty, and a failed inspect confirmed by "volume exists" is absence. *)
+let () =
+  assert (
+    Podman.decode_volume
+      {|[{"Name":"cache","Labels":{"dev.deco.managed":"true"},"Driver":"local"}]|}
+    = Ok { Podman.name = "cache"; labels = [ ("dev.deco.managed", "true") ] });
+  assert (
+    Podman.decode_volume {|[{"Name":"cache","Labels":null}]|}
+    = Ok { Podman.name = "cache"; labels = [] });
+  assert (Podman.decode_volume {|[{"Labels":{}}]|} |> Result.is_error);
+  assert (Podman.decode_volume {|[]|} |> Result.is_error);
+  let run = function
+    | [ "podman"; "--remote=false"; "volume"; "inspect"; "--"; "cache" ] ->
+        Ok (ok' {|[{"Name":"cache","Labels":{}}]|})
+    | [ "podman"; "--remote=false"; "volume"; "inspect"; "--"; "gone" ] ->
+        Ok (result ~stderr:"no such volume" (Unix.WEXITED 125))
+    | [ "podman"; "--remote=false"; "volume"; "exists"; "--"; "gone" ] ->
+        Ok (result (Unix.WEXITED 1))
+    | argv -> failwith (String.concat " " argv)
+  in
+  assert (
+    Podman.inspect_volume ~run "cache"
+    = Ok (Podman.Present { Podman.name = "cache"; labels = [] }));
+  assert (Podman.inspect_volume ~run "gone" = Ok Podman.Absent)
+
+(* Volume users decode like the container listing. *)
+let () =
+  let run argv =
+    assert (argv = Podman_command.list_volume_users "cache");
+    Ok (ok' {|[{"Id":"c1","ImageID":"i1","Names":["dev"]}]|})
+  in
+  assert (
+    Podman.volume_users ~run "cache"
+    = Ok [ { Podman.id = "c1"; image_id = "i1"; names = [ "dev" ] } ])

@@ -546,10 +546,14 @@ let () =
   let digest ?sources text = Create_settings.of_loaded (load ?sources text) in
   assert (fields "mounts.volumes=[]" = []);
   assert (
-    fields "mounts.volumes=[{source='cache',target='/c',type='volume'}]" = []);
+    fields "mounts.volumes=[{source='cache',target='/c',type='volume'}]"
+    = [
+        ( "mounts.volumes",
+          prefixed [ "type=volume,source=cache,destination=/c" ] );
+      ]);
   assert (
     fields
-      ~sources:[ Some "/home/u/.ssh"; None ]
+      ~sources:[ Some "/home/u/.ssh"; None; None ]
       "mounts.volumes=[{source='~/.ssh',target='/s',readonly=true},\n\
       \  {source='cache',target='/c',type='volume'},\n\
       \  {target='/t',type='tmpfs'}]"
@@ -558,6 +562,7 @@ let () =
           prefixed
             [
               "type=bind,source=/home/u/.ssh,destination=/s,ro=true";
+              "type=volume,source=cache,destination=/c";
               "type=tmpfs,destination=/t";
             ] );
       ]);
@@ -590,3 +595,88 @@ let () =
     ]
   in
   assert (List.length (List.sort_uniq compare all) = List.length all)
+
+(* inspect_owned_volumes inspects each configured named volume once, sorted,
+   keeps absence, and refuses an unowned one by name; with none it runs
+   nothing. *)
+let () =
+  let owned =
+    {|"Labels":{"dev.deco.managed":"true","dev.deco.project":"x","dev.deco.project-root":"/project"}|}
+  in
+  let volumes = ref [] in
+  let asked = ref [] in
+  let run argv =
+    let reply status stdout =
+      Ok { Process.status = Unix.WEXITED status; stdout; stderr = "" }
+    in
+    match argv with
+    | [ "podman"; "--remote=false"; "volume"; "inspect"; "--"; name ] -> (
+        asked := name :: !asked;
+        match List.assoc_opt name !volumes with
+        | Some labels ->
+            reply 0 (Printf.sprintf {|[{"Name":"%s",%s}]|} name labels)
+        | None -> reply 125 "")
+    | [ "podman"; "--remote=false"; "volume"; "exists"; "--"; _ ] -> reply 1 ""
+    | _ -> failwith (String.concat " " argv)
+  in
+  let check text =
+    asked := [];
+    let result =
+      Container_runtime.inspect_owned_volumes ~run
+        (load ("project.name='x'\n" ^ text))
+    in
+    (result, List.rev !asked)
+  in
+  assert (check "" = (Ok [], []));
+  let config =
+    "mounts.volumes=[{source='b',target='/b',type='volume'},\n\
+    \  {source='a',target='/a',type='volume'},\n\
+    \  {source='b',target='/b2',type='volume'},{target='/t',type='tmpfs'}]"
+  in
+  volumes := [ ("b", owned) ];
+  (match check config with
+  | Ok [ ("a", Podman.Absent); ("b", Podman.Present v) ], [ "a"; "b" ] ->
+      assert (v.Podman.name = "b")
+  | _ -> assert false);
+  volumes := [ ("a", {|"Labels":{}|}); ("b", owned) ];
+  match check config with
+  | Error (Container_runtime.Conflict message), [ "a" ] ->
+      assert (
+        String.starts_with ~prefix:"volume a exists but was not created by Deco"
+          message)
+  | _ -> assert false
+
+(* check_volume_users ignores the project container and names every other
+   user of each volume. *)
+let () =
+  let users = function
+    | "a" -> {|[{"Id":"projectcontainer","ImageID":"i","Names":["x-dev"]}]|}
+    | "b" ->
+        {|[{"Id":"projectcontainer","ImageID":"i","Names":["x-dev"]},{"Id":"0123456789abcdef","ImageID":"i","Names":["other"]}]|}
+    | _ -> "[]"
+  in
+  let run argv =
+    match List.rev argv with
+    | "json" :: "--format" :: filter :: _
+      when String.starts_with ~prefix:"volume=" filter ->
+        Ok
+          {
+            Process.status = Unix.WEXITED 0;
+            stdout = users (String.sub filter 7 (String.length filter - 7));
+            stderr = "";
+          }
+    | _ -> failwith (String.concat " " argv)
+  in
+  let check names =
+    Container_runtime.check_volume_users ~run ~except:[ "projectcontainer" ]
+      names
+  in
+  assert (check [] = Ok ());
+  assert (check [ "a"; "c" ] = Ok ());
+  assert (
+    check [ "a"; "b" ]
+    = Error
+        (Container_runtime.Conflict
+           "Volume b is used by another container: other (0123456789ab)\n\
+           \  Deco does not remove a volume another container uses; remove \
+            those containers first."))

@@ -30,6 +30,17 @@ val remove_container : string -> string list
 val remove_image : string -> string list
 (** Remove one image without force or pruning dangling parents. *)
 
+val create_volume : labels:(string * string) list -> string -> string list
+(** Create one named volume with a [--label KEY=VALUE] per label, in order. *)
+
+val remove_volume : string -> string list
+(** Remove one named volume without [--force], so Podman refuses a volume in
+    use. *)
+
+val list_volume_users : string -> string list
+(** List every container, running or not, with full IDs, that mounts the named
+    volume. *)
+
 val list_containers : string list
 
 val list_managed_containers : string list

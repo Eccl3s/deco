@@ -111,6 +111,26 @@ releases may change behaviour.
 - `deco info` reports the configured ports, which were always empty, and the
   `deco trust` review lists them in a `Ports` section, flagging ports bound to
   a non-loopback address.
+- Named volumes: `[[mounts.volumes]]` entries with `type = "volume"` are
+  applied as Deco-owned resources. Volume names must use letters, digits,
+  `_`, `.` and `-`, starting with a letter or digit. `assemble` and `refresh`
+  create each missing volume with the `dev.deco.managed`, `dev.deco.project`
+  and `dev.deco.project-root` labels before creating the container, and
+  `assemble`, `refresh` and `remove` refuse a configured volume that exists
+  without them, with exit code 4 before anything changes. Earlier releases
+  accepted these entries but did not apply them, and listed them under
+  `Ignored planned settings`.
+- `deco remove` removes the configured named volumes after the container and
+  before the image; `--keep-volumes` keeps them and their contents.
+- `deco refresh --volumes` removes the configured named volumes after the old
+  container, so the replacement starts with empty ones. Without it, `refresh`
+  keeps them.
+- `remove` and `refresh --volumes` refuse, with exit code 4 and before anything
+  changes, to remove a named volume that a container other than the project
+  container uses, naming those containers.
+- `deco info` reports each configured named volume's existence and ownership
+  in a `Volumes` section and a JSON `volumes` array, and lists named volume
+  mounts in `mounts`.
 
 ### Changed
 
@@ -145,9 +165,13 @@ releases may change behaviour.
   Ubuntu 22.04's 3.4, cannot use pasta: on such hosts, set
   `mode = "bridge"` or remove the key from `.deco/config.toml`, then approve
   the change with `deco trust`.
-- Containers whose configuration sets `[[mounts.volumes]]` entries other than
-  named volumes are incompatible until `deco refresh` recreates them with the
-  mounts applied.
+- Containers whose configuration sets `[[mounts.volumes]]` entries, including
+  named volumes, are incompatible until `deco refresh` recreates them with the
+  mounts applied. The refresh creates the named volumes empty; Deco refuses a
+  volume of the same name that already exists without its labels, so remove
+  or rename it first.
+- `deco remove` now removes owned named volumes and their contents; use
+  `--keep-volumes` to keep them.
 - Containers whose configuration sets `[[container.secrets]]` are
   incompatible until `deco refresh` recreates them with the secrets attached;
   create the secrets with `podman secret create` first.

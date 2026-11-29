@@ -9,13 +9,8 @@ let () =
           network.mode='pasta'")
   in
   assert (config.Config.container = None);
-  assert (
-    paths
-    = [
-        [ "mounts"; "volumes[0]"; "source" ];
-        [ "mounts"; "volumes[0]"; "target" ];
-        [ "mounts"; "volumes[0]"; "type" ];
-      ]);
+  (* Named volumes are applied, so nothing is ignored. *)
+  assert (paths = []);
   assert ((Option.get config.Config.network).Config.mode = Some Config.Pasta);
   assert (
     Config.Decode.planned_settings
@@ -24,11 +19,7 @@ let () =
        hooks.post_create='supported-not-listed'\n\
        actions={supported='not listed'}\n\
        container.name='supported-not-listed'"
-    = [
-        ([ "mounts"; "volumes[0]"; "source" ], "\"cache\"");
-        ([ "mounts"; "volumes[0]"; "target" ], "\"/cache\"");
-        ([ "mounts"; "volumes[0]"; "type" ], "\"volume\"");
-      ]);
+    = []);
   assert (Config.Decode.planned_settings "not = [toml" = []);
   List.iter
     (fun extra -> assert (Result.is_error (decode extra)))
@@ -55,7 +46,7 @@ let () =
          "mounts.volumes=[{source='missing',target='/volume',type='volume'}]\n\
           hooks.pre_stop='supported'")
   in
-  assert (List.mem [ "mounts"; "volumes[0]"; "source" ] paths);
+  assert (paths = []);
   assert (
     Result.is_error (decode "mounts.volumes=[{target='/v',type='future'}]"))
 
@@ -95,14 +86,7 @@ let () =
           target='/v'\n\
           type='volume'")
   in
-  (* Only the named volume is ignored; the tmpfs entry is applied. *)
-  assert (
-    paths
-    = [
-        [ "mounts"; "volumes[1]"; "source" ];
-        [ "mounts"; "volumes[1]"; "target" ];
-        [ "mounts"; "volumes[1]"; "type" ];
-      ]);
+  assert (paths = []);
   assert (
     List.map fst
       (Config.Decode.planned_settings

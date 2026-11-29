@@ -412,6 +412,7 @@ let () =
       "mounts.volumes=[{source='~/.ssh',target='/home/dev/.ssh',readonly=true,relabel='none'}]";
       "mounts.volumes=[{source='relative/dir',target='/d',type='bind'}]";
       "mounts.volumes=[{source='cache',target='/c',type='volume',readonly=true}]";
+      "mounts.volumes=[{source='My_project.cache-2',target='/c',type='volume'}]";
       "mounts.volumes=[{source='docker.io/library/alpine:3.23',target='/i',type='image',subpath='/etc',readonly=false}]";
       "mounts.volumes=[{target='/t',type='tmpfs',size=268435456,mode='1777',chown=true,readonly=true}]";
       "mounts.volumes=[{target='/dev/pts2',type='devpts',uid=0,gid=5,mode='620',max=1024}]";
@@ -431,6 +432,14 @@ let () =
     [
       ("mounts.volumes=[{target='/b'}]", [ "volumes[0]"; "source" ]);
       ( "mounts.volumes=[{target='/v',type='volume'}]",
+        [ "volumes[0]"; "source" ] );
+      ( "mounts.volumes=[{source='/var/cache',target='/v',type='volume'}]",
+        [ "volumes[0]"; "source" ] );
+      ( "mounts.volumes=[{source='~/cache',target='/v',type='volume'}]",
+        [ "volumes[0]"; "source" ] );
+      ( "mounts.volumes=[{source='.cache',target='/v',type='volume'}]",
+        [ "volumes[0]"; "source" ] );
+      ( "mounts.volumes=[{source='my cache',target='/v',type='volume'}]",
         [ "volumes[0]"; "source" ] );
       ("mounts.volumes=[{target='/i',type='image'}]", [ "volumes[0]"; "source" ]);
       ( "mounts.volumes=[{source='/s',target='/t',type='tmpfs'}]",

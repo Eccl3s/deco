@@ -706,3 +706,136 @@ let () =
       assert (w.mutations = []);
       assert ((Option.get w.container).state = "running"))
     [ false; true ]
+
+(* Named volumes: an unowned one, or with --volumes one used by another
+   container, stops refresh before anything changes. With --volumes, existing
+   volumes are removed after the old container and created again before the
+   replacement; without it they are reused. *)
+let () =
+  let source =
+    Result.get_ok
+      (Config.Decode.from_string
+         "[project]\n\
+          name='example'\n\
+          [[mounts.volumes]]\n\
+          source='cache'\n\
+          target='/cache'\n\
+          type='volume'\n")
+  in
+  let effective = Result.get_ok (Config.Resolve.apply source) in
+  let loaded : Config_loader.t =
+    {
+      ignored_paths = [];
+      contents = "";
+      source;
+      effective;
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+          volume_sources = [ None ];
+        };
+      identity = User_identity.Image;
+    }
+  in
+  let refresh ?(volumes = false) ?(users = []) volume =
+    let volume = ref volume in
+    let w =
+      world
+        ~image:{ id = "old"; owned = Owned }
+        ~container:
+          { cid = "oldc"; state = "running"; image_id = "old"; owner = Owned }
+        ()
+    in
+    let execute output argv =
+      match argv with
+      | [ "podman"; "--remote=false"; "volume"; "inspect"; "--"; "cache" ] -> (
+          match !volume with
+          | None -> exit 125
+          | Some owner ->
+              ok
+                (Printf.sprintf {|[{"Name":"cache","Labels":%s}]|}
+                   (labels owner)))
+      | [ "podman"; "--remote=false"; "volume"; "exists"; "--"; "cache" ] ->
+          exit (if !volume = None then 1 else 0)
+      | "podman" :: "--remote=false" :: "container" :: "ls" :: _ ->
+          ok
+            ("["
+            ^ String.concat ","
+                (List.map
+                   (fun id ->
+                     Printf.sprintf
+                       {|{"Id":"%s","ImageID":"old","Names":["%s"]}|} id id)
+                   users)
+            ^ "]")
+      | [ "podman"; "--remote=false"; "volume"; "rm"; "--"; "cache" ] ->
+          volume := None;
+          w.mutations <- "volume rm" :: w.mutations;
+          ok ""
+      | "podman" :: "--remote=false" :: "volume" :: "create" :: _ ->
+          volume := Some Owned;
+          w.mutations <- "volume create" :: w.mutations;
+          ok ""
+      | _ -> execute w output argv
+    in
+    let result =
+      Refresh.run ~execute
+        ~probe:(fun () -> Some false)
+        ~progress:(fun event -> w.events <- event :: w.events)
+        ~volumes loaded ~keep_image:false
+    in
+    (result, List.rev w.mutations, List.rev w.events)
+  in
+  (match refresh (Some Unlabelled) with
+  | Error { cause = Conflict message; completed = [] }, [], [] ->
+      assert (
+        String.starts_with
+          ~prefix:"volume cache exists but was not created by Deco" message)
+  | _ -> assert false);
+  (match refresh ~volumes:true ~users:[ "oldc"; "other" ] (Some Owned) with
+  | Error { cause = Conflict message; completed = [] }, [], [] ->
+      assert (
+        String.starts_with
+          ~prefix:"Volume cache is used by another container: other (other)"
+          message)
+  | _ -> assert false);
+  (* The fake records no create-digest label, so the replacement fails its
+     check after creation; only the order of the mutations matters here. *)
+  (match refresh ~volumes:true ~users:[ "oldc" ] (Some Owned) with
+  | Error { completed; _ }, mutations, events ->
+      assert (
+        mutations
+        = [ "build"; "stop"; "rm"; "volume rm"; "volume create"; "create" ]);
+      assert (
+        completed
+        = [
+            Refresh.Build_image;
+            Stop_container;
+            Remove_container;
+            Remove_volume;
+            Create_volume;
+            Create_container;
+          ]);
+      assert (List.mem (Refresh.Volumes_removed [ "cache" ]) events)
+  | Ok _, _, _ -> assert false);
+  (match refresh (Some Owned) with
+  | Error _, mutations, events ->
+      assert (mutations = [ "build"; "stop"; "rm"; "create" ]);
+      assert (
+        not
+          (List.exists
+             (function Refresh.Volumes_removed _ -> true | _ -> false)
+             events))
+  | Ok _, _, _ -> assert false);
+  (* A missing volume is created even without --volumes. *)
+  match refresh None with
+  | Error _, mutations, _ ->
+      assert (mutations = [ "build"; "stop"; "rm"; "volume create"; "create" ])
+  | Ok _, _, _ -> assert false

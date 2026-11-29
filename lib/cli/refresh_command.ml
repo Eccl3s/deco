@@ -1,4 +1,4 @@
-let[@warning "-42"] execute selection dry_run keep_image =
+let[@warning "-42"] execute selection dry_run keep_image volumes =
   let open Config.Effective in
   match
     Cli_common.load_trusted_project ~command:"refresh" ~dry_run selection
@@ -6,7 +6,7 @@ let[@warning "-42"] execute selection dry_run keep_image =
   | Error code -> code
   | Ok loaded -> (
       if dry_run then (
-        match Deco.Refresh_plan.make loaded ~keep_image with
+        match Deco.Refresh_plan.make ~volumes loaded ~keep_image with
         | Error message ->
             prerr_endline ("deco: " ^ message);
             2
@@ -34,6 +34,14 @@ let[@warning "-42"] execute selection dry_run keep_image =
               print_endline ("Removed container " ^ container)
           | Deco.Refresh.No_container ->
               print_endline ("No existing container: " ^ container)
+          | Deco.Refresh.Volumes_removed names ->
+              List.iter
+                (fun name ->
+                  print_endline
+                    ("Removed volume "
+                    ^ Deco.Terminal_text.escape name
+                    ^ " (--volumes)"))
+                names
           | Deco.Refresh.Container_started ->
               runners.Build_output.close true;
               print_endline ("Created and started " ^ container)
@@ -44,7 +52,7 @@ let[@warning "-42"] execute selection dry_run keep_image =
               ~execute:runners.Build_output.execute
               ~hook:runners.Build_output.hook
               ~warn:(fun message -> prerr_endline ("deco: " ^ message))
-              ~progress loaded ~keep_image
+              ~progress ~volumes loaded ~keep_image
           with e ->
             runners.Build_output.close false;
             raise e
@@ -81,6 +89,8 @@ let[@warning "-42"] execute selection dry_run keep_image =
                   match mutation with
                   | Deco.Refresh.Stop_container -> "container stop."
                   | Deco.Refresh.Remove_container -> "container removal."
+                  | Deco.Refresh.Remove_volume -> "volume removal."
+                  | Deco.Refresh.Create_volume -> "volume creation."
                   | Deco.Refresh.Build_image -> "image build."
                   | Deco.Refresh.Create_container -> "container creation."
                   | Deco.Refresh.Start_container -> "container start."))
@@ -142,7 +152,17 @@ let command =
             "Recreate only the container from the existing configured image \
              instead of rebuilding it.")
   in
+  let volumes =
+    Arg.(
+      value & flag
+      & info [ "volumes" ]
+          ~doc:
+            "Also remove the configured named volumes after removing the old \
+             container, so the replacement starts with empty ones. Their \
+             contents are lost. A volume used by another container is refused \
+             before anything changes.")
+  in
   Cmdliner.Cmd.v
     (Cmdliner.Cmd.info "refresh" ~exits:Cli_common.exits
        ~doc:"Rebuild the image and recreate the development container.")
-    Term.(const execute $ Cli_common.project $ dry_run $ keep_image)
+    Term.(const execute $ Cli_common.project $ dry_run $ keep_image $ volumes)

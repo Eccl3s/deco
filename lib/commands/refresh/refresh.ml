@@ -1,7 +1,9 @@
 type mutation =
   | Stop_container
   | Remove_container
+  | Remove_volume
   | Build_image
+  | Create_volume
   | Create_container
   | Start_container
 
@@ -28,11 +30,12 @@ type progress =
   | Image_kept
   | Container_removed of { stopped : bool }
   | No_container
+  | Volumes_removed of string list
   | Container_started
 
 let run ?execute ?read_many ?probe ?hook ?warn
-    ?(progress = fun (_ : progress) -> ()) (loaded : Config_loader.t)
-    ~keep_image =
+    ?(progress = fun (_ : progress) -> ()) ?(volumes = false)
+    (loaded : Config_loader.t) ~keep_image =
   let injected = execute in
   let execute =
     Option.value ~default:(fun output argv -> Process.run ~output argv) execute
@@ -48,7 +51,7 @@ let run ?execute ?read_many ?probe ?hook ?warn
     | Error (Container_runtime.Conflict e) -> fail (Conflict e)
   in
   let* plan =
-    match Refresh_plan.make loaded ~keep_image with
+    match Refresh_plan.make ~volumes loaded ~keep_image with
     | Ok plan -> Ok plan
     | Error e -> fail (Planning e)
   in
@@ -91,6 +94,28 @@ let run ?execute ?read_many ?probe ?hook ?warn
      building or removing anything. *)
   let* () = owned (Container_runtime.check_secrets ~run:capture loaded) in
   let* () = owned (Container_runtime.check_image_sources ~run:capture loaded) in
+  (* Every named volume must be missing or owned; those --volumes removes must
+     not be used by any container but the one being replaced. *)
+  let* existing_volumes =
+    owned (Container_runtime.inspect_owned_volumes ~run:capture loaded)
+  in
+  let removed_volumes =
+    if volumes then
+      List.filter_map
+        (function
+          | name, Podman.Present _ -> Some name | _, Podman.Absent -> None)
+        existing_volumes
+    else []
+  in
+  let* () =
+    owned
+      (Container_runtime.check_volume_users ~run:capture
+         ~except:
+           (match container with
+           | Podman.Present (c : Podman.container) -> [ c.id ]
+           | Absent -> [])
+         removed_volumes)
+  in
   (* Build first: the old container keeps running, and a failed build leaves
      it unchanged. [image] becomes the image the replacement will use. *)
   let* image =
@@ -126,7 +151,10 @@ let run ?execute ?read_many ?probe ?hook ?warn
     match container with
     | Podman.Absent -> Ok (false, false)
     | Present _ -> (
-        match Remove.run ~run:capture ?hook ?warn loaded ~keep_image:true with
+        match
+          Remove.run ~run:capture ?hook ?warn ~keep_volumes:true loaded
+            ~keep_image:true
+        with
         | Ok outcome ->
             if outcome.stopped then record Stop_container;
             if outcome.container_removed then record Remove_container;
@@ -136,7 +164,7 @@ let run ?execute ?read_many ?probe ?hook ?warn
               (function
                 | Remove.Stop_container -> record Stop_container
                 | Remove_container -> record Remove_container
-                | Remove_image -> ())
+                | Remove_volume | Remove_image -> ())
               error.completed;
             fail
               (match error.cause with
@@ -149,6 +177,25 @@ let run ?execute ?read_many ?probe ?hook ?warn
   in
   progress
     (if container_removed then Container_removed { stopped } else No_container);
+  let* () =
+    List.fold_left
+      (fun acc name ->
+        let* () = acc in
+        let* () =
+          match capture (Podman_command.remove_volume name) with
+          | Error e -> fail (Runtime (e.operation ^ ": " ^ e.message))
+          | Ok r when r.status = Unix.WEXITED 0 ->
+              record Remove_volume;
+              Ok ()
+          | Ok r -> fail (Runtime (Podman.message r))
+        in
+        match Podman.inspect_volume ~run:capture name with
+        | Ok Podman.Absent -> Ok ()
+        | Ok (Podman.Present _) -> fail (Runtime "Volume remains after removal")
+        | Error e -> fail (Podman e))
+      (Ok ()) removed_volumes
+  in
+  if removed_volumes <> [] then progress (Volumes_removed removed_volumes);
   (* The replacement is recorded and reported as soon as it is running, so a
      failed hook after it is reported against a started container. A container
      that appeared after the removal was reused by assemble rather than
@@ -186,6 +233,7 @@ let run ?execute ?read_many ?probe ?hook ?warn
           (fun command ->
             match String.split_on_char ' ' command with
             | [ "podman"; "--remote=false"; "build" ] -> record Build_image
+            | [ "podman"; "--remote=false"; "volume" ] -> record Create_volume
             | [ "podman"; "--remote=false"; "create" ] ->
                 record Create_container
             | [ "podman"; "--remote=false"; "start" ] -> record Start_container

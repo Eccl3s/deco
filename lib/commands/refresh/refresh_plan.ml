@@ -9,12 +9,16 @@ type t = {
   start : Command_plan.argument list;
   secrets : string list;
   image_sources : string list;
+  volumes : string list;
+  recreate_volumes : bool;
+  remove_volumes : Command_plan.argument list list;
+  create_volumes : Command_plan.argument list list;
   pre_stop : string option;
   post_create : Command_plan.argument list option;
   post_start : Command_plan.argument list option;
 }
 
-let make (loaded : Config_loader.t) ~keep_image =
+let make ?(volumes = false) (loaded : Config_loader.t) ~keep_image =
   match Assemble_plan.make loaded with
   | Error e -> Error e
   | Ok assemble -> (
@@ -40,6 +44,22 @@ let make (loaded : Config_loader.t) ~keep_image =
               start;
               secrets = assemble.secrets;
               image_sources = assemble.image_sources;
+              volumes = List.map fst assemble.volumes;
+              recreate_volumes = volumes;
+              remove_volumes =
+                (if volumes then
+                   List.map
+                     (fun (name, _) ->
+                       List.map
+                         (fun s -> Command_plan.Literal s)
+                         (Podman_command.remove_volume name))
+                     assemble.volumes
+                 else []);
+              create_volumes =
+                List.map
+                  (fun (_, command) ->
+                    List.map (fun s -> Command_plan.Literal s) command)
+                  assemble.volumes;
               pre_stop = remove.pre_stop;
               post_create = assemble.post_create;
               post_start = assemble.post_start;
@@ -76,6 +96,37 @@ let render plan =
     check "secret" "configured Podman secret exists" plan.secrets
     ^ check "image" "image used by an image mount exists locally"
         plan.image_sources
+    ^
+    match plan.volumes with
+    | [] -> ""
+    | names ->
+        "\n\
+        \   Check that each configured named volume is missing or owned; an \
+         unowned one is a conflict:\n"
+        ^ String.concat "\n"
+            (List.map
+               (fun name ->
+                 "    "
+                 ^ Command_plan.render_command
+                     (List.map
+                        (fun s -> Command_plan.Literal s)
+                        (Podman_command.inspect "volume" name)))
+               names)
+        ^
+        if plan.recreate_volumes then
+          "\n\
+          \   With --volumes, check that no other container uses an existing \
+           volume; one in use is a conflict:\n"
+          ^ String.concat "\n"
+              (List.map
+                 (fun name ->
+                   "    "
+                   ^ Command_plan.render_command
+                       (List.map
+                          (fun s -> Command_plan.Literal s)
+                          (Podman_command.list_volume_users name)))
+                 names)
+        else ""
   in
   let image =
     match plan.build with
@@ -114,6 +165,24 @@ let render plan =
     @ [
         "If the container exists, remove it and verify absence (destructive):\n"
         ^ block plan.remove_container;
+      ]
+    @ (match plan.remove_volumes with
+      | [] -> []
+      | commands ->
+          [
+            "With --volumes, remove each existing named volume and verify \
+             absence (destructive; their data is lost):\n"
+            ^ String.concat "\n" (List.map block commands);
+          ])
+    @ (match plan.create_volumes with
+      | [] -> []
+      | commands ->
+          [
+            "Create each missing named volume with this project's ownership \
+             labels:\n"
+            ^ String.concat "\n" (List.map block commands);
+          ])
+    @ [
         "Create the replacement container " ^ quote plan.container_name ^ ":\n"
         ^ block plan.create;
         "Start the container and verify it is running:\n" ^ block plan.start;
@@ -143,5 +212,13 @@ let render plan =
       "If a container with the configured name appears after step %d, refresh \
        fails instead of reusing it.\n"
       removal
-  ^ "Named volumes are not applied in this version.\n\n"
+  ^ (match plan.volumes with
+    | [] ->
+        if plan.recreate_volumes then
+          "No named volumes are configured, so --volumes changes nothing.\n\n"
+        else "\n"
+    | _ ->
+        if plan.recreate_volumes then "\n"
+        else
+          "Existing named volumes are kept; use --volumes to recreate them.\n\n")
   ^ "<container-id> and <image-id> are resolved by inspection during execution.\n"

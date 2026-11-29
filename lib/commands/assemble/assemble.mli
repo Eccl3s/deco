@@ -37,17 +37,20 @@ val run :
   Config_loader.t ->
   (outcome, error) result
 (** Inspect, build the missing image, create the missing container and start it,
-    verifying each step. [on_ready] is called once the container is verified
-    running, before any hook; an error from it fails the run with that cause and
-    runs no hook. Then a container on its first start (created by this run, or
-    created earlier but never started) runs [post_create], and a created or
-    started container runs [post_start], with [hook]; an already running
-    container runs no hook. A failed hook stops later hooks and leaves the
-    container running. Just before creating a container, the
-    {!Assemble_plan.unprotected_git} warning, if any, is passed to [warn]. When
-    [network.mode] is [pasta] and [podman create] fails, the [Runtime] message
-    ends with {!pasta_hint} on its own lines; Deco never retries with another
-    mode. *)
+    verifying each step. Every configured named volume is inspected on each run
+    and must be missing or owned ([Conflict] otherwise, before any change); just
+    before a container is created, each missing one is created with
+    {!Assemble_plan.t.volumes} and verified. [on_ready] is called once the
+    container is verified running, before any hook; an error from it fails the
+    run with that cause and runs no hook. Then a container on its first start
+    (created by this run, or created earlier but never started) runs
+    [post_create], and a created or started container runs [post_start], with
+    [hook]; an already running container runs no hook. A failed hook stops later
+    hooks and leaves the container running. Just before creating a container,
+    the {!Assemble_plan.unprotected_git} warning, if any, is passed to [warn].
+    When [network.mode] is [pasta] and [podman create] fails, the [Runtime]
+    message ends with {!pasta_hint} on its own lines; Deco never retries with
+    another mode. *)
 
 val pasta_hint : string
 (** Indented lines explaining that pasta networking needs Podman 4.4 or later

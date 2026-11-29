@@ -4,10 +4,14 @@ type t = {
   stop : Command_plan.argument list;
   remove_container : Command_plan.argument list;
   remove_image : Command_plan.argument list option;
+  volumes : string list;
+  keep_volumes : bool;
+  remove_volumes : Command_plan.argument list list;
   pre_stop : string option;
 }
 
-let make ?(hooks = true) (loaded : Config_loader.t) ~keep_image =
+let make ?(hooks = true) ?(keep_volumes = false) (loaded : Config_loader.t)
+    ~keep_image =
   let symbolic placeholder argv =
     List.mapi
       (fun i value ->
@@ -28,8 +32,21 @@ let make ?(hooks = true) (loaded : Config_loader.t) ~keep_image =
     if keep_image then None
     else Some (symbolic Command_plan.Image_id (Podman_command.remove_image ""))
   in
+  let volumes = Config.Effective.named_volumes loaded.effective in
+  let remove_volumes =
+    if keep_volumes then []
+    else
+      List.map
+        (fun name ->
+          List.map
+            (fun s -> Command_plan.Literal s)
+            (Podman_command.remove_volume name))
+        volumes
+  in
   let names = container_name :: Option.to_list image_reference in
-  let commands = stop :: remove_container :: Option.to_list remove_image in
+  let commands =
+    (stop :: remove_container :: Option.to_list remove_image) @ remove_volumes
+  in
   if
     List.exists (fun s -> String.contains s '\000') names
     || List.exists Command_plan.contains_nul commands
@@ -42,6 +59,9 @@ let make ?(hooks = true) (loaded : Config_loader.t) ~keep_image =
         stop;
         remove_container;
         remove_image;
+        volumes;
+        keep_volumes;
+        remove_volumes;
         pre_stop = Stop_plan.pre_stop_step loaded ~hooks;
       }
 
@@ -49,7 +69,7 @@ let render plan =
   "Remove preview\nNo commands will be run.\n\n"
   ^ Command_plan.render_steps
       ([
-         "Check Podman availability and inspect container "
+         ("Check Podman availability and inspect container "
          ^ Command_plan.quote plan.container_name
          ^ (match plan.image_reference with
            | None -> "."
@@ -57,7 +77,30 @@ let render plan =
                " and image " ^ Command_plan.quote reference ^ ".")
          ^ "\n\
            \   Verify project ownership and supported container state before \
-            changing selected resources.";
+            changing selected resources."
+         ^
+         match plan.volumes with
+         | [] -> ""
+         | names ->
+             let lines argv =
+               List.map
+                 (fun name ->
+                   "    "
+                   ^ Command_plan.render_command
+                       (List.map (fun s -> Command_plan.Literal s) (argv name)))
+                 names
+             in
+             "\n\
+             \   Check that each configured named volume is missing or owned; \
+              an unowned one is a conflict:\n"
+             ^ String.concat "\n" (lines (Podman_command.inspect "volume"))
+             ^
+             if plan.keep_volumes then ""
+             else
+               "\n\
+               \   Check that no other container uses an existing volume; one \
+                in use is a conflict:\n"
+               ^ String.concat "\n" (lines Podman_command.list_volume_users));
        ]
       @ Option.to_list plan.pre_stop
       @ [
@@ -66,6 +109,15 @@ let render plan =
           "If the container exists, remove it and verify absence:\n"
           ^ Command_plan.render_multiline plan.remove_container;
         ]
+      @ (match plan.remove_volumes with
+        | [] -> []
+        | commands ->
+            [
+              "Remove each existing named volume and verify absence (their \
+               data is lost):\n"
+              ^ String.concat "\n"
+                  (List.map Command_plan.render_multiline commands);
+            ])
       @
       match plan.remove_image with
       | None -> []
@@ -79,6 +131,9 @@ let render plan =
   ^ (match plan.remove_image with
     | None -> "The image is kept; no image operations are planned.\n"
     | Some _ -> "")
+  ^ (if plan.keep_volumes && plan.volumes <> [] then
+       "Named volumes are kept (--keep-volumes).\n"
+     else "")
   ^ "Missing selected resources are successful no-ops.\n\n" ^ "<container-id>"
   ^ (if Option.is_some plan.remove_image then " and <image-id> are" else " is")
   ^ " resolved by inspection during execution.\n"

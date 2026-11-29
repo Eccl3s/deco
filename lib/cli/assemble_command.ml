@@ -85,9 +85,14 @@ let assemble selection dry_run =
                     then
                       "Container " ^ loaded.effective.container.name
                       ^ " was created but could not be prepared."
-                    else
+                    else if
+                      List.mem "podman --remote=false build" error.completed
+                    then
                       "Image build completed; the environment could not be \
-                       prepared."));
+                       prepared."
+                    else
+                      "Named volumes were created; the container could not be \
+                       created."));
             code)
 
 let command =

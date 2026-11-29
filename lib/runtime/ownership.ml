@@ -1,20 +1,21 @@
 type conflict = { label : string; expected : string; actual : string list }
 
-let verify ~project ~project_root labels =
-  let required =
-    [
-      ("dev.deco.managed", "true");
-      ("dev.deco.project", project);
-      ("dev.deco.project-root", project_root);
-    ]
-  in
+let labels ~project ~project_root =
+  [
+    ("dev.deco.managed", "true");
+    ("dev.deco.project", project);
+    ("dev.deco.project-root", project_root);
+  ]
+
+let verify ~project ~project_root found =
+  let required = labels ~project ~project_root in
   let conflicts =
     List.filter_map
       (fun (label, expected) ->
         let values =
           List.filter_map
             (fun (k, v) -> if k = label then Some v else None)
-            labels
+            found
         in
         if values = [ expected ] then None
         else Some { label; expected; actual = values })
@@ -29,6 +30,7 @@ let describe ~kind ~reference conflicts =
     match kind with
     | `Container -> ("container", "podman rm", "[container].name")
     | `Image -> ("image", "podman rmi", "[image].name")
+    | `Volume -> ("volume", "podman volume rm", "the [[mounts.volumes]] source")
   in
   let find label = List.find_opt (fun c -> c.label = label) conflicts in
   let summary =

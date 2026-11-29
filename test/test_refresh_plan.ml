@@ -88,7 +88,6 @@ let () =
           "failed build leaves the existing container unchanged";
           "fails instead of reusing it";
           "old container is not restored";
-          "Named volumes are not applied";
           "<container-id>";
           "<image-id>";
         ];
@@ -291,3 +290,68 @@ let () =
            missing one is a conflict:\n\
           \    podman --remote=false image exists -- alpine\n"))
     [ false; true ]
+
+(* Named volumes: always checked; with --volumes, their users are checked and
+   they are removed after the container and before being created again. *)
+let () =
+  let plan ?volumes text =
+    let source =
+      Result.get_ok
+        (Config.Decode.from_string ("[project]\nname = 'example'\n" ^ text))
+    in
+    let effective = Result.get_ok (Config.Resolve.apply source) in
+    let loaded : Config_loader.t =
+      {
+        ignored_paths = [];
+        contents = "";
+        project =
+          { root = "/project"; config_path = "/project/.deco/config.toml" };
+        source;
+        effective;
+        host_paths =
+          {
+            build_context = "/project/.deco/build";
+            containerfile = "/project/.deco/build/Containerfile";
+            workspace_source = None;
+            env_files = [];
+            protected = [];
+            deco_protection = Not_applicable;
+            git_protection = Not_applicable;
+            volume_sources = List.map (fun _ -> None) effective.mounts.volumes;
+          };
+        identity = User_identity.Image;
+      }
+    in
+    get (Refresh_plan.make ?volumes loaded ~keep_image:false)
+  in
+  let cache =
+    "[[mounts.volumes]]\nsource = 'cache'\ntarget = '/c'\ntype = 'volume'\n"
+  in
+  let kept = plan cache in
+  assert (kept.volumes = [ "cache" ] && not kept.recreate_volumes);
+  assert (kept.remove_volumes = []);
+  let text = Refresh_plan.render kept in
+  assert (contains text "    podman --remote=false volume inspect -- cache\n");
+  assert (not (contains text "volume rm"));
+  assert (not (contains text "--filter volume=cache"));
+  assert (
+    contains text
+      "Existing named volumes are kept; use --volumes to recreate them.\n");
+  assert (
+    index text "Create each missing named volume"
+    < index text "Create the replacement container");
+  let text = Refresh_plan.render (plan ~volumes:true cache) in
+  assert (contains text "--filter volume=cache");
+  let removal =
+    index text "With --volumes, remove each existing named volume"
+  in
+  assert (index text "If the container exists, remove it" < removal);
+  assert (removal < index text "Create each missing named volume");
+  assert (
+    contains text "    podman --remote=false volume rm \\\n      -- cache\n");
+  assert (not (contains text "Existing named volumes are kept"));
+  let none = Refresh_plan.render (plan ~volumes:true "") in
+  assert (
+    contains none
+      "No named volumes are configured, so --volumes changes nothing.\n");
+  assert (not (contains (Refresh_plan.render (plan "")) "named volume"))

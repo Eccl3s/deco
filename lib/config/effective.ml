@@ -136,6 +136,13 @@ let secret_value (s : secret) =
            Option.map (fun m -> "mode=" ^ m) s.mode;
          ])
 
+let named_volumes (t : t) =
+  List.sort_uniq String.compare
+    (List.filter_map
+       (fun (v : volume) ->
+         if v.kind = Config_types.Volume_mount then v.source else None)
+       t.mounts.volumes)
+
 let mount_type_name = function
   | Config_types.Bind_mount -> "bind"
   | Config_types.Volume_mount -> "volume"

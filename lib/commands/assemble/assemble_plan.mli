@@ -35,6 +35,12 @@ type t = private {
   image_sources : string list;
       (** {!Container_runtime.image_mount_sources}: images checked with
           [podman image exists] before a container is created. *)
+  volumes : (string * string list) list;
+      (** Each {!Config.Effective.named_volumes} entry with the
+          [podman volume create] command, carrying the project's
+          {!Ownership.labels}, that creates it when it is missing just before
+          the container is created. Every configured volume is inspected, and
+          must be absent or owned, on every run. *)
   post_create : argument list option;
       (** The configured [post_create] hook; [None] when it is not set. *)
   post_start : argument list option;
@@ -65,6 +71,7 @@ val render_multiline : argument list -> string
 (** Indented POSIX shell command with continuations between argument groups. *)
 
 val render : t -> string
-(** The ordered workflow: inspection, build, create and start, then the
-    configured [post_create] (on a container's first start) and [post_start]
-    (after a creation or start) hooks. *)
+(** The ordered workflow: inspection (including named volume ownership), build,
+    named volume creation, create and start, then the configured [post_create]
+    (on a container's first start) and [post_start] (after a creation or start)
+    hooks. *)

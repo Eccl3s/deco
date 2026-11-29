@@ -29,6 +29,7 @@ type t = {
   steps : step list;
   secrets : string list;
   image_sources : string list;
+  volumes : (string * string list) list;
   post_create : argument list option;
   post_start : argument list option;
 }
@@ -70,26 +71,58 @@ let render t =
                  (List.map (fun n -> ("secret", n)) secrets
                  @ List.map (fun n -> ("image", n)) images))
           ^ "\n");
-      "Build image " ^ t.image_name ^ " if missing.\n\n"
-      ^ render_multiline (command Build)
-      ^ "\n";
-      "Create container " ^ t.container_name ^ " if missing"
-      ^ (if
-           List.exists
-             (function
-               | Literal arg -> String.starts_with ~prefix:"--cap-add=" arg
-               | Redacted _ | Image_id | Container_id -> false)
-             (command Create)
-         then
-           ", after checking that the image's "
-           ^ Container_runtime.capabilities_label
-           ^ " label, if it has one, allows every --cap-add entry"
-         else "")
-      ^ ".\n\n"
-      ^ render_multiline (command Create)
-      ^ "\n";
-      "Start " ^ t.container_name ^ " if needed.\n";
     ]
+    @ (match t.volumes with
+      | [] -> []
+      | volumes ->
+          [
+            "Check that each configured named volume is missing or owned by \
+             this project; an unowned one stops assemble.\n\n"
+            ^ String.concat "\n"
+                (List.map
+                   (fun (name, _) ->
+                     "    "
+                     ^ render_command
+                         (literals (Podman_command.inspect "volume" name)))
+                   volumes)
+            ^ "\n";
+          ])
+    @ [
+        "Build image " ^ t.image_name ^ " if missing.\n\n"
+        ^ render_multiline (command Build)
+        ^ "\n";
+      ]
+    @ (match t.volumes with
+      | [] -> []
+      | volumes ->
+          [
+            "If container " ^ t.container_name
+            ^ " is missing, first create each missing named volume with this \
+               project's ownership labels.\n\n"
+            ^ String.concat "\n"
+                (List.map
+                   (fun (_, command) -> render_multiline (literals command))
+                   volumes)
+            ^ "\n";
+          ])
+    @ [
+        "Create container " ^ t.container_name ^ " if missing"
+        ^ (if
+             List.exists
+               (function
+                 | Literal arg -> String.starts_with ~prefix:"--cap-add=" arg
+                 | Redacted _ | Image_id | Container_id -> false)
+               (command Create)
+           then
+             ", after checking that the image's "
+             ^ Container_runtime.capabilities_label
+             ^ " label, if it has one, allows every --cap-add entry"
+           else "")
+        ^ ".\n\n"
+        ^ render_multiline (command Create)
+        ^ "\n";
+        "Start " ^ t.container_name ^ " if needed.\n";
+      ]
     @ Option.to_list
         (hook Hook.Post_create
            "If the container is new or had never been started" t.post_create)
@@ -123,11 +156,7 @@ let make (loaded : Config_loader.t) =
     List.concat_map (fun (k, v) -> [ "--label"; k ^ "=" ^ v ]) labels
   in
   let labels =
-    [
-      ("dev.deco.managed", "true");
-      ("dev.deco.project", c.project.name);
-      ("dev.deco.project-root", loaded.project.root);
-    ]
+    Ownership.labels ~project:c.project.name ~project_root:loaded.project.root
   in
   let user_build, user_create, identity =
     match loaded.identity with
@@ -343,7 +372,16 @@ let make (loaded : Config_loader.t) =
       let steps =
         List.map2 (fun operation step -> { step with operation }) roles steps
       in
-      if List.exists (fun step -> Command_plan.contains_nul step.command) steps
+      let volumes =
+        List.map
+          (fun name -> (name, Podman_command.create_volume ~labels name))
+          (Config.Effective.named_volumes c)
+      in
+      if
+        List.exists (fun step -> Command_plan.contains_nul step.command) steps
+        || List.exists
+             (fun (_, command) -> Command_plan.contains_nul (literals command))
+             volumes
       then Error "Command arguments cannot contain NUL bytes"
       else
         Ok
@@ -359,6 +397,7 @@ let make (loaded : Config_loader.t) =
                    (fun (s : Config.Effective.secret) -> s.name)
                    c.container.secrets);
             image_sources = Container_runtime.image_mount_sources loaded;
+            volumes;
             post_create = Hook.command loaded Hook.Post_create;
             post_start = Hook.command loaded Hook.Post_start;
           }

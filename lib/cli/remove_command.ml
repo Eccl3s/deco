@@ -1,4 +1,4 @@
-let[@warning "-42"] execute selection dry_run keep_image no_hooks =
+let[@warning "-42"] execute selection dry_run keep_image keep_volumes no_hooks =
   let open Config.Effective in
   match
     Cli_common.load_trusted_project ~no_hooks ~command:"remove" ~dry_run
@@ -8,7 +8,8 @@ let[@warning "-42"] execute selection dry_run keep_image no_hooks =
   | Ok loaded -> (
       if dry_run then (
         match
-          Deco.Remove_plan.make ~hooks:(not no_hooks) loaded ~keep_image
+          Deco.Remove_plan.make ~hooks:(not no_hooks) ~keep_volumes loaded
+            ~keep_image
         with
         | Error message ->
             prerr_endline ("deco: " ^ message);
@@ -24,7 +25,7 @@ let[@warning "-42"] execute selection dry_run keep_image no_hooks =
             ~read_many:(fun commands ->
               Deco.Process.run_many ~forward_signals:true commands)
             ~run:(fun argv -> Deco.Process.run ~forward_signals:true argv)
-            ~hooks:(not no_hooks)
+            ~hooks:(not no_hooks) ~keep_volumes
             ~warn:(fun message -> prerr_endline ("deco: " ^ message))
             loaded ~keep_image
         with
@@ -33,6 +34,22 @@ let[@warning "-42"] execute selection dry_run keep_image no_hooks =
               (if outcome.Deco.Remove.container_removed then "Removed container"
                else "Container already absent:")
               loaded.Deco.Config_loader.effective.container.name;
+            (match
+               Config.Effective.named_volumes
+                 loaded.Deco.Config_loader.effective
+             with
+            | [] -> ()
+            | _ when keep_volumes ->
+                print_endline "Volume removal skipped (--keep-volumes)."
+            | names ->
+                List.iter
+                  (fun name ->
+                    Printf.printf "%s %s\n"
+                      (if List.mem name outcome.Deco.Remove.volumes_removed then
+                         "Removed volume"
+                       else "Volume already absent:")
+                      (Deco.Terminal_text.escape name))
+                  names);
             if keep_image then
               print_endline "Image removal skipped (--keep-image)."
             else
@@ -86,6 +103,7 @@ let[@warning "-42"] execute selection dry_run keep_image no_hooks =
                   match mutation with
                   | Deco.Remove.Stop_container -> "container stop."
                   | Deco.Remove.Remove_container -> "container removal."
+                  | Deco.Remove.Remove_volume -> "volume removal."
                   | Deco.Remove.Remove_image -> "image removal."))
               error.Deco.Remove.completed;
             code)
@@ -107,6 +125,12 @@ let command =
       & info [ "keep-image" ]
           ~doc:"Keep the configured image without inspecting it.")
   in
+  let keep_volumes =
+    Arg.(
+      value & flag
+      & info [ "keep-volumes" ]
+          ~doc:"Keep the configured named volumes and their contents.")
+  in
   let no_hooks =
     Arg.(
       value & flag
@@ -117,5 +141,7 @@ let command =
   in
   Cmdliner.Cmd.v
     (Cmdliner.Cmd.info "remove" ~exits:Cli_common.exits
-       ~doc:"Remove the owned development container and image.")
-    Term.(const execute $ Cli_common.project $ dry_run $ keep_image $ no_hooks)
+       ~doc:"Remove the owned development container, named volumes and image.")
+    Term.(
+      const execute $ Cli_common.project $ dry_run $ keep_image $ keep_volumes
+      $ no_hooks)

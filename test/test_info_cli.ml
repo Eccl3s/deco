@@ -80,15 +80,7 @@ let () =
       mkdir "/child";
       mkdir "/other";
       let config = temp ^ "/.deco/config.toml" in
-      write config
-        "[project]\n\
-         name='example'\n\
-         [[mounts.volumes]]\n\
-         source='cache'\n\
-         target='/cache'\n\
-         type='volume'\n\
-         [actions]\n\
-         test='true'\n";
+      write config "[project]\nname='example'\n[actions]\ntest='true'\n";
       write (temp ^ "/.deco/build/Containerfile") "FROM scratch\n";
       let log = temp ^ "/calls" in
       let fake = temp ^ "/fake/podman" in
@@ -207,6 +199,7 @@ let () =
               assert (at [ "project"; "config" ] j = `String config);
               assert (at [ "podman"; "available" ] j = `Bool true);
               assert (at [ "podman"; "version" ] j = `String "5.7.0");
+              assert (at [ "volumes" ] j = `List []);
               assert (at [ "image"; "id" ] j = `String "iid");
               assert (
                 at [ "image"; "created" ] j = `String "2020-01-01T10:00:00Z");
@@ -271,12 +264,10 @@ let () =
               " days ago)\n";
               "  State:       stopped (exited)\n";
               "  Compatible:  no\n    - Container init is disabled\n";
+              "\nVolumes\n  none\n\nNetwork\n";
               "Actions\n  test\n";
-              "Ignored planned settings (not applied yet):\n\
-              \  mounts.volumes[0].source\n\
-              \  mounts.volumes[0].target\n\
-              \  mounts.volumes[0].type\n";
             ];
+          assert (not (contains out "Ignored planned settings"));
           let expected = run ?term [ "info"; "--format"; "json" ] 0 in
           List.iter
             (fun args ->

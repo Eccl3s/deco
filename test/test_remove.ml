@@ -363,3 +363,155 @@ let () =
       [ "pre_stop" ] ) ->
       ()
   | _ -> assert false
+
+(* Named volumes: checked before anything changes, removed after the container
+   and before the image, and kept with --keep-volumes. *)
+let () =
+  let source =
+    Result.get_ok
+      (Config.Decode.from_string
+         "[project]\n\
+          name = 'example'\n\
+          [[mounts.volumes]]\n\
+          source = 'cache'\n\
+          target = '/cache'\n\
+          type = 'volume'\n\
+          [[mounts.volumes]]\n\
+          source = 'absent'\n\
+          target = '/absent'\n\
+          type = 'volume'\n")
+  in
+  let effective = Result.get_ok (Config.Resolve.apply source) in
+  let loaded : Config_loader.t =
+    {
+      ignored_paths = [];
+      contents = "";
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      source;
+      effective;
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+          volume_sources = [ None; None ];
+        };
+      identity = User_identity.Image;
+    }
+  in
+  let owned =
+    {|{"dev.deco.managed":"true","dev.deco.project":"example","dev.deco.project-root":"/project"}|}
+  in
+  let test ?(keep_volumes = false) ?(volume_labels = owned) ?(users = [ "cid" ])
+      () =
+    let container = ref true and image = ref true and cache = ref true in
+    let mutations = ref [] in
+    let reply ?(code = 0) stdout =
+      Ok { Process.status = Unix.WEXITED code; stdout; stderr = "" }
+    in
+    let run argv =
+      match argv with
+      | [ "podman"; "--remote=false"; "version" ] -> reply ""
+      | [ "podman"; "--remote=false"; "container"; "inspect"; "--"; _ ] ->
+          if !container then
+            reply
+              (Printf.sprintf
+                 {|[{"Id":"cid","Image":"iid","State":{"Status":"exited"},"Config":{"Labels":%s},"HostConfig":{"UsernsMode":""},"Mounts":[]}]|}
+                 owned)
+          else reply ~code:125 ""
+      | [ "podman"; "--remote=false"; "image"; "inspect"; "--"; _ ] ->
+          if !image then
+            reply
+              (Printf.sprintf {|[{"Id":"iid","Labels":%s,"Config":{}}]|} owned)
+          else reply ~code:125 ""
+      | [ "podman"; "--remote=false"; "volume"; "inspect"; "--"; "cache" ] ->
+          if !cache then
+            reply
+              (Printf.sprintf {|[{"Name":"cache","Labels":%s}]|} volume_labels)
+          else reply ~code:125 ""
+      | [ "podman"; "--remote=false"; "volume"; "inspect"; "--"; "absent" ] ->
+          reply ~code:125 ""
+      | [ "podman"; "--remote=false"; kind; "exists"; "--"; name ] ->
+          reply
+            ~code:
+              (match (kind, name) with
+              | "container", _ -> if !container then 0 else 1
+              | "image", _ -> if !image then 0 else 1
+              | "volume", "cache" -> if !cache then 0 else 1
+              | _ -> 1)
+            ""
+      | [
+       "podman";
+       "--remote=false";
+       "container";
+       "ls";
+       "--all";
+       "--no-trunc";
+       "--filter";
+       "volume=cache";
+       "--format";
+       "json";
+      ] ->
+          reply
+            ("["
+            ^ String.concat ","
+                (List.map
+                   (fun id ->
+                     Printf.sprintf
+                       {|{"Id":"%s","ImageID":"iid","Names":["n-%s"]}|} id id)
+                   (if !container then users
+                    else List.filter (( <> ) "cid") users))
+            ^ "]")
+      | "podman" :: "--remote=false" :: "container" :: "ls" :: _ -> reply "[]"
+      | [ "podman"; "--remote=false"; "container"; "rm"; "--"; "cid" ] ->
+          container := false;
+          mutations := "container rm" :: !mutations;
+          reply ""
+      | [ "podman"; "--remote=false"; "volume"; "rm"; "--"; "cache" ] ->
+          cache := false;
+          mutations := "volume rm" :: !mutations;
+          reply ""
+      | "podman" :: "--remote=false" :: "image" :: "rm" :: _ ->
+          image := false;
+          mutations := "image rm" :: !mutations;
+          reply ""
+      | _ -> failwith ("Unexpected command: " ^ String.concat " " argv)
+    in
+    let result = Remove.run ~run ~keep_volumes loaded ~keep_image:false in
+    (result, List.rev !mutations)
+  in
+  (match test () with
+  | Ok outcome, mutations ->
+      assert (mutations = [ "container rm"; "volume rm"; "image rm" ]);
+      assert (outcome.volumes_removed = [ "cache" ])
+  | Error _, _ -> assert false);
+  (match test ~keep_volumes:true () with
+  | Ok outcome, mutations ->
+      assert (mutations = [ "container rm"; "image rm" ]);
+      assert (outcome.volumes_removed = [])
+  | Error _, _ -> assert false);
+  (match test ~volume_labels:"{}" () with
+  | Error { cause = Conflict message; completed = [] }, [] ->
+      assert (
+        String.starts_with
+          ~prefix:"volume cache exists but was not created by Deco" message)
+  | _ -> assert false);
+  (* Even with --keep-volumes, an unowned volume is a conflict. *)
+  (match test ~keep_volumes:true ~volume_labels:"{}" () with
+  | Error { cause = Conflict _; completed = [] }, [] -> ()
+  | _ -> assert false);
+  (match test ~users:[ "cid"; "other" ] () with
+  | Error { cause = Conflict message; completed = [] }, [] ->
+      assert (
+        String.starts_with
+          ~prefix:"Volume cache is used by another container: n-other (other)"
+          message)
+  | _ -> assert false);
+  match test ~keep_volumes:true ~users:[ "cid"; "other" ] () with
+  | Ok _, [ "container rm"; "image rm" ] -> ()
+  | _ -> assert false

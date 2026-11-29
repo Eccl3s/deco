@@ -47,6 +47,9 @@ type container = {
       *)
 }
 
+type volume = { name : string; labels : labels }
+(** A named volume as [podman volume inspect] reports it. *)
+
 val unavailable : Process.error -> error
 (** Describe a failure to run Podman at all. A missing program gets a plain
     explanation; other launch failures keep the reason. *)
@@ -63,6 +66,10 @@ val inspect_image : ?run:runner -> string -> (image presence, error) result
 val inspect_container :
   ?run:runner -> string -> (container presence, error) result
 
+val inspect_volume : ?run:runner -> string -> (volume presence, error) result
+(** Inspect a named volume, mapped like {!inspect_image}: absence is confirmed
+    with [podman volume exists]. *)
+
 val image_exists : ?run:runner -> string -> (bool, error) result
 (** Whether a local image with this reference exists, from
     [podman image exists], mapped like {!secret_exists}. Nothing is pulled. *)
@@ -76,6 +83,7 @@ val secret_exists : ?run:runner -> string -> (bool, error) result
 val message : Process.result -> string
 val decode_image : string -> (image, string) result
 val decode_container : string -> (container, string) result
+val decode_volume : string -> (volume, string) result
 
 val info : ?run:runner -> unit -> (string, error) result
 (** Check availability and return the raw Podman info response. *)
@@ -86,6 +94,12 @@ val list_containers :
   ?run:runner -> unit -> (container_summary list, error) result
 (** List all Podman containers with full IDs, including non-running ones.
     Malformed summaries fail instead of omitting possible dependents. *)
+
+val volume_users :
+  ?run:runner -> string -> (container_summary list, error) result
+(** The containers, running or not, that mount the named volume, from
+    [podman container ls --filter volume=NAME], decoded like {!list_containers}.
+*)
 
 type listed_container = {
   id : string;  (** Full container ID. *)

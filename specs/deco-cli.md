@@ -109,6 +109,8 @@ Before building, creating, or replacing anything, `assemble` (when it will creat
 
 The same commands check, at the same point, that every `type = "image"` entry in `[[mounts.volumes]]` names an image that exists locally, because Deco never pulls mount sources and Podman would otherwise create the container and fail only when starting it. The configured project image counts as present, since the same operation builds it when it is missing. A missing image exits with code `4` and names the image.
 
+At the same point, `assemble` (whether or not it will create a container), `refresh`, and `remove` inspect every named volume configured by a `type = "volume"` entry in `[[mounts.volumes]]`. A configured volume that exists without this project's ownership labels is a resource conflict: Deco exits with code `4`, names the volume, and changes nothing. Before removing a named volume, `remove` (unless `--keep-volumes` is set) and `refresh --volumes` list the containers that use it; a volume used by any container other than the project container is refused with exit code `4`, naming the containers, before anything is changed. `--force` does not apply to volumes.
+
 ### Configuration trust
 
 `assemble`, `refresh`, `start`, `stop`, `remove`, `exec`, `shell`, and `run`
@@ -134,6 +136,12 @@ these labels:
 | `dev.deco.project` | `project.name` |
 | `dev.deco.project-root` | Canonical absolute project-root path |
 | `dev.deco.user-identity` | `uid:<resolved uid>,gid:<resolved gid>` when `[user]` uses `keep-id` or `host-user` |
+
+Named volumes created by Deco receive the `dev.deco.managed`,
+`dev.deco.project`, and `dev.deco.project-root` labels. They do not receive
+`dev.deco.user-identity`, which applies only to containers. Deco creates a
+configured named volume itself before creating the container, because Podman
+would otherwise create it without ownership labels.
 
 Deco identifies the current project's resources by configured name and
 ownership labels. A resource with the configured name but different or
@@ -347,7 +355,8 @@ The operation is:
 1. Discover and validate the project.
 2. Verify Podman is available.
 3. Build the configured image if it does not exist.
-4. Create the configured container if it does not exist.
+4. If the configured container does not exist, create any missing configured
+   named volumes, then create the container.
 5. Start the container if it is stopped.
 6. Run the lifecycle hooks required by the TOML specification.
 
@@ -379,8 +388,8 @@ The operation is:
 3. With `--keep-image`, require the configured image to exist.
 4. If the existing container is running, run `pre_stop` and stop it.
 5. Remove the existing container.
-6. Create any missing configured named volumes.
-7. With `--volumes`, remove and recreate configured owned named volumes.
+6. With `--volumes`, remove the existing configured owned named volumes.
+7. Create any missing configured named volumes.
 8. Create and start the replacement container.
 9. Run `post_create`, then `post_start`.
 
@@ -590,6 +599,9 @@ JSON output has this shape:
       "protected": true
     }
   ],
+  "volumes": [
+    { "name": "my-project-cache", "exists": true, "owned": true }
+  ],
   "network": {
     "mode": "bridge",
     "dns": []
@@ -685,6 +697,12 @@ Configuration fields:
   workspace protection adds and `false` for every other mount; it is the only
   way protection mounts differ from other read-only bind mounts in the
   report.
+- `volumes` lists each distinct named volume configured by a
+  `type = "volume"` entry in `[[mounts.volumes]]`, sorted by name. `exists`
+  and `owned` follow the image and container fields: `exists` is `null` when
+  Podman is unavailable, and `owned` is `null` when the volume does not exist
+  or Podman is unavailable. The list is empty when no named volume is
+  configured.
 - `network` reports the configured `network.mode`, its default applied, as
   `mode`, and the configured `network.dns` addresses, in configured order, as
   `dns`. Like `security`, they come from the configuration; a container
@@ -696,7 +714,7 @@ Configuration fields:
 
 Human output presents the same information as labelled sections in this
 order: project, trust, Podman, image, container, runtime, security, namespaces, environment, secrets, resources, mounts,
-network, ports, hooks, and actions. The network section shows the mode and
+volumes, network, ports, hooks, and actions. The network section shows the mode and
 the DNS servers. The mounts section begins with the
 `protection` states and marks each protection mount as protected. Timestamps are shown in UTC together with a relative age, such as
 `2026-11-11 09:14 UTC (9 days ago)`. Missing values are shown as `-`, and an
@@ -1003,4 +1021,9 @@ A conforming implementation must cover at least these scenarios:
 12. Commands that require trust fail with exit code `5` for untrusted or
     changed configuration, and the trust scenarios in
     [`deco-trust.md`](./deco-trust.md) are covered.
+13. Configured named volumes are created with ownership labels before the
+    container; an existing unowned volume fails with exit code `4` before any
+    change; `remove` removes owned volumes unless `--keep-volumes` is set;
+    `refresh --volumes` recreates them; and removing a volume used by another
+    container is refused with exit code `4`.
 

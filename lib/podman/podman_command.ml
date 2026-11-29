@@ -26,6 +26,28 @@ let remove_container id =
 let remove_image id =
   [ "podman"; "--remote=false"; "image"; "rm"; "--no-prune"; "--"; id ]
 
+let create_volume ~labels name =
+  [ "podman"; "--remote=false"; "volume"; "create" ]
+  @ List.concat_map (fun (k, v) -> [ "--label"; k ^ "=" ^ v ]) labels
+  @ [ "--"; name ]
+
+let remove_volume name =
+  [ "podman"; "--remote=false"; "volume"; "rm"; "--"; name ]
+
+let list_volume_users name =
+  [
+    "podman";
+    "--remote=false";
+    "container";
+    "ls";
+    "--all";
+    "--no-trunc";
+    "--filter";
+    "volume=" ^ name;
+    "--format";
+    "json";
+  ]
+
 let list_containers =
   [
     "podman";

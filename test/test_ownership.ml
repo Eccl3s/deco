@@ -167,3 +167,34 @@ let () =
   in
   assert (not (String.contains hostile_moved '\027'));
   assert (List.length (String.split_on_char '\n' hostile_moved) = 5)
+
+(* Volumes carry the three ownership labels and are described as volumes. *)
+let () =
+  assert (
+    Ownership.labels ~project ~project_root:root
+    = [
+        ("dev.deco.managed", "true");
+        ("dev.deco.project", project);
+        ("dev.deco.project-root", root);
+      ]);
+  assert (verify (Ownership.labels ~project ~project_root:root) = Ok ());
+  check "unmanaged volume"
+    (describe ~kind:`Volume ~reference:"cache" [])
+    "volume cache exists but was not created by Deco\n\
+    \  dev.deco.managed: expected \"true\", missing\n\
+    \  dev.deco.project: expected \"example\", missing\n\
+    \  dev.deco.project-root: expected \"/home/user/example\", missing\n\
+    \  To keep it, set the [[mounts.volumes]] source in .deco/config.toml to \
+     use a different name.";
+  check "moved volume"
+    (describe ~kind:`Volume ~reference:"cache"
+       (replace "dev.deco.project-root" "/old/example" owned))
+    "volume cache belongs to a Deco project with the same name at another \
+     location\n\
+    \  dev.deco.project-root: expected \"/home/user/example\", found \
+     \"/old/example\"\n\
+    \  If the project was moved from /old/example and that copy no longer \
+     exists, remove the old volume with:\n\
+    \    podman volume rm cache\n\
+    \  Otherwise, set the [[mounts.volumes]] source in .deco/config.toml to \
+     use a different name."

@@ -84,6 +84,12 @@ let render_multiline command =
   in
   let prefix, rest =
     match command with
+    (* A resource group stays with its verb, as in [volume create]. *)
+    | executable
+      :: Literal "--remote=false"
+      :: (Literal ("container" | "image" | "volume") as group)
+      :: verb :: rest ->
+        ([ executable; Literal "--remote=false"; group; verb ], rest)
     | executable :: Literal "--remote=false" :: subcommand :: rest ->
         ([ executable; Literal "--remote=false"; subcommand ], rest)
     | executable :: subcommand :: rest -> ([ executable; subcommand ], rest)
