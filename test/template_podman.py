@@ -359,6 +359,50 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
         assert modes==['private','true'],modes
         result=in_container('cat /proc/1/comm')
         assert result.returncode==0 and result.stdout.strip()!=host_init,result
+        # Secrets: a missing secret stops refresh before anything changes;
+        # once created, it reaches the container as a variable and as a file
+        # with the configured owner and mode, and its value is never printed.
+        secret_name='deco-test-secret-%d-%d'%(os.getpid(),int(time.time()))
+        secret_value='deco-secret-value-%d'%time.time_ns()
+        uid,gid=in_container('id -u; id -g').stdout.split()
+        config_path.write_text(originals[config_path].decode()
+            +'\n[[container.secrets]]\nname = "%s"\ntype = "env"\ntarget = "DECO_SECRET"\n'%secret_name
+            +'\n[[container.secrets]]\nname = "%s"\ntarget = "/tmp/deco-secret"\nuid = %s\ngid = %s\nmode = "0400"\n'
+            %(secret_name,uid,gid))
+        result=deco('--project-dir',str(root),'validate')
+        assert 'Ignored planned settings' not in result.stdout,result.stdout
+        review=deco('--project-dir',str(root),'trust','--yes').stdout
+        assert '%s (env, DECO_SECRET)'%secret_name in review and '%s (mount, /tmp/deco-secret)'%secret_name in review,review
+        before=ids()[0]
+        result=deco('--project-dir',str(root),'refresh','--keep-image',check=False)
+        assert result.returncode==4 and 'Secret %s does not exist'%secret_name in result.stderr,result
+        assert ids()[0]==before and running()
+        try:
+            subprocess.run(prefix+['secret','create',secret_name,'-'],input=secret_value,
+                           check=True,capture_output=True,text=True,timeout=60)
+            result=deco('--project-dir',str(root),'refresh','--keep-image','--dry-run')
+            assert 'secret exists -- %s'%secret_name in result.stdout,result.stdout
+            assert '--secret=%s,type=env,target=DECO_SECRET'%secret_name in result.stdout,result.stdout
+            deco('--project-dir',str(root),'refresh','--keep-image')
+            assert running() and ids()[0]!=before
+            result=in_container('printf "%s" "$DECO_SECRET"; echo; cat /tmp/deco-secret; echo; stat -c "%a %u %g" /tmp/deco-secret')
+            assert result.returncode==0 and result.stdout.splitlines()==[secret_value,secret_value,'400 %s %s'%(uid,gid)],result
+            report=info('--project-dir',str(root))
+            assert report['secrets']==[{'name':secret_name,'type':'env','target':'DECO_SECRET'},
+                                       {'name':secret_name,'type':'mount','target':'/tmp/deco-secret'}],report
+            assert report['container']['compatible'] is True,report
+            outputs=[deco('info',cwd=root).stdout,deco('info','--format','json',cwd=root).stdout,
+                     deco('--project-dir',str(root),'trust','--dry-run').stdout,
+                     deco('--project-dir',str(root),'refresh','--keep-image','--dry-run').stdout]
+            assert not any(secret_value in out for out in outputs)
+            # Restoring the configuration removes the secrets on refresh.
+            config_path.write_bytes(originals[config_path])
+            deco('--project-dir',str(root),'refresh','--keep-image')
+            result=in_container('printf "%s" "${DECO_SECRET-unset}"; test -e /tmp/deco-secret && echo present')
+            assert result.stdout=='unset',result
+        finally:
+            config_path.write_bytes(originals[config_path])
+            podman('secret','rm',secret_name,check=False)
         # Lifecycle hooks: each appends its name to a marker in the workspace,
         # which the hooks see as their working directory.
         hook_names=['post_create','post_start','pre_enter','pre_stop']
