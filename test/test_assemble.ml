@@ -1707,3 +1707,122 @@ let () =
   match run ~image:true ~volume:(Some owned) with
   | Error { cause = Runtime _; completed = [] }, [ [ "create" ] ] -> ()
   | _ -> assert false
+
+(* Resource limits: checked against podman info right after the availability
+   check, before anything is inspected or built, on every run; applied as
+   create flags when Podman can apply them. *)
+let () =
+  let loaded text : Config_loader.t =
+    let source =
+      Result.get_ok
+        (Config.Decode.from_string ("project.name='example'\n" ^ text))
+    in
+    let effective = Result.get_ok (Config.Resolve.apply source) in
+    {
+      ignored_paths = [];
+      contents = "";
+      source;
+      effective;
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+          volume_sources = [];
+        };
+      identity = Image;
+    }
+  in
+  let owned =
+    {|{"dev.deco.managed":"true","dev.deco.project":"example","dev.deco.project-root":"/project"}|}
+  in
+  let host ?(status = 0) controllers =
+    ( status,
+      Printf.sprintf
+        {|{"host":{"cgroupVersion":"v2","cgroupControllers":[%s],"cpus":4,"security":{"rootless":true}}}|}
+        (String.concat "," (List.map (Printf.sprintf "%S") controllers)) )
+  in
+  let run ?(info = host [ "cpu"; "memory"; "pids" ]) text =
+    let calls = ref [] in
+    let execute _ argv =
+      calls := argv :: !calls;
+      let reply ?(stdout = "") n =
+        Ok { Process.status = Unix.WEXITED n; stdout; stderr = "" }
+      in
+      match argv with
+      | [ "podman"; "--remote=false"; "version" ] -> reply 0
+      | [ "podman"; "--remote=false"; "info"; "--format"; "json" ] ->
+          reply (fst info) ~stdout:(snd info)
+      | [ "podman"; "--remote=false"; "image"; "inspect"; "--"; _ ] ->
+          reply 0
+            ~stdout:
+              (Printf.sprintf {|[{"Id":"iid","Labels":%s,"Config":{}}]|} owned)
+      | [ "podman"; "--remote=false"; "container"; "inspect"; "--"; _ ] ->
+          reply 125
+      | [ "podman"; "--remote=false"; "container"; "exists"; "--"; _ ] ->
+          reply 1
+      | "podman" :: "--remote=false" :: verb :: _ ->
+          Error { Process.operation = verb; message = "reached" }
+      | _ -> failwith ("Unexpected command: " ^ String.concat " " argv)
+    in
+    let result = Assemble.run ~execute (loaded text) in
+    (result, List.rev !calls)
+  in
+  let info_argv = [ "podman"; "--remote=false"; "info"; "--format"; "json" ] in
+  let create calls =
+    List.find (function _ :: _ :: "create" :: _ -> true | _ -> false) calls
+  in
+  (* Applied: the flags reach podman create, in a fixed order. *)
+  (match
+     run "container.resources={pids=64,memory_swap='1g',memory='512m',cpus=1.5}"
+   with
+  | Error { cause = Runtime _; completed = [] }, calls ->
+      assert (List.length (List.filter (( = ) info_argv) calls) = 1);
+      assert (List.nth calls 1 = info_argv);
+      let flags =
+        List.filter
+          (fun arg ->
+            List.exists
+              (fun prefix -> String.starts_with ~prefix arg)
+              [ "--cpus"; "--memory"; "--pids" ])
+          (create calls)
+      in
+      assert (
+        flags
+        = [
+            "--cpus=1.5"; "--memory=512m"; "--memory-swap=1g"; "--pids-limit=64";
+          ])
+  | _ -> assert false);
+  (* Refused before any inspection, naming each limit. *)
+  (match
+     run ~info:(host [ "memory" ])
+       "container.resources={cpus=2,memory='512m',pids=64}"
+   with
+  | Error { cause = Planning message; completed = [] }, calls ->
+      assert (
+        message
+        = "container.resources.cpus requires the cpu cgroup controller, which \
+           Podman cannot use on this host; container.resources.pids requires \
+           the pids cgroup controller, which Podman cannot use on this host");
+      assert (calls = [ [ "podman"; "--remote=false"; "version" ]; info_argv ])
+  | _ -> assert false);
+  (* A failed info query is reported as Podman's. *)
+  (match run ~info:(125, "") "container.resources.pids=64" with
+  | Error { cause = Podman (Podman.Unavailable _); completed = [] }, _ -> ()
+  | _ -> assert false);
+  (* Without limits, info is not queried and no flag is added. *)
+  match run "" with
+  | Error { cause = Runtime _; _ }, calls ->
+      assert (not (List.mem info_argv calls));
+      assert (
+        not
+          (List.exists
+             (fun arg -> String.starts_with ~prefix:"--pids" arg)
+             (create calls)))
+  | _ -> assert false
