@@ -72,6 +72,21 @@ releases may change behaviour.
 - `deco info` reports the namespaces in a `Namespaces` section and a JSON
   `namespaces` object, and the `deco trust` review lists them, flagging
   `host`, `container:<id>` and `ns:<path>` modes.
+- Additional mounts: `[[mounts.volumes]]` entries of type `bind`, `tmpfs`,
+  `image` and `devpts` are validated and passed to `podman create` as
+  `--mount`, after the workspace and its protection mounts. Earlier releases
+  accepted them but did not apply them. Bind sources expand `~`, resolve from
+  the project root and must exist; their canonical paths, like every entry,
+  contribute to `dev.deco.create-digest`. A mount at or under a protected
+  workspace path is rejected. Named volumes (`type = "volume"`) are validated
+  but still not applied.
+- `assemble` (when creating a container) and `refresh` check that every image
+  used by an image mount exists locally, other than the project image, and
+  stop with exit code 4 naming the missing ones; Deco never pulls mount
+  sources.
+- `deco info` reports the additional mounts after the workspace and protection
+  mounts, and the `deco trust` review lists them, flagging bind mounts outside
+  the project and noting read-write ones.
 - Container secrets: `[[container.secrets]]` entries are validated and passed
   to `podman create` as `--secret`, exposing existing Podman secrets as files
   (`type = "mount"`, with `target`, `uid`, `gid` and `mode`) or environment
@@ -130,6 +145,9 @@ releases may change behaviour.
   Ubuntu 22.04's 3.4, cannot use pasta: on such hosts, set
   `mode = "bridge"` or remove the key from `.deco/config.toml`, then approve
   the change with `deco trust`.
+- Containers whose configuration sets `[[mounts.volumes]]` entries other than
+  named volumes are incompatible until `deco refresh` recreates them with the
+  mounts applied.
 - Containers whose configuration sets `[[container.secrets]]` are
   incompatible until `deco refresh` recreates them with the secrets attached;
   create the secrets with `podman secret create` first.
