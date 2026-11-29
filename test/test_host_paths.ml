@@ -71,8 +71,8 @@ let () =
       assert ((ok (set_file "~/.deco/build/Containerfile")).containerfile = file);
       assert ((ok (set_context "~/.deco/build")).build_context = context);
       assert (
-        (ok { config with mounts = { workspace = None } }).workspace_source
-        = None);
+        (ok { config with mounts = { workspace = None; volumes = [] } })
+          .workspace_source = None);
       assert (
         Result.is_ok
           (H.resolve ~home_dir:"unused-relative-home" ~project config));
@@ -128,7 +128,11 @@ let () =
         {
           config with
           build = { config.build with context = "missing" };
-          mounts = { workspace = Some { workspace with source = "missing" } };
+          mounts =
+            {
+              workspace = Some { workspace with source = "missing" };
+              volumes = [];
+            };
         }
       in
       let es = bad c in
@@ -164,7 +168,9 @@ let () =
       (* Protected workspace paths: .deco always, .git when it is a directory,
          each only inside the workspace source; nothing reads Git files. *)
       let workspace = Option.get config.mounts.workspace in
-      let set_workspace w = { config with mounts = { workspace = w } } in
+      let set_workspace w =
+        { config with mounts = { workspace = w; volumes = [] } }
+      in
       let protection c =
         let p = ok c in
         ( List.map

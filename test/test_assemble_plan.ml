@@ -81,6 +81,7 @@ let () =
                     relabel;
                     protect_git = true;
                   };
+              volumes = [];
             };
         }
       in
@@ -194,6 +195,7 @@ let () =
                       relabel = Config.No_relabel;
                       protect_git = true;
                     };
+                volumes = [];
               };
           };
       }

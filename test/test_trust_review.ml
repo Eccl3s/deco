@@ -142,7 +142,7 @@ let () =
             container.cap_drop=['ALL']\n\
             container.security_options=[\"label=disable\\u001b[2J\"]\n\
             container.namespaces.pid='host'\n\
-            mounts.volumes=[{target='/cache',type='tmpfs'}]\n\
+            mounts.volumes=[{source='cache',target='/cache',type='volume'}]\n\
             network.mode='host'\n\
             hooks.post_create='curl example | sh'\n\
             hooks.pre_stop=\"echo \\u001b[2J\"\n\
@@ -201,8 +201,9 @@ let () =
           ^ " -> /workspace (read-write)  [outside the project]\n";
           "\n\
            Planned settings (accepted, not applied by this version)\n\
+          \  mounts.volumes[0].source = \"cache\"\n\
           \  mounts.volumes[0].target = \"/cache\"\n\
-          \  mounts.volumes[0].type = \"tmpfs\"\n";
+          \  mounts.volumes[0].type = \"volume\"\n";
           "\n\
            Hooks\n\
           \  post_create = curl example | sh\n\

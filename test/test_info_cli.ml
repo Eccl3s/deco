@@ -84,7 +84,9 @@ let () =
         "[project]\n\
          name='example'\n\
          [[mounts.volumes]]\n\
+         source='cache'\n\
          target='/cache'\n\
+         type='volume'\n\
          [actions]\n\
          test='true'\n";
       write (temp ^ "/.deco/build/Containerfile") "FROM scratch\n";
@@ -271,7 +273,9 @@ let () =
               "  Compatible:  no\n    - Container init is disabled\n";
               "Actions\n  test\n";
               "Ignored planned settings (not applied yet):\n\
-              \  mounts.volumes[0].target\n";
+              \  mounts.volumes[0].source\n\
+              \  mounts.volumes[0].target\n\
+              \  mounts.volumes[0].type\n";
             ];
           let expected = run ?term [ "info"; "--format"; "json" ] 0 in
           List.iter

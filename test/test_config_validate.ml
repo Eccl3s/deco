@@ -402,3 +402,93 @@ let () =
       ("container.secrets=[{name='a',mode='40'}]", "mode");
       ("container.secrets=[{name='a',mode='04000'}]", "mode");
     ]
+
+(* Mount entries: per-type required and rejected keys, container paths,
+   unique targets including the workspace, and value formats. *)
+let () =
+  List.iter
+    (fun suffix -> valid (config suffix))
+    [
+      "mounts.volumes=[{source='~/.ssh',target='/home/dev/.ssh',readonly=true,relabel='none'}]";
+      "mounts.volumes=[{source='relative/dir',target='/d',type='bind'}]";
+      "mounts.volumes=[{source='cache',target='/c',type='volume',readonly=true}]";
+      "mounts.volumes=[{source='docker.io/library/alpine:3.23',target='/i',type='image',subpath='/etc',readonly=false}]";
+      "mounts.volumes=[{target='/t',type='tmpfs',size=268435456,mode='1777',chown=true,readonly=true}]";
+      "mounts.volumes=[{target='/dev/pts2',type='devpts',uid=0,gid=5,mode='620',max=1024}]";
+      "mounts.volumes=[{target='/t',type='tmpfs',mode='7'}]";
+      "mounts.workspace.target='/workspace'\n\
+       mounts.volumes=[{target='/workspace/sub',type='tmpfs'}]";
+    ];
+  List.iter
+    (fun (suffix, path) ->
+      match Config.Validate.check (config suffix) with
+      | Error [ e ] -> if e.path <> "mounts" :: path then failwith suffix
+      | Error es ->
+          failwith
+            (suffix ^ ": "
+            ^ String.concat "; " (List.map Config.Validate.error_to_string es))
+      | Ok () -> failwith suffix)
+    [
+      ("mounts.volumes=[{target='/b'}]", [ "volumes[0]"; "source" ]);
+      ( "mounts.volumes=[{target='/v',type='volume'}]",
+        [ "volumes[0]"; "source" ] );
+      ("mounts.volumes=[{target='/i',type='image'}]", [ "volumes[0]"; "source" ]);
+      ( "mounts.volumes=[{source='/s',target='/t',type='tmpfs'}]",
+        [ "volumes[0]"; "source" ] );
+      ( "mounts.volumes=[{source='/s',target='/t',type='devpts'}]",
+        [ "volumes[0]"; "source" ] );
+      ( "mounts.volumes=[{source='/s',target='/b',size=1}]",
+        [ "volumes[0]"; "size" ] );
+      ( "mounts.volumes=[{source='v',target='/v',type='volume',relabel='shared'}]",
+        [ "volumes[0]"; "relabel" ] );
+      ( "mounts.volumes=[{source='i',target='/i',type='image',chown=true}]",
+        [ "volumes[0]"; "chown" ] );
+      ( "mounts.volumes=[{target='/t',type='tmpfs',subpath='/x'}]",
+        [ "volumes[0]"; "subpath" ] );
+      ( "mounts.volumes=[{target='/p',type='devpts',readonly=true}]",
+        [ "volumes[0]"; "readonly" ] );
+      ( "mounts.volumes=[{target='/p',type='devpts',size=1}]",
+        [ "volumes[0]"; "size" ] );
+      ( "mounts.volumes=[{source='/s',target='/b',uid=0}]",
+        [ "volumes[0]"; "uid" ] );
+      ( "mounts.volumes=[{source='/s',target='relative'}]",
+        [ "volumes[0]"; "target" ] );
+      ( "mounts.volumes=[{source='/s',target='/a/../b'}]",
+        [ "volumes[0]"; "target" ] );
+      ( "mounts.volumes=[{source='/s',target='/a,b'}]",
+        [ "volumes[0]"; "target" ] );
+      ( "mounts.volumes=[{source='/a,b',target='/b'}]",
+        [ "volumes[0]"; "source" ] );
+      ("mounts.volumes=[{source='  ',target='/b'}]", [ "volumes[0]"; "source" ]);
+      ( "mounts.volumes=[{source='alpine latest',target='/i',type='image'}]",
+        [ "volumes[0]"; "source" ] );
+      ( "mounts.volumes=[{source='alpine',target='/i',type='image',subpath='etc'}]",
+        [ "volumes[0]"; "subpath" ] );
+      ( "mounts.volumes=[{source='alpine',target='/i',type='image',subpath='/a/./b'}]",
+        [ "volumes[0]"; "subpath" ] );
+      ( "mounts.volumes=[{target='/t',type='tmpfs',mode='18'}]",
+        [ "volumes[0]"; "mode" ] );
+      ( "mounts.volumes=[{target='/t',type='tmpfs',mode='01777'}]",
+        [ "volumes[0]"; "mode" ] );
+      ( "mounts.volumes=[{target='/t',type='tmpfs',size=0}]",
+        [ "volumes[0]"; "size" ] );
+      ( "mounts.volumes=[{target='/p',type='devpts',max=0}]",
+        [ "volumes[0]"; "max" ] );
+      ( "mounts.volumes=[{target='/p',type='devpts',gid=-1}]",
+        [ "volumes[0]"; "gid" ] );
+      ( "mounts.volumes=[{target='/t',type='tmpfs'},{target='/t/',type='tmpfs'}]",
+        [ "volumes[1]"; "target" ] );
+      ( "mounts.workspace.target='/workspace'\n\
+         mounts.volumes=[{target='/workspace',type='tmpfs'}]",
+        [ "volumes[0]"; "target" ] );
+    ];
+  match
+    Config.Validate.check
+      (config
+         "mounts.workspace.target='/w'\n\
+          mounts.volumes=[{target='/a',type='tmpfs'},{target='/w',type='tmpfs'},{target='/a',type='tmpfs'}]")
+  with
+  | Error [ a; b ] ->
+      assert (a.message = "Duplicates mounts.workspace.target");
+      assert (b.message = "Duplicates mounts.volumes[0].target")
+  | _ -> assert false

@@ -303,7 +303,123 @@ let check (config : Config_types.t) =
       Option.iter
         (fun (workspace : workspace) ->
           container_path [ "mounts"; "workspace"; "target" ] workspace.target)
-        mounts.workspace)
+        mounts.workspace;
+      let volumes = Option.value ~default:[] mounts.volumes in
+      (* Targets compare without trailing slashes, as Podman resolves them. *)
+      let rec trim s =
+        let n = String.length s in
+        if n > 1 && s.[n - 1] = '/' then trim (String.sub s 0 (n - 1)) else s
+      in
+      let targets =
+        Option.to_list
+          (Option.map
+             (fun (w : workspace) -> ("mounts.workspace.target", trim w.target))
+             mounts.workspace)
+      in
+      ignore
+        (List.fold_left
+           (fun (index, seen) (v : volume) ->
+             let entry = Printf.sprintf "volumes[%d]" index in
+             let path key = [ "mounts"; entry; key ] in
+             let kind = Option.value ~default:Bind_mount v.kind in
+             let type_name =
+               match kind with
+               | Bind_mount -> "bind"
+               | Volume_mount -> "volume"
+               | Image_mount -> "image"
+               | Tmpfs_mount -> "tmpfs"
+               | Devpts_mount -> "devpts"
+             in
+             (* Keys each type takes; every other key is rejected. *)
+             let allowed =
+               match kind with
+               | Bind_mount -> [ "source"; "readonly"; "relabel" ]
+               | Volume_mount -> [ "source"; "readonly" ]
+               | Image_mount -> [ "source"; "readonly"; "subpath" ]
+               | Tmpfs_mount -> [ "readonly"; "size"; "mode"; "chown" ]
+               | Devpts_mount -> [ "uid"; "gid"; "mode"; "max" ]
+             in
+             List.iter
+               (fun (key, set) ->
+                 if set && not (List.mem key allowed) then
+                   error (path key)
+                     (Printf.sprintf "Not allowed for %s mounts" type_name))
+               [
+                 ("source", Option.is_some v.source);
+                 ("readonly", Option.is_some v.readonly);
+                 ("relabel", Option.is_some v.relabel);
+                 ("subpath", Option.is_some v.subpath);
+                 ("size", Option.is_some v.size);
+                 ("mode", Option.is_some v.mode);
+                 ("uid", Option.is_some v.uid);
+                 ("gid", Option.is_some v.gid);
+                 ("max", Option.is_some v.max);
+                 ("chown", Option.is_some v.chown);
+               ];
+             (* Every value is joined into one comma-separated --mount value. *)
+             let no_comma key value =
+               if String.contains value ',' then (
+                 error (path key) "Must not contain ','";
+                 false)
+               else true
+             in
+             (match (List.mem "source" allowed, v.source) with
+             | true, None ->
+                 error (path "source")
+                   (Printf.sprintf "Required for %s mounts" type_name)
+             | true, Some source ->
+                 if nonblank (path "source") source && no_comma "source" source
+                 then
+                   if String.contains source '\000' then
+                     error (path "source") "Must not contain NUL bytes"
+                   else if
+                     kind = Image_mount
+                     && String.exists
+                          (fun c -> c = ' ' || c = '\t' || c = '\n' || c = '\r')
+                          source
+                   then
+                     error (path "source")
+                       "Expected an image reference without whitespace"
+             | false, _ -> ());
+             if no_comma "target" v.target then
+               container_path (path "target") v.target;
+             Option.iter
+               (fun subpath ->
+                 if no_comma "subpath" subpath then
+                   container_path (path "subpath") subpath)
+               (if kind = Image_mount then v.subpath else None);
+             Option.iter
+               (fun mode ->
+                 let n = String.length mode in
+                 if
+                   n < 1 || n > 4
+                   || not (String.for_all (fun c -> c >= '0' && c <= '7') mode)
+                 then error (path "mode") "Expected 1-4 octal digits")
+               (if List.mem "mode" allowed then v.mode else None);
+             List.iter
+               (fun (key, value) ->
+                 Option.iter
+                   (fun n ->
+                     if not (valid_id n) then
+                       error (path key) "Expected an ID in 0-4294967294")
+                   value)
+               (if kind = Devpts_mount then [ ("uid", v.uid); ("gid", v.gid) ]
+                else []);
+             List.iter
+               (fun (key, value) ->
+                 Option.iter
+                   (fun n -> if n < 1 then error (path key) "Must be positive")
+                   value)
+               [
+                 ("size", if kind = Tmpfs_mount then v.size else None);
+                 ("max", if kind = Devpts_mount then v.max else None);
+               ];
+             let target = trim v.target in
+             (match List.find_opt (fun (_, t) -> t = target) seen with
+             | Some (other, _) -> error (path "target") ("Duplicates " ^ other)
+             | None -> ());
+             (index + 1, seen @ [ ("mounts." ^ entry ^ ".target", target) ]))
+           (0, targets) volumes))
     config.mounts;
   Option.iter
     (fun (build : build) ->

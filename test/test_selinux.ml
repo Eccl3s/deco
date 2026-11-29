@@ -81,6 +81,7 @@ let () =
                     relabel = Config.Private;
                     protect_git = true;
                   };
+              volumes = [];
             };
         };
       host_paths = { loaded.host_paths with workspace_source = Some "/project" };

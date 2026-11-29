@@ -69,7 +69,22 @@ type network = {
   ports : port list;
 }
 
-type mounts = { workspace : workspace option }
+type volume = {
+  source : string option;
+  target : string;
+  kind : Config_types.mount_type;
+  readonly : bool;
+  relabel : Config_types.relabel;
+  subpath : string option;
+  size : int option;
+  mode : string option;
+  uid : int option;
+  gid : int option;
+  max : int option;
+  chown : bool;
+}
+
+type mounts = { workspace : workspace option; volumes : volume list }
 
 type hooks = Config_types.hooks = {
   post_create : string option;
@@ -119,6 +134,52 @@ let secret_value (s : secret) =
            Option.map (fun n -> "gid=" ^ string_of_int n) s.gid;
            Option.map (fun m -> "mode=" ^ m) s.mode;
          ])
+
+let mount_type_name = function
+  | Config_types.Bind_mount -> "bind"
+  | Config_types.Volume_mount -> "volume"
+  | Config_types.Image_mount -> "image"
+  | Config_types.Tmpfs_mount -> "tmpfs"
+  | Config_types.Devpts_mount -> "devpts"
+
+let mount_value (v : volume) ~source =
+  let opt key = Option.map (fun value -> key ^ "=" ^ value) in
+  let int key = Option.map (fun n -> key ^ "=" ^ string_of_int n) in
+  let flag b text = if b then Some text else None in
+  let source = match source with Some s -> Some s | None -> v.source in
+  String.concat ","
+    (List.filter_map Fun.id
+       ([
+          Some ("type=" ^ mount_type_name v.kind);
+          opt "source" source;
+          Some ("destination=" ^ v.target);
+        ]
+       @
+       match v.kind with
+       | Config_types.Bind_mount | Volume_mount ->
+           [
+             flag v.readonly "ro=true";
+             (match v.relabel with
+             | Config_types.Shared -> Some "relabel=shared"
+             | Private -> Some "relabel=private"
+             | No_relabel -> None);
+           ]
+       | Image_mount ->
+           [ opt "subpath" v.subpath; flag (not v.readonly) "rw=true" ]
+       | Tmpfs_mount ->
+           [
+             int "tmpfs-size" v.size;
+             opt "tmpfs-mode" v.mode;
+             flag v.readonly "ro=true";
+             flag v.chown "U=true";
+           ]
+       | Devpts_mount ->
+           [
+             int "uid" v.uid;
+             int "gid" v.gid;
+             opt "mode" v.mode;
+             int "max" v.max;
+           ]))
 
 let network_mode_name = function
   | Config_types.Bridge -> "bridge"
