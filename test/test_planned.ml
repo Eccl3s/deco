@@ -4,21 +4,19 @@ let decode extra =
 let () =
   let config, paths =
     Result.get_ok
-      (decode "container.secrets=[{name='token'}]\nnetwork.mode='pasta'")
+      (decode "mounts.volumes=[{target='/v'}]\nnetwork.mode='pasta'")
   in
-  assert ((Option.get config.Config.container).Config.name = None);
-  assert (paths = [ [ "container"; "secrets[0]"; "name" ] ]);
+  assert (config.Config.container = None);
+  assert (paths = [ [ "mounts"; "volumes[0]"; "target" ] ]);
   assert ((Option.get config.Config.network).Config.mode = Some Config.Pasta);
   assert (
     Config.Decode.planned_settings
       "project.name='example'\n\
-       container.secrets=[{name='token'}]\n\
        mounts.volumes=[{target='/cache',size=64}]\n\
        hooks.post_create='supported-not-listed'\n\
        actions={supported='not listed'}\n\
        container.name='supported-not-listed'"
     = [
-        ([ "container"; "secrets[0]"; "name" ], "\"token\"");
         ([ "mounts"; "volumes[0]"; "size" ], "64");
         ([ "mounts"; "volumes[0]"; "target" ], "\"/cache\"");
       ]);
@@ -46,13 +44,10 @@ let () =
     Result.get_ok
       (decode
          "mounts.volumes=[{source='/missing/path',target='/volume'}]\n\
-          container.secrets=[{name='unavailable'}]\n\
           hooks.pre_stop='supported'")
   in
   assert (List.mem [ "mounts"; "volumes[0]"; "source" ] paths);
-  assert (
-    Result.is_ok
-      (decode "container.secrets=[{name='future'}]\nmounts.volumes=[]"))
+  assert (Result.is_ok (decode "mounts.volumes=[{target='/v',type='future'}]"))
 
 (* Security options and the environment are supported settings, so they are no
    longer listed. *)
@@ -70,7 +65,8 @@ let () =
        network.mode='pasta'\n\
        network.dns=['192.0.2.53']\n\
        network.ports=[{host=3000,container=3000}]\n\
-       container.namespaces={pid='host',user='nomap'}"
+       container.namespaces={pid='host',user='nomap'}\n\
+       container.secrets=[{name='token'}]"
     = [])
 
 (* Planned rows are accepted in [[table]] array syntax as well as inline. *)
@@ -81,12 +77,10 @@ let () =
          "[[mounts.volumes]]\n\
           target='/v'\n\
           type='tmpfs'\n\
-          [[container.secrets]]\n\
-          name='token'")
+          [[mounts.volumes]]\n\
+          target='/w'")
   in
   List.iter
     (fun path -> assert (List.mem path paths))
-    [
-      [ "mounts"; "volumes[0]"; "type" ]; [ "container"; "secrets[0]"; "name" ];
-    ];
+    [ [ "mounts"; "volumes[0]"; "type" ]; [ "mounts"; "volumes[1]"; "target" ] ];
   assert (Result.is_error (decode "[[mounts.volumes]]\ntarget='/v'\ntypo=true"))

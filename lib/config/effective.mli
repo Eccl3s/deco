@@ -31,6 +31,15 @@ type namespaces = Config_types.namespaces = {
   user : string option;
 }
 
+type secret = {
+  name : string;
+  kind : Config_types.secret_type;  (** [Secret_mount] when omitted. *)
+  target : string option;
+  uid : int option;
+  gid : int option;
+  mode : string option;
+}
+
 type container = {
   name : string;
   workdir : string option;
@@ -47,6 +56,7 @@ type container = {
   environment : (string * string) list;
       (** Variables in configured order; values are literal and never shown. *)
   namespaces : namespaces;  (** Every mode [None] when omitted. *)
+  secrets : secret list;  (** Configured order; empty when omitted. *)
 }
 
 type workspace = {
@@ -109,6 +119,14 @@ val private_pid : namespaces -> bool
 (** Whether the container gets its own PID namespace: [pid] is unset or
     ["private"]. Podman refuses [--init] otherwise, since the container's
     process cannot be PID 1 in a shared PID namespace. *)
+
+val secret_type_name : Config_types.secret_type -> string
+(** ["mount"] or ["env"]. *)
+
+val secret_value : secret -> string
+(** The [podman create --secret] value:
+    [NAME,type=TYPE[,target=T][,uid=N][,gid=N][,mode=M]], with only the
+    configured options. It names the secret; it never contains its contents. *)
 
 val network_mode_name : Config_types.network_mode -> string
 (** The TOML spelling of a network mode, which is also the value Podman takes

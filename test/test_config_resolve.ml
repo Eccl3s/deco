@@ -242,3 +242,27 @@ let () =
   assert (
     Config.Effective.configured_namespaces n
     = [ ("pid", "host"); ("user", "nomap") ])
+
+(* Secrets default to mount secrets and render only the configured options. *)
+let () =
+  assert ((resolve (decode "")).container.secrets = []);
+  let secrets =
+    (resolve
+       (decode
+          "container.secrets=[{name='npmrc'},\n\
+          \  \
+           {name='npmrc',target='/home/dev/.npmrc',uid=1000,gid=1000,mode='0400'},\n\
+          \  {name='github-token',type='env',target='GITHUB_TOKEN'}]"))
+      .container
+      .secrets
+  in
+  assert (
+    List.map (fun (s : Config.Effective.secret) -> s.kind) secrets
+    = [ Config.Secret_mount; Config.Secret_mount; Config.Secret_env ]);
+  assert (
+    List.map Config.Effective.secret_value secrets
+    = [
+        "npmrc,type=mount";
+        "npmrc,type=mount,target=/home/dev/.npmrc,uid=1000,gid=1000,mode=0400";
+        "github-token,type=env,target=GITHUB_TOKEN";
+      ])

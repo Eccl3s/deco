@@ -25,6 +25,15 @@ type namespaces = Config_types.namespaces = {
   user : string option;
 }
 
+type secret = {
+  name : string;
+  kind : Config_types.secret_type;
+  target : string option;
+  uid : int option;
+  gid : int option;
+  mode : string option;
+}
+
 type container = {
   name : string;
   workdir : string option;
@@ -37,6 +46,7 @@ type container = {
   env_files : string list;
   environment : (string * string) list;
   namespaces : namespaces;
+  secrets : secret list;
 }
 
 type workspace = {
@@ -93,6 +103,22 @@ let configured_namespaces (n : namespaces) =
 
 let private_pid (n : namespaces) =
   match n.pid with None | Some "private" -> true | Some _ -> false
+
+let secret_type_name = function
+  | Config_types.Secret_mount -> "mount"
+  | Config_types.Secret_env -> "env"
+
+let secret_value (s : secret) =
+  String.concat ","
+    (s.name
+    :: ("type=" ^ secret_type_name s.kind)
+    :: List.filter_map Fun.id
+         [
+           Option.map (fun t -> "target=" ^ t) s.target;
+           Option.map (fun n -> "uid=" ^ string_of_int n) s.uid;
+           Option.map (fun n -> "gid=" ^ string_of_int n) s.gid;
+           Option.map (fun m -> "mode=" ^ m) s.mode;
+         ])
 
 let network_mode_name = function
   | Config_types.Bridge -> "bridge"
