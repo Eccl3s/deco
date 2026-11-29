@@ -336,7 +336,7 @@ let () =
            \  Protect .git:   not-applicable\n"));
       (* Additional mounts are listed after the protection states; only bind
          mounts outside the project are flagged, more strongly when
-         writable. *)
+         writable. A named volume is listed by name, unflagged. *)
       let root = Filename.concat temp "mounted" in
       let loaded, status =
         project root
@@ -356,7 +356,12 @@ let () =
             [[mounts.volumes]]\n\
             source='alpine'\n\
             target='/opt/alpine'\n\
-            type='image'\n")
+            type='image'\n\
+            [[mounts.volumes]]\n\
+            source='cache'\n\
+            target='/cache'\n\
+            type='volume'\n\
+            readonly=true\n")
       in
       let review = Deco.Trust_review.render ~now:0. status loaded in
       if
@@ -369,7 +374,8 @@ let () =
               \                  " ^ outside
             ^ " -> /rw (bind, read-write)  [outside the project, read-write]\n\
               \                  - -> /tmp/build (tmpfs, read-write)\n\
-              \                  alpine -> /opt/alpine (image, read-only)\n"))
+              \                  alpine -> /opt/alpine (image, read-only)\n\
+              \                  cache -> /cache (volume, read-only)\n"))
       then failwith review;
       (* A .git directory is protected; a .git file or protect_git = false is
          flagged. *)
