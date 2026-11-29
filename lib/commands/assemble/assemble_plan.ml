@@ -189,15 +189,13 @@ let make (loaded : Config_loader.t) =
   | Ok mount ->
       let create =
         literals
-          ([
-             "podman";
-             "--remote=false";
-             "create";
-             "--name";
-             c.container.name;
-             "--init";
-             "--pull=never";
-           ]
+          ([ "podman"; "--remote=false"; "create"; "--name"; c.container.name ]
+          (* Podman refuses --init in a shared PID namespace, where the
+             container's process cannot be PID 1. *)
+          @ (if Config.Effective.private_pid c.container.namespaces then
+               [ "--init" ]
+             else [])
+          @ [ "--pull=never" ]
           @ label_args
               (labels @ identity
               @ [
@@ -213,6 +211,13 @@ let make (loaded : Config_loader.t) =
                 ("--cap-add", c.container.cap_add);
                 ("--cap-drop", c.container.cap_drop);
                 ("--security-opt", c.container.security_options);
+                ("--pid", Option.to_list c.container.namespaces.pid);
+                ("--ipc", Option.to_list c.container.namespaces.ipc);
+                ("--uts", Option.to_list c.container.namespaces.uts);
+                ("--cgroupns", Option.to_list c.container.namespaces.cgroup);
+                (* Validation rejects this in keep-id mode, whose own --userns
+                   is in user_create. *)
+                ("--userns", Option.to_list c.container.namespaces.user);
                 ( "--network",
                   Option.to_list
                     (Option.map Config.Effective.network_mode_name

@@ -253,5 +253,8 @@ let () =
         plan "[[network.ports]]\nhost = 3000\ncontainer = 80\n" keep_image
       in
       assert (contains text "--publish=127.0.0.1:3000:80/tcp \\\n");
-      assert (not (contains (plan "" keep_image) "--publish")))
+      assert (not (contains (plan "" keep_image) "--publish"));
+      let text = plan "[container.namespaces]\npid = 'host'\n" keep_image in
+      assert (contains text "--pid=host \\\n");
+      assert (not (contains (plan "" keep_image) "--pid")))
     [ false; true ]

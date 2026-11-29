@@ -7,7 +7,9 @@ let incompatibilities ?(selinux_enabled = true) (loaded : Config_loader.t)
   let failures = ref [] in
   let check b message = if not b then failures := message :: !failures in
   check (c.image_id = image.id) "Container image differs";
-  check c.init "Container init is disabled";
+  if Config.Effective.private_pid expected.container.namespaces then
+    check c.init "Container init is disabled"
+  else check (not c.init) "Container init is enabled";
   check
     (c.workdir = Option.value ~default:image.workdir expected.container.workdir)
     "Working directory differs";

@@ -91,6 +91,9 @@ let configured_namespaces (n : namespaces) =
       ("user", n.user);
     ]
 
+let private_pid (n : namespaces) =
+  match n.pid with None | Some "private" -> true | Some _ -> false
+
 let network_mode_name = function
   | Config_types.Bridge -> "bridge"
   | Config_types.Host_network -> "host"

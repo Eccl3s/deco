@@ -52,6 +52,39 @@ let () =
   in
   assert (Assemble.compatibility loaded image c = Ok ());
   assert (Container_runtime.incompatibilities loaded image c = []);
+  (* In a shared PID namespace Podman cannot add its init, so the container
+     must run without it; a private one still requires it. *)
+  let with_pid pid =
+    {
+      loaded with
+      effective =
+        {
+          loaded.effective with
+          container =
+            {
+              loaded.effective.container with
+              namespaces = { loaded.effective.container.namespaces with pid };
+            };
+        };
+    }
+  in
+  List.iter
+    (fun pid ->
+      let shared = with_pid (Some pid) in
+      assert (
+        Container_runtime.incompatibilities shared image c
+        = [ "Container init is enabled" ]);
+      assert (
+        Container_runtime.incompatibilities shared image { c with init = false }
+        = []))
+    [ "host"; "container:other"; "ns:/proc/1/ns/pid" ];
+  assert (
+    Container_runtime.incompatibilities (with_pid (Some "private")) image c = []);
+  assert (
+    Container_runtime.incompatibilities
+      (with_pid (Some "private"))
+      image { c with init = false }
+    = [ "Container init is disabled" ]);
   (* Every mismatch is reported, in a fixed order, and compatibility joins
      them. *)
   let broken = { c with image_id = "other"; init = false; workdir = "/tmp" } in

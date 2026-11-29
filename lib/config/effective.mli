@@ -105,6 +105,11 @@ val configured_namespaces : namespaces -> (string * string) list
 (** The configured namespace modes as [(key, mode)] pairs in the fixed order
     [pid], [ipc], [uts], [cgroup], [user], omitting unset ones. *)
 
+val private_pid : namespaces -> bool
+(** Whether the container gets its own PID namespace: [pid] is unset or
+    ["private"]. Podman refuses [--init] otherwise, since the container's
+    process cannot be PID 1 in a shared PID namespace. *)
+
 val network_mode_name : Config_types.network_mode -> string
 (** The TOML spelling of a network mode, which is also the value Podman takes
     for [--network]: ["bridge"], ["host"] or ["pasta"]. *)
