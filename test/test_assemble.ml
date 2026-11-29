@@ -52,6 +52,51 @@ let () =
   in
   assert (Assemble.compatibility loaded image c = Ok ());
   assert (Container_runtime.incompatibilities loaded image c = []);
+  (* In a shared PID namespace Podman cannot add its init, so the container
+     must run without it; a private one still requires it. *)
+  let with_pid pid =
+    {
+      loaded with
+      effective =
+        {
+          loaded.effective with
+          container =
+            {
+              loaded.effective.container with
+              namespaces = { loaded.effective.container.namespaces with pid };
+            };
+        };
+    }
+  in
+  (* Each container records the configuration's digest, so only init is
+     compared. *)
+  let created_for loaded (c : Podman.container) =
+    {
+      c with
+      labels =
+        c.labels @ [ (Create_settings.label, Create_settings.of_loaded loaded) ];
+    }
+  in
+  List.iter
+    (fun pid ->
+      let shared = with_pid (Some pid) in
+      assert (
+        Container_runtime.incompatibilities shared image (created_for shared c)
+        = [ "Container init is enabled" ]);
+      assert (
+        Container_runtime.incompatibilities shared image
+          (created_for shared { c with init = false })
+        = []))
+    [ "host"; "container:other"; "ns:/proc/1/ns/pid" ];
+  let private_pid = with_pid (Some "private") in
+  assert (
+    Container_runtime.incompatibilities private_pid image
+      (created_for private_pid c)
+    = []);
+  assert (
+    Container_runtime.incompatibilities private_pid image
+      (created_for private_pid { c with init = false })
+    = [ "Container init is disabled" ]);
   (* Every mismatch is reported, in a fixed order, and compatibility joins
      them. *)
   let broken = { c with image_id = "other"; init = false; workdir = "/tmp" } in
@@ -184,6 +229,43 @@ let () =
     Container_runtime.incompatibilities (with_ports []) image
       (digest (Create_settings.of_loaded published))
     = [ settings ]);
+  (* Namespaces compare through the digest. In image mode a user namespace
+     other than Podman's default is accepted only when one is configured. *)
+  let with_namespaces namespaces =
+    {
+      loaded with
+      effective =
+        {
+          loaded.effective with
+          container = { loaded.effective.container with namespaces };
+        };
+    }
+  in
+  let unset : Config.Effective.namespaces =
+    { pid = None; ipc = None; uts = None; cgroup = None; user = None }
+  in
+  let host_ipc = with_namespaces { unset with ipc = Some "host" } in
+  assert (
+    Container_runtime.incompatibilities host_ipc image current = [ settings ]);
+  assert (
+    Container_runtime.incompatibilities host_ipc image
+      (digest (Create_settings.of_loaded host_ipc))
+    = []);
+  assert (
+    Container_runtime.incompatibilities
+      (with_namespaces { unset with ipc = Some "private" })
+      image
+      (digest (Create_settings.of_loaded host_ipc))
+    = [ settings ]);
+  let auto = with_namespaces { unset with user = Some "auto" } in
+  let auto_container =
+    { (digest (Create_settings.of_loaded auto)) with userns = "auto:size=1024" }
+  in
+  assert (Container_runtime.incompatibilities auto image auto_container = []);
+  assert (
+    Container_runtime.incompatibilities loaded image
+      { auto_container with labels = current.labels }
+    = [ "Image user strategy differs" ]);
   (* Reported after the field-by-field checks. *)
   assert (
     Container_runtime.incompatibilities loaded image

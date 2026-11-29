@@ -62,6 +62,16 @@ releases may change behaviour.
   `DNS`, and a JSON `network` object with `mode` (`null` when unset) and
   `dns`; the top-level `dns` field is now filled. The `deco trust` review
   shows the mode and DNS servers, flagging `host` networking.
+- Container namespaces: `[container.namespaces]` modes for `pid`, `ipc`,
+  `uts`, `cgroup` and `user` are validated and passed literally to
+  `podman create` as `--pid`, `--ipc`, `--uts`, `--cgroupns` and `--userns`.
+  Earlier releases accepted them but did not apply them. `user` is rejected
+  with `user.mode = "keep-id"`. With a shared PID namespace (`pid` other than
+  `private`) the container is created without `--init`, which Podman refuses
+  there. The modes contribute to `dev.deco.create-digest`.
+- `deco info` reports the namespaces in a `Namespaces` section and a JSON
+  `namespaces` object, and the `deco trust` review lists them, flagging
+  `host`, `container:<id>` and `ns:<path>` modes.
 - Published ports: `[[network.ports]]` entries are validated and passed to
   `podman create` as `--publish=BIND:HOST:CONTAINER/PROTOCOL`, binding to
   `127.0.0.1` over TCP unless configured otherwise. Ports must be in 1-65535,
@@ -106,6 +116,8 @@ releases may change behaviour.
   Ubuntu 22.04's 3.4, cannot use pasta: on such hosts, set
   `mode = "bridge"` or remove the key from `.deco/config.toml`, then approve
   the change with `deco trust`.
+- Containers whose configuration sets a `[container.namespaces]` mode are
+  incompatible until `deco refresh` recreates them with it applied.
 - Containers whose configuration sets `[[network.ports]]` are incompatible
   until `deco refresh` recreates them with the ports published.
 - Every container with a workspace is now incompatible until `deco refresh`

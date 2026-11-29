@@ -77,6 +77,10 @@ let apply (config : Config_types.t) =
             get config.container (fun container -> container.env_files) [];
           environment =
             get config.container (fun container -> container.environment) [];
+          namespaces =
+            get config.container
+              (fun container -> container.namespaces)
+              { pid = None; ipc = None; uts = None; cgroup = None; user = None };
           workdir =
             (match
                Option.bind config.container (fun container -> container.workdir)

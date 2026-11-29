@@ -270,6 +270,43 @@ let () =
     "dns": [ "9.9.9.9", "2606:4700:4700::1111" ]
   },
   "dns": [ "9.9.9.9", "2606:4700:4700::1111" ],|});
+  (* Namespaces come from the configuration as written, null when unset. *)
+  let run, _ = fake (ok (container "running")) in
+  let namespaced =
+    collect
+      ~loaded:
+        (load
+           "[project]\n\
+            name = 'example'\n\
+            [container.namespaces]\n\
+            pid = 'host'\n\
+            user = 'nomap'\n")
+      run
+  in
+  assert (
+    namespaced.namespaces
+    = {
+        pid = Some "host";
+        ipc = None;
+        uts = None;
+        cgroup = None;
+        user = Some "nomap";
+      });
+  let ns_json = Info.render_json namespaced in
+  if
+    not
+      (contains ns_json
+         {|"namespaces": {
+    "pid": "host",
+    "ipc": null,
+    "uts": null,
+    "cgroup": null,
+    "user": "nomap"
+  },|})
+  then failwith ns_json;
+  let ns_human = Info.render_human ~now:0. ~ignored:[] namespaced in
+  assert (contains ns_human "\nNamespaces\n  PID:         host\n");
+  assert (contains ns_human "  User:        nomap\n\nEnvironment\n");
   (* Published ports keep configured order with defaults applied; JSON
      reports the bind address without brackets. *)
   let run, _ = fake (ok (container "running")) in
@@ -365,6 +402,13 @@ let () =
     "cap_add": [],
     "cap_drop": [],
     "security_options": []
+  },
+  "namespaces": {
+    "pid": null,
+    "ipc": null,
+    "uts": null,
+    "cgroup": null,
+    "user": null
   },
   "environment": { "variables": [], "env_files": [] },
   "protection": { "deco": "not-applicable", "git": "not-applicable" },

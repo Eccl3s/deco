@@ -339,3 +339,33 @@ let () =
       ]
   in
   assert (List.length (List.sort_uniq compare all) = List.length all)
+
+(* Each configured namespace mode contributes as written; unset modes do not. *)
+let () =
+  let fields text =
+    Create_settings.fields (load ("project.name='x'\n" ^ text))
+  in
+  let digest text =
+    Create_settings.of_loaded (load ("project.name='x'\n" ^ text))
+  in
+  assert (fields "container.namespaces={}" = []);
+  assert (
+    fields "container.namespaces={user='nomap',pid='host'}"
+    = [
+        ("container.namespaces.pid", "host");
+        ("container.namespaces.user", "nomap");
+      ]);
+  let all =
+    List.map digest
+      [
+        "";
+        "container.namespaces.pid='host'";
+        "container.namespaces.pid='private'";
+        "container.namespaces.ipc='host'";
+        "container.namespaces.uts='host'";
+        "container.namespaces.cgroup='host'";
+        "container.namespaces.user='host'";
+        "container.namespaces={pid='host',ipc='host'}";
+      ]
+  in
+  assert (List.length (List.sort_uniq compare all) = List.length all)

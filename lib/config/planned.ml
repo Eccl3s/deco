@@ -12,7 +12,6 @@ let integers names = List.map (fun key -> (key, Integer)) names
 let registry = function
   | [ "container" ] ->
       [
-        ("namespaces", Table (strings [ "pid"; "ipc"; "uts"; "cgroup"; "user" ]));
         ( "secrets",
           Rows
             (strings [ "name"; "type"; "target"; "mode" ]

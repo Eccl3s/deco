@@ -344,3 +344,38 @@ let () =
       ( "[[network.ports]]\nhost=1\ncontainer=1\nbind=1",
         [ "network"; "ports[0]"; "bind" ] );
     ]
+
+(* [container.namespaces] decodes its five string keys; anything else is an
+   error. *)
+let () =
+  let namespaces text =
+    (Option.get (ok ("project.name='x'\n" ^ text)).container).namespaces
+  in
+  assert (namespaces "container.name='c'" = None);
+  assert (
+    namespaces
+      "[container.namespaces]\n\
+       pid='host'\n\
+       ipc='shareable'\n\
+       uts='host'\n\
+       cgroup='private'\n\
+       user='nomap'"
+    = Some
+        {
+          pid = Some "host";
+          ipc = Some "shareable";
+          uts = Some "host";
+          cgroup = Some "private";
+          user = Some "nomap";
+        });
+  assert (
+    namespaces "container.namespaces={}"
+    = Some { pid = None; ipc = None; uts = None; cgroup = None; user = None });
+  List.iter
+    (fun text -> ignore (bad ("project.name='x'\n" ^ text)))
+    [
+      "container.namespaces.pid=1";
+      "container.namespaces.net='host'";
+      "container.namespaces.cgroupns='host'";
+      "container.namespaces='host'";
+    ]

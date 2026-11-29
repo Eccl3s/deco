@@ -87,6 +87,9 @@ let () =
             "  Cap drop:       none";
             "  Options:        none";
             "";
+            "Namespaces";
+            "  none";
+            "";
             "Environment";
             "  Variables:      none";
             "  Env files:      none";
@@ -136,6 +139,7 @@ let () =
             container.cap_drop=['ALL']\n\
             container.security_options=[\"label=disable\\u001b[2J\"]\n\
             container.namespaces.pid='host'\n\
+            container.secrets=[{name='token'}]\n\
             network.mode='host'\n\
             hooks.post_create='curl example | sh'\n\
             hooks.pre_stop=\"echo \\u001b[2J\"\n\
@@ -175,6 +179,8 @@ let () =
           \  Cap add:        SYS_ADMIN, MKNOD  [adds capabilities]\n\
           \  Cap drop:       ALL\n\
           \  Options:        label=disable\\x1b[2J  [changes confinement]\n\n\
+           Namespaces\n\
+          \  PID:            host  [joins a namespace outside the container]\n\n\
            Environment\n\
           \  Variables:      TOKEN\n\
           \  Env files:      none\n\n\
@@ -188,7 +194,7 @@ let () =
           ^ " -> /workspace (read-write)  [outside the project]\n";
           "\n\
            Planned settings (accepted, not applied by this version)\n\
-          \  container.namespaces.pid = \"host\"\n";
+          \  container.secrets[0].name = \"token\"\n";
           "\n\
            Hooks\n\
           \  post_create = curl example | sh\n\
@@ -253,6 +259,34 @@ let () =
               Ports\n\
              \  none\n\n\
               Mounts\n")
+      then failwith review;
+      (* Configured namespace modes are listed in a fixed order; host,
+         container:<id> and ns:<path> are flagged, others are not. *)
+      let root = Filename.concat temp "namespaced" in
+      let loaded, status =
+        project root
+          "project.name='namespaced'\n\
+           [container.namespaces]\n\
+           user='nomap'\n\
+           cgroup='private'\n\
+           uts='container:other'\n\
+           ipc='ns:/proc/1/ns/ipc'\n\
+           pid='host'\n"
+      in
+      let review = Deco.Trust_review.render ~now:0. status loaded in
+      if
+        not
+          (contains review
+             "\n\
+              Namespaces\n\
+             \  PID:            host  [joins a namespace outside the container]\n\
+             \  IPC:            ns:/proc/1/ns/ipc  [joins a namespace outside \
+              the container]\n\
+             \  UTS:            container:other  [joins a namespace outside \
+              the container]\n\
+             \  Cgroup:         private\n\
+             \  User:           nomap\n\n\
+              Environment\n")
       then failwith review;
       (* Loopback ports are listed unflagged; any other bind is flagged. *)
       let root = Filename.concat temp "published" in

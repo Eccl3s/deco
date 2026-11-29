@@ -35,6 +35,10 @@ val fields : Config_loader.t -> (string * string) list
     defaults applied) in configured order, length-prefixed, so writing a default
     explicitly does not change the digest but reordering ports does.
 
+    Each configured [container.namespaces] mode contributes
+    [container.namespaces.<key>] with the mode as written, so setting a mode,
+    even to Podman's default, makes a container created without it incompatible.
+
     [mounts.protected] contributes the {!Host_paths.protected_path} list, each
     source followed by its target, whenever it is non-empty. Since [.deco/] is
     protected for every workspace that contains the project root, a container

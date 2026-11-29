@@ -17,6 +17,14 @@ type user = {
   gid : Config_types.id_source option;
 }
 
+type namespaces = Config_types.namespaces = {
+  pid : string option;
+  ipc : string option;
+  uts : string option;
+  cgroup : string option;
+  user : string option;
+}
+
 type container = {
   name : string;
   workdir : string option;
@@ -28,6 +36,7 @@ type container = {
   security_options : string list;
   env_files : string list;
   environment : (string * string) list;
+  namespaces : namespaces;
 }
 
 type workspace = {
@@ -70,6 +79,20 @@ type t = {
   hooks : hooks;
   actions : (string * string) list;
 }
+
+let configured_namespaces (n : namespaces) =
+  List.filter_map
+    (fun (key, value) -> Option.map (fun value -> (key, value)) value)
+    [
+      ("pid", n.pid);
+      ("ipc", n.ipc);
+      ("uts", n.uts);
+      ("cgroup", n.cgroup);
+      ("user", n.user);
+    ]
+
+let private_pid (n : namespaces) =
+  match n.pid with None | Some "private" -> true | Some _ -> false
 
 let network_mode_name = function
   | Config_types.Bridge -> "bridge"

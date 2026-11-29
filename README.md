@@ -188,6 +188,7 @@ Deco does not say which setting changed. Only settings that add something to
 label existed is treated as created with all of them unset, and it stays
 compatible as long as the configuration leaves them unset. The
 [container security options](#container-security-options), the
+[container namespaces](#container-namespaces), the
 [container environment](#container-environment), the
 [network mode, DNS servers and published ports](#container-network) and the
 [workspace protection](#workspace-protection) mounts contribute; the other
@@ -222,7 +223,8 @@ approval, and the security-relevant settings Deco applies: the build context
 settings, build argument names, the image, the container name, shell, workdir
 and user mode, the container security options (privileged mode, devices,
 added capabilities and security options are flagged; dropped capabilities are
-listed), the environment variable names and env file paths (flagged when a
+listed), the configured namespace modes (`host`, `container:<id>` and
+`ns:<path>` are flagged), the environment variable names and env file paths (flagged when a
 file is outside the project; values and file contents are never shown), the
 network mode (flagged when it is `host`), DNS servers and published ports
 (flagged when bound to a non-loopback address), and
@@ -382,6 +384,49 @@ silently lacks them and a non-root process fails to start. `assemble` and
 container, any `cap_add` entry the image's label excludes. The `podman`
 template's base image has such a label, which already grants what nested
 rootless Podman needs, so the template adds no capabilities.
+
+### Container namespaces
+
+`[container.namespaces]` selects the container's PID, IPC, UTS, cgroup and
+user namespaces, as the v1 specification describes:
+
+```toml
+[container.namespaces]
+pid = "host"                       # --pid=host
+uts = "host"                       # --uts=host
+```
+
+| Key | Flag |
+| --- | --- |
+| `pid` | `--pid` |
+| `ipc` | `--ipc` |
+| `uts` | `--uts` |
+| `cgroup` | `--cgroupns` |
+| `user` | `--userns` |
+
+Each mode is passed to Podman exactly as written, and an unset key passes no
+flag, so Podman's default applies; Podman itself rejects an unknown mode when
+creating the container. Modes must not be blank or contain NUL bytes.
+`user` must be omitted with `user.mode = "keep-id"`, because keep-id sets the
+user namespace itself. `host`, `container:<id>` and `ns:<path>` join a
+namespace outside the container, which weakens isolation, so the `deco trust`
+review flags them; other modes, such as `private` or `nomap`, are listed
+unflagged.
+
+Unlike the full v1 specification:
+
+- Podman cannot add its init (`--init`) to a shared PID namespace, so when
+  `pid` is anything other than `private`, Deco creates the container without
+  it. The image's command then receives the stop signal directly instead of
+  through the init; the templates' `sleep infinity` still stops and starts
+  normally.
+- In image mode, Deco normally requires the container's user namespace to be
+  Podman's default. With `user` configured, it compares the user namespace
+  only through [Create-time settings](#create-time-settings), because Podman
+  reports some modes, such as `auto`, in its own form.
+
+Namespaces are create-time settings: setting, changing or removing a mode
+makes an existing container incompatible until `deco refresh` recreates it.
 
 ### Container environment
 
@@ -1082,6 +1127,13 @@ Security
   Cap drop:    ALL
   Options:     none
 
+Namespaces
+  PID:         -
+  IPC:         -
+  UTS:         -
+  Cgroup:      -
+  User:        -
+
 Environment
   Variables:   NODE_ENV
   Env files:   /home/user/my-project/.env
@@ -1109,7 +1161,7 @@ Actions
   test
 
 Ignored planned settings (not applied yet):
-  container.namespaces.pid
+  container.secrets[0].name
 ```
 
 `State` is `running`, `stopped`, `paused`, or `unknown`, followed by Podman's
@@ -1163,6 +1215,13 @@ Use `--format json` (before or after the command) for a stable object:
     "cap_add": [],
     "cap_drop": ["ALL"],
     "security_options": []
+  },
+  "namespaces": {
+    "pid": null,
+    "ipc": null,
+    "uts": null,
+    "cgroup": null,
+    "user": null
   },
   "environment": {
     "variables": ["NODE_ENV"],
@@ -1228,6 +1287,8 @@ unavailable.
 configured action names, sorted. `security` holds the configured container
 security options, the values Deco passes to `podman create`; an existing
 container created with different values is reported as incompatible.
+`namespaces` holds the configured [namespace modes](#container-namespaces) as
+written, each `null` when unset.
 `environment` lists the configured variable names, sorted, and the canonical
 env file paths in configured order; values are never reported. `protection`
 and the `protected` mounts are described under
@@ -1251,11 +1312,12 @@ review, which shows them so that you can see what you are approving.
 
 Only documented v1 keys are tolerated. Unknown keys, nested typos, wrong types,
 invalid TOML, and errors in implemented fields still fail. Planned fields receive
-structural/type checks only: semantic constraints such as port ranges,
-namespace conflicts, and host path existence are deferred.
+structural/type checks only: semantic constraints such as mount targets,
+secret rules, and host path existence are deferred.
 
-Namespaces, additional mounts, and secrets remain inactive.
+Additional mounts and secrets remain inactive.
 The [container security options](#container-security-options), the
+[container namespaces](#container-namespaces), the
 [container environment](#container-environment) and the
 [network settings](#container-network) are applied. Planned tables can be
 written either inline (`volumes = [{ ... }]`) or as arrays of tables

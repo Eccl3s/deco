@@ -22,6 +22,14 @@ type user = {
   gid : id_source option;
 }
 
+type namespaces = {
+  pid : string option;
+  ipc : string option;
+  uts : string option;
+  cgroup : string option;
+  user : string option;
+}
+
 type container = {
   name : string option;
   workdir : string option;
@@ -33,6 +41,7 @@ type container = {
   security_options : string list option;
   env_files : string list option;
   environment : (string * string) list option;
+  namespaces : namespaces option;
 }
 
 type workspace = {

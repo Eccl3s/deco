@@ -7,15 +7,21 @@ let incompatibilities ?(selinux_enabled = true) (loaded : Config_loader.t)
   let failures = ref [] in
   let check b message = if not b then failures := message :: !failures in
   check (c.image_id = image.id) "Container image differs";
-  check c.init "Container init is disabled";
+  if Config.Effective.private_pid expected.container.namespaces then
+    check c.init "Container init is disabled"
+  else check (not c.init) "Container init is enabled";
   check
     (c.workdir = Option.value ~default:image.workdir expected.container.workdir)
     "Working directory differs";
   (match loaded.identity with
   | User_identity.Image ->
+      (* A configured user namespace is passed literally, and inspect reports
+         modes such as auto in their own forms, so it is compared through the
+         create-settings digest instead. *)
       check
         (c.user = image.user
-        && (c.userns = "" || c.userns = "private" || c.userns = "host"))
+        && (Option.is_some expected.container.namespaces.user
+           || c.userns = "" || c.userns = "private" || c.userns = "host"))
         "Image user strategy differs";
       check (Ownership.identity c.labels = Ok None) "Unexpected identity label"
   | Keep_id { name; container; _ } ->

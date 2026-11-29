@@ -18,12 +18,11 @@
     - No default values are resolved here; [None] always means "omitted".
 
     Tables from the v1 specification that the current commands do not need are
-    intentionally not modelled yet: [[container.namespaces]],
-    [[container.secrets]] and [[mounts.volumes]]. User modes ["host-user"] and
-    ["root"] are also deferred. Future parsing must reject deferred features
-    rather than silently ignore them. Generated templates will explicitly select
-    ["keep-id"] with account ["dev"]; omitted user configuration retains the v1
-    ["image"] default. *)
+    intentionally not modelled yet: [[container.secrets]] and
+    [[mounts.volumes]]. User modes ["host-user"] and ["root"] are also deferred.
+    Future parsing must reject deferred features rather than silently ignore
+    them. Generated templates will explicitly select ["keep-id"] with account
+    ["dev"]; omitted user configuration retains the v1 ["image"] default. *)
 
 (** User identity strategy from [[user.mode]]. *)
 type user_mode =
@@ -102,6 +101,18 @@ type user = {
 (** The [[user]] table: identity used for [deco exec] and [deco shell]. Omitted
     UID/GID values default to [Host] for [Keep_id]. *)
 
+type namespaces = {
+  pid : string option;  (** Passed as [--pid]. *)
+  ipc : string option;  (** Passed as [--ipc]. *)
+  uts : string option;  (** Passed as [--uts]. *)
+  cgroup : string option;  (** Passed as [--cgroupns]. *)
+  user : string option;
+      (** Passed as [--userns]; must be omitted in [Keep_id] mode, which sets
+          the user namespace itself. *)
+}
+(** The [[container.namespaces]] table. Each mode is passed literally to Podman;
+    [None] passes no flag, so Podman's default applies. *)
+
 type container = {
   name : string option;
       (** Container name; default [<project.name>-dev-container]. *)
@@ -121,6 +132,8 @@ type container = {
   environment : (string * string) list option;
       (** [[container.environment]] variables in configured order. Values are
           literal and may be secrets. *)
+  namespaces : namespaces option;
+      (** [[container.namespaces]]; [None] when omitted. *)
 }
 (** The [[container]] table. *)
 

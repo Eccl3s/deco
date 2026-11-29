@@ -10,12 +10,17 @@ val incompatibilities :
   Podman.container ->
   string list
 (** Every way the container differs from the loaded configuration and the image,
-    in a fixed order; empty when compatible. Ownership is not checked.
-    [selinux_enabled] (default [true]) decides whether a missing relabel option
-    can be verified. Settings that inspect data cannot report reliably are
-    compared through the {!Create_settings.label} digest, reported last as one
-    message that names [deco refresh]; a container without the label is treated
-    as created with all of them unset, and a duplicated label is reported. *)
+    in a fixed order; empty when compatible. Ownership is not checked. The
+    container must run Podman's init unless [container.namespaces.pid] shares a
+    PID namespace (see {!Config.Effective.private_pid}), in which case it must
+    not. [selinux_enabled] (default [true]) decides whether a missing relabel
+    option can be verified. Settings that inspect data cannot report reliably
+    are compared through the {!Create_settings.label} digest, reported last as
+    one message that names [deco refresh]; a container without the label is
+    treated as created with all of them unset, and a duplicated label is
+    reported. In image mode the container's user namespace must be Podman's
+    default unless [container.namespaces.user] is configured, in which case only
+    the digest compares it. *)
 
 val shell_label : string
 (** ["dev.deco.shell"]: the [container.shell] a container was created with,

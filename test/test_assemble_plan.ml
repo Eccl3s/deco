@@ -833,3 +833,100 @@ let () =
   assert (contains "--publish=127.0.0.1:3000:3000/tcp \\\n");
   (* Brackets are shell glob characters, so the preview quotes them. *)
   if not (contains "'--publish=[::1]:5353:53/udp' \\\n") then failwith preview
+
+(* Namespace modes become create flags after the security options, in a fixed
+   order, passed literally; unset modes add nothing. *)
+let () =
+  let loaded text : Config_loader.t =
+    let source =
+      Result.get_ok
+        (Config.Decode.from_string ("project.name='example'\n" ^ text))
+    in
+    {
+      ignored_paths = [];
+      contents = "";
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      source;
+      effective = Result.get_ok (Config.Resolve.apply source);
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+        };
+      identity = User_identity.Image;
+    }
+  in
+  let create text =
+    let plan = get (Assemble_plan.make (loaded text)) in
+    ( Assemble_plan.resolve ~image_id:"iid" ~container_id:"cid"
+        plan.Assemble_plan.create,
+      Assemble_plan.render plan )
+  in
+  let flags = [ "--pid"; "--ipc"; "--uts"; "--cgroupns"; "--userns" ] in
+  let namespaced argv =
+    List.filter
+      (fun arg ->
+        List.exists
+          (fun flag -> String.starts_with ~prefix:(flag ^ "=") arg)
+          flags)
+      argv
+  in
+  assert (namespaced (fst (create "")) = []);
+  assert (namespaced (fst (create "container.namespaces={}")) = []);
+  let argv, preview =
+    create
+      "container.cap_drop=['ALL']\n\
+       container.workdir='/work'\n\
+       network.mode='pasta'\n\
+       [container.namespaces]\n\
+       user='nomap'\n\
+       cgroup='host'\n\
+       uts='host'\n\
+       ipc='ns:/proc/1/ns/ipc'\n\
+       pid='container:other'\n"
+  in
+  assert (
+    namespaced argv
+    = [
+        "--pid=container:other";
+        "--ipc=ns:/proc/1/ns/ipc";
+        "--uts=host";
+        "--cgroupns=host";
+        "--userns=nomap";
+      ]);
+  let index x =
+    let rec go i = function
+      | [] -> raise Not_found
+      | y :: rest -> if y = x then i else go (i + 1) rest
+    in
+    go 0 argv
+  in
+  assert (index "--cap-drop=ALL" < index "--pid=container:other");
+  assert (index "--userns=nomap" < index "--network=pasta");
+  let contains text =
+    let rec loop i =
+      i + String.length text <= String.length preview
+      && (String.sub preview i (String.length text) = text || loop (i + 1))
+    in
+    loop 0
+  in
+  assert (contains "--pid=container:other \\\n");
+  assert (contains "--userns=nomap \\\n");
+  (* --init only with a private PID namespace, which Podman requires. *)
+  assert (List.mem "--init" (fst (create "")));
+  assert (List.mem "--init" (fst (create "container.namespaces.pid='private'")));
+  assert (List.mem "--init" (fst (create "container.namespaces.uts='host'")));
+  assert (not (List.mem "--init" argv));
+  List.iter
+    (fun pid ->
+      assert (
+        not
+          (List.mem "--init"
+             (fst (create ("container.namespaces.pid='" ^ pid ^ "'"))))))
+    [ "host"; "ns:/proc/1/ns/pid" ]
