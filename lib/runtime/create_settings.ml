@@ -41,6 +41,9 @@ let fields (loaded : Config_loader.t) =
   @ List.map
       (fun (key, mode) -> ("container.namespaces." ^ key, mode))
       (Config.Effective.configured_namespaces c.namespaces)
+  @ List.map
+      (fun (key, value) -> ("container.resources." ^ key, value))
+      (Config.Effective.configured_resources c.resources)
   @ (match loaded.effective.mounts.volumes with
     | [] -> []
     | volumes ->

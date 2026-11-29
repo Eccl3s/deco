@@ -670,3 +670,32 @@ let () =
   assert (
     Podman.volume_users ~run "cache"
     = Ok [ { Podman.id = "c1"; image_id = "i1"; names = [ "dev" ] } ])
+
+(* The resource-limit facts of [podman info]; anything missing or of another
+   type is unknown. *)
+let () =
+  let unknown : Podman.host_resources =
+    { cgroup_version = None; controllers = None; cpus = None; rootless = None }
+  in
+  List.iter
+    (fun text -> assert (Podman.host_resources text = unknown))
+    [
+      "";
+      "not json";
+      "null";
+      "{}";
+      {|{"host":null}|};
+      {|{"host":{"cgroupVersion":2,"cgroupControllers":["cpu",1],"cpus":"4","security":{"rootless":"yes"}}}|};
+    ];
+  assert (
+    Podman.host_resources
+      {|{"host":{"cgroupVersion":"v2","cgroupControllers":["memory","pids"],"cpus":4,"security":{"rootless":true,"selinuxEnabled":false}}}|}
+    = {
+        cgroup_version = Some "v2";
+        controllers = Some [ "memory"; "pids" ];
+        cpus = Some 4;
+        rootless = Some true;
+      });
+  assert (
+    Podman.host_resources {|{"host":{"cgroupControllers":[]}}|}
+    = { unknown with controllers = Some [] })

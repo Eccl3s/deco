@@ -38,6 +38,23 @@ val image_mount_sources : Config_loader.t -> string list
     is missing. The project image is matched as written, with or without a
     [localhost/] prefix, and without its tag when the tag is [latest]. *)
 
+val resource_problems :
+  Podman.host_resources -> Config.Effective.resources -> string list
+(** Every configured limit Podman cannot apply on this host, one message per
+    problem naming the [container.resources] key: under rootless Podman on
+    cgroups v1 every limit; otherwise each limit whose cgroup controller ([cpu]
+    for [cpus], [memory] for [memory] and [memory_swap], [pids] for [pids]) is
+    not reported, failing closed when the controllers are unknown; and [cpus]
+    above the host's online CPU count when that is known. Empty when every limit
+    can be applied. *)
+
+val check_resources :
+  ?run:Podman.runner -> Config_loader.t -> (string list, Podman.error) result
+(** {!resource_problems} for the configured limits, from [podman info]. Runs
+    nothing and returns [Ok []] when no limit is configured. A non-empty list is
+    a validation error: commands must stop before building or creating anything,
+    and never drop a limit. *)
+
 val check_image_sources :
   ?run:Podman.runner -> Config_loader.t -> (unit, error) result
 (** Check with {!Podman.image_exists} that every {!image_mount_sources} entry

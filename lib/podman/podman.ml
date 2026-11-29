@@ -80,6 +80,45 @@ let available ?(run = default_run) () =
   | Ok r -> Error (Unavailable (message r))
   | Error e -> Error (unavailable e)
 
+type host_resources = {
+  cgroup_version : string option;
+  controllers : string list option;
+  cpus : int option;
+  rootless : bool option;
+}
+
+let host_resources text =
+  (* Each lookup is independent, so one missing object leaves the other fields
+     known. *)
+  let member key = function
+    | `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields)
+    | _ -> `Null
+  in
+  let host =
+    match Yojson.Basic.from_string text with
+    | exception Yojson.Json_error _ -> `Null
+    | json -> member "host" json
+  in
+  {
+    cgroup_version =
+      (match member "cgroupVersion" host with `String v -> Some v | _ -> None);
+    controllers =
+      (match member "cgroupControllers" host with
+      | `List xs ->
+          List.fold_right
+            (fun x acc ->
+              match (x, acc) with
+              | `String c, Some cs -> Some (c :: cs)
+              | _ -> None)
+            xs (Some [])
+      | _ -> None);
+    cpus = (match member "cpus" host with `Int n -> Some n | _ -> None);
+    rootless =
+      (match member "rootless" (member "security" host) with
+      | `Bool b -> Some b
+      | _ -> None);
+  }
+
 let field name = function
   | `Assoc xs -> (
       match List.assoc_opt name xs with

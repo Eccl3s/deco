@@ -371,6 +371,153 @@ let () =
   in
   assert (List.length (List.sort_uniq compare all) = List.length all)
 
+(* Each configured resource limit contributes, cpus normalised and sizes as
+   written; unset limits do not. *)
+let () =
+  let fields text =
+    Create_settings.fields (load ("project.name='x'\n" ^ text))
+  in
+  let digest text =
+    Create_settings.of_loaded (load ("project.name='x'\n" ^ text))
+  in
+  assert (fields "container.resources={}" = []);
+  assert (
+    fields "container.resources={pids=64,cpus=2.0,memory='4g'}"
+    = [
+        ("container.resources.cpus", "2");
+        ("container.resources.memory", "4g");
+        ("container.resources.pids", "64");
+      ]);
+  assert (
+    digest "container.resources.cpus=2" = digest "container.resources.cpus=2.0");
+  assert (digest "container.resources={}" = digest "");
+  let all =
+    List.map digest
+      [
+        "";
+        "container.resources.cpus=2";
+        "container.resources.cpus=2.5";
+        "container.resources.memory='4g'";
+        "container.resources.memory='4096m'";
+        "container.resources={memory='4g',memory_swap='-1'}";
+        "container.resources={memory='4g',memory_swap='6g'}";
+        "container.resources.pids=64";
+        "container.resources.pids=65";
+      ]
+  in
+  assert (List.length (List.sort_uniq compare all) = List.length all)
+
+(* check_resources reads podman info only when a limit is configured, and
+   reports every limit the host cannot apply. *)
+let () =
+  let info json =
+    Ok { Process.status = Unix.WEXITED 0; stdout = json; stderr = "" }
+  in
+  let check ?(response = info "{}") text =
+    let calls = ref 0 in
+    let run argv =
+      if argv <> Podman_command.info then failwith (String.concat " " argv);
+      incr calls;
+      response
+    in
+    let result =
+      Container_runtime.check_resources ~run
+        (load ("project.name='x'\n" ^ text))
+    in
+    (result, !calls)
+  in
+  let host ?(version = "v2") ?(rootless = true) ?(cpus = 4) controllers =
+    info
+      (Printf.sprintf
+         {|{"host":{"cgroupVersion":"%s","cgroupControllers":[%s],"cpus":%d,"security":{"rootless":%b}}}|}
+         version
+         (String.concat "," (List.map (Printf.sprintf "%S") controllers))
+         cpus rootless)
+  in
+  let all =
+    "container.resources={cpus=2,memory='4g',memory_swap='6g',pids=64}"
+  in
+  assert (check "" = (Ok [], 0));
+  assert (check "container.resources={}" = (Ok [], 0));
+  assert (check ~response:(host [ "cpu"; "memory"; "pids" ]) all = (Ok [], 1));
+  (* This host's shape: rootless cgroups v2 without the cpu controller. *)
+  assert (
+    check ~response:(host [ "memory"; "pids" ]) all
+    = ( Ok
+          [
+            "container.resources.cpus requires the cpu cgroup controller, \
+             which Podman cannot use on this host";
+          ],
+        1 ));
+  assert (
+    check ~response:(host []) all
+    = ( Ok
+          (List.map
+             (fun (key, controller) ->
+               "container.resources." ^ key ^ " requires the " ^ controller
+               ^ " cgroup controller, which Podman cannot use on this host")
+             [
+               ("cpus", "cpu");
+               ("memory", "memory");
+               ("memory_swap", "memory");
+               ("pids", "pids");
+             ]),
+        1 ));
+  (* Unknown controllers fail closed. *)
+  assert (
+    check "container.resources.pids=64"
+    = ( Ok
+          [
+            "container.resources.pids requires the pids cgroup controller, \
+             which Podman did not report";
+          ],
+        1 ));
+  (* Rootless cgroups v1 refuses every limit; rootful v1 uses the
+     controllers. *)
+  assert (
+    check
+      ~response:(host ~version:"v1" [ "cpu"; "memory"; "pids" ])
+      "container.resources={memory='4g',pids=64}"
+    = ( Ok
+          [
+            "container.resources.memory cannot be applied by rootless Podman \
+             on cgroups v1";
+            "container.resources.pids cannot be applied by rootless Podman on \
+             cgroups v1";
+          ],
+        1 ));
+  assert (
+    check
+      ~response:(host ~version:"v1" ~rootless:false [ "memory" ])
+      "container.resources.memory='4g'"
+    = (Ok [], 1));
+  (* cpus may not exceed the online CPU count, when it is known. *)
+  assert (
+    check ~response:(host ~cpus:4 [ "cpu" ]) "container.resources.cpus=4"
+    = (Ok [], 1));
+  assert (
+    check ~response:(host ~cpus:4 [ "cpu" ]) "container.resources.cpus=4.5"
+    = ( Ok
+          [
+            "container.resources.cpus is 4.5, more than the host's 4 online \
+             CPUs";
+          ],
+        1 ));
+  assert (
+    check
+      ~response:(info {|{"host":{"cgroupControllers":["cpu"]}}|})
+      "container.resources.cpus=64"
+    = (Ok [], 1));
+  (* Podman being unavailable is an error, not a skipped check. *)
+  match
+    check
+      ~response:
+        (Ok { Process.status = Unix.WEXITED 125; stdout = ""; stderr = "" })
+      "container.resources.pids=64"
+  with
+  | Error (Podman.Unavailable _), 1 -> ()
+  | _ -> assert false
+
 (* check_secrets asks Podman about each configured name once, in sorted order,
    and names every missing one; with no secrets it runs nothing. *)
 let () =
