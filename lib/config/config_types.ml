@@ -30,6 +30,17 @@ type namespaces = {
   user : string option;
 }
 
+type secret_type = Secret_mount | Secret_env
+
+type secret = {
+  name : string;
+  kind : secret_type option;
+  target : string option;
+  uid : int option;
+  gid : int option;
+  mode : string option;
+}
+
 type container = {
   name : string option;
   workdir : string option;
@@ -42,6 +53,7 @@ type container = {
   env_files : string list option;
   environment : (string * string) list option;
   namespaces : namespaces option;
+  secrets : secret list option;
 }
 
 type workspace = {

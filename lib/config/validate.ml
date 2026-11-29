@@ -173,7 +173,82 @@ let check (config : Config_types.t) =
             error
               [ "container"; "namespaces"; "user" ]
               "Must be omitted in keep-id mode, which sets the user namespace")
-        container.namespaces)
+        container.namespaces;
+      (* Secret names and relative targets are joined into one
+         comma-separated --secret value, so they must not contain the
+         separators. *)
+      let plain value =
+        value <> ""
+        && not
+             (String.exists
+                (fun c ->
+                  c = ',' || c = '=' || c = '\000' || c = ' ' || c = '\t'
+                  || c = '\n' || c = '\r')
+                value)
+      in
+      List.iteri
+        (fun index (secret : secret) ->
+          let path key =
+            [ "container"; Printf.sprintf "secrets[%d]" index; key ]
+          in
+          let name_ok = plain secret.name in
+          if not name_ok then
+            error (path "name")
+              "Expected a non-empty secret name without whitespace, ',' or '='";
+          match Option.value ~default:Secret_mount secret.kind with
+          | Secret_env -> (
+              List.iter
+                (fun (key, set) ->
+                  if set then error (path key) "Only allowed for mount secrets")
+                [
+                  ("uid", Option.is_some secret.uid);
+                  ("gid", Option.is_some secret.gid);
+                  ("mode", Option.is_some secret.mode);
+                ];
+              match secret.target with
+              | Some target ->
+                  if not (variable_name target) then
+                    error (path "target")
+                      "Expected an environment variable name matching \
+                       [A-Za-z_][A-Za-z0-9_]*"
+              | None ->
+                  (* Podman names the variable after the secret, and sets
+                     nothing when that is not a valid variable name. *)
+                  if name_ok && not (variable_name secret.name) then
+                    error (path "name")
+                      "Expected a variable name matching \
+                       [A-Za-z_][A-Za-z0-9_]*, or set target, since an env \
+                       secret without a target is exposed under its name")
+          | Secret_mount ->
+              Option.iter
+                (fun target ->
+                  if target <> "" && target.[0] = '/' then
+                    if String.contains target ',' then
+                      error (path "target")
+                        "Must not contain ',', which separates --secret options"
+                    else container_path (path "target") target
+                  else if not (plain target) then
+                    error (path "target")
+                      "Expected an absolute container path, or a target name \
+                       without whitespace, ',' or '='")
+                secret.target;
+              List.iter
+                (fun (key, value) ->
+                  Option.iter
+                    (fun n ->
+                      if not (valid_id n) then
+                        error (path key) "Expected an ID in 0-4294967294")
+                    value)
+                [ ("uid", secret.uid); ("gid", secret.gid) ];
+              Option.iter
+                (fun mode ->
+                  let n = String.length mode in
+                  if
+                    n < 3 || n > 4
+                    || not (String.for_all (fun c -> c >= '0' && c <= '7') mode)
+                  then error (path "mode") "Expected 3 or 4 octal digits")
+                secret.mode)
+        (Option.value ~default:[] container.secrets))
     config.container;
   Option.iter
     (fun (network : network) ->

@@ -930,3 +930,105 @@ let () =
           (List.mem "--init"
              (fst (create ("container.namespaces.pid='" ^ pid ^ "'"))))))
     [ "host"; "ns:/proc/1/ns/pid" ]
+
+(* Secrets become one --secret per entry, in configured order, after the
+   namespaces and before the network; none adds nothing. *)
+let () =
+  let loaded text : Config_loader.t =
+    let source =
+      Result.get_ok
+        (Config.Decode.from_string ("project.name='example'\n" ^ text))
+    in
+    {
+      ignored_paths = [];
+      contents = "";
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      source;
+      effective = Result.get_ok (Config.Resolve.apply source);
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+        };
+      identity = User_identity.Image;
+    }
+  in
+  let create text =
+    let plan = get (Assemble_plan.make (loaded text)) in
+    ( Assemble_plan.resolve ~image_id:"iid" ~container_id:"cid"
+        plan.Assemble_plan.create,
+      Assemble_plan.render plan )
+  in
+  let secrets argv = List.filter (String.starts_with ~prefix:"--secret") argv in
+  assert (secrets (fst (create "")) = []);
+  let argv, preview =
+    create
+      "network.mode='pasta'\n\
+       container.namespaces.uts='host'\n\
+       [[container.secrets]]\n\
+       name='npmrc'\n\
+       target='/home/dev/.npmrc'\n\
+       uid=1000\n\
+       gid=1000\n\
+       mode='0400'\n\
+       [[container.secrets]]\n\
+       name='github-token'\n\
+       type='env'\n\
+       target='GITHUB_TOKEN'\n"
+  in
+  assert (
+    secrets argv
+    = [
+        "--secret=npmrc,type=mount,target=/home/dev/.npmrc,uid=1000,gid=1000,mode=0400";
+        "--secret=github-token,type=env,target=GITHUB_TOKEN";
+      ]);
+  let index x =
+    let rec go i = function
+      | [] -> raise Not_found
+      | y :: rest -> if y = x then i else go (i + 1) rest
+    in
+    go 0 argv
+  in
+  assert (
+    index "--uts=host"
+    < index "--secret=github-token,type=env,target=GITHUB_TOKEN");
+  assert (
+    index "--secret=github-token,type=env,target=GITHUB_TOKEN"
+    < index "--network=pasta");
+  let contains text =
+    let rec loop i =
+      i + String.length text <= String.length preview
+      && (String.sub preview i (String.length text) = text || loop (i + 1))
+    in
+    loop 0
+  in
+  if
+    not
+      (contains
+         "--secret=npmrc,type=mount,target=/home/dev/.npmrc,uid=1000,gid=1000,mode=0400 \
+          \\\n")
+  then failwith preview;
+  assert (contains "--secret=github-token,type=env,target=GITHUB_TOKEN \\\n");
+  (* The preview lists the existence check, each name once. *)
+  if
+    not
+      (contains
+         "If the container is missing, check that each configured Podman \
+          secret exists before building; a missing secret stops assemble.\n\n\
+         \    podman --remote=false secret exists -- github-token\n\
+         \    podman --remote=false secret exists -- npmrc\n")
+  then failwith preview;
+  let _, plain = create "" in
+  assert (
+    let text = "secret exists" in
+    let rec loop i =
+      i + String.length text <= String.length plain
+      && (String.sub plain i (String.length text) = text || loop (i + 1))
+    in
+    not (loop 0))

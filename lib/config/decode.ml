@@ -200,6 +200,7 @@ let from_string_with_ignored input =
         "env_files";
         "environment";
         "namespaces";
+        "secrets";
       ] (fun p f ->
         {
           name = field p f "name" string;
@@ -222,6 +223,25 @@ let from_string_with_ignored input =
                      cgroup = field p f "cgroup" string;
                      user = field p f "user" string;
                    }));
+          secrets =
+            field p f "secrets"
+              (rows
+                 (required_record
+                    [ "name"; "type"; "target"; "uid"; "gid"; "mode" ]
+                    (fun p f ->
+                      let name = required p f "name" string in
+                      let kind =
+                        field p f "type"
+                          (enum
+                             [ ("mount", Secret_mount); ("env", Secret_env) ])
+                      in
+                      let target = field p f "target" string in
+                      let uid = field p f "uid" integer in
+                      let gid = field p f "gid" integer in
+                      let mode = field p f "mode" string in
+                      Option.map
+                        (fun name -> { name; kind; target; uid; gid; mode })
+                        name)));
         })
   in
   let workspace =

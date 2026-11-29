@@ -32,6 +32,12 @@ let fields (loaded : Config_loader.t) =
       ]
   @ (if network.dns = [] then []
      else [ ("network.dns", length_prefixed network.dns) ])
+  @ (if c.secrets = [] then []
+     else
+       [
+         ( "container.secrets",
+           length_prefixed (List.map Config.Effective.secret_value c.secrets) );
+       ])
   @ List.map
       (fun (key, mode) -> ("container.namespaces." ^ key, mode))
       (Config.Effective.configured_namespaces c.namespaces)

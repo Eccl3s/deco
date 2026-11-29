@@ -379,3 +379,68 @@ let () =
       "container.namespaces.cgroupns='host'";
       "container.namespaces='host'";
     ]
+
+(* [[container.secrets]] decodes inline or as an array of tables; name is
+   required. *)
+let () =
+  let secrets text =
+    Option.get (Option.get (ok ("project.name='x'\n" ^ text)).container).secrets
+  in
+  let expected : Config.secret list =
+    [
+      {
+        name = "npmrc";
+        kind = None;
+        target = Some "/home/dev/.npmrc";
+        uid = Some 1000;
+        gid = Some 1000;
+        mode = Some "0400";
+      };
+      {
+        name = "github-token";
+        kind = Some Config.Secret_env;
+        target = Some "GITHUB_TOKEN";
+        uid = None;
+        gid = None;
+        mode = None;
+      };
+    ]
+  in
+  assert (
+    secrets
+      "[[container.secrets]]\n\
+       name='npmrc'\n\
+       target='/home/dev/.npmrc'\n\
+       uid=1000\n\
+       gid=1000\n\
+       mode='0400'\n\
+       [[container.secrets]]\n\
+       name='github-token'\n\
+       type='env'\n\
+       target='GITHUB_TOKEN'"
+    = expected);
+  assert (
+    secrets
+      "container.secrets=[{name='npmrc',target='/home/dev/.npmrc',uid=1000,gid=1000,mode='0400'},\n\
+      \  {name='github-token',type='env',target='GITHUB_TOKEN'}]"
+    = expected);
+  let schema_paths text =
+    List.filter_map
+      (function Config.Decode.Schema_error e -> Some e.path | _ -> None)
+      (bad ("project.name='x'\n" ^ text))
+  in
+  List.iter
+    (fun (text, path) ->
+      if not (List.mem path (schema_paths text)) then failwith text)
+    [
+      ("container.secrets=[{type='env'}]", [ "container"; "secrets[0]"; "name" ]);
+      ( "container.secrets=[{name='a',type='file'}]",
+        [ "container"; "secrets[0]"; "type" ] );
+      ( "container.secrets=[{name='a',uid='1000'}]",
+        [ "container"; "secrets[0]"; "uid" ] );
+      ( "container.secrets=[{name='a',mode=400}]",
+        [ "container"; "secrets[0]"; "mode" ] );
+      ( "container.secrets=[{name='a',typo=true}]",
+        [ "container"; "secrets[0]"; "typo" ] );
+      ("container.secrets={name='a'}", [ "container"; "secrets" ]);
+    ]

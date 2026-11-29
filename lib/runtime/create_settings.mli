@@ -35,6 +35,11 @@ val fields : Config_loader.t -> (string * string) list
     defaults applied) in configured order, length-prefixed, so writing a default
     explicitly does not change the digest but reordering ports does.
 
+    The non-empty [container.secrets] list contributes each entry's
+    {!Config.Effective.secret_value} (name and options, never contents) in
+    configured order, length-prefixed, so replacing a secret's value with
+    [podman secret create --replace] does not change the digest.
+
     Each configured [container.namespaces] mode contributes
     [container.namespaces.<key>] with the mode as written, so setting a mode,
     even to Podman's default, makes a container created without it incompatible.

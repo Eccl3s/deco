@@ -227,6 +227,14 @@ let inspect_image ?(run = default_run) name = inspect run "image" image name
 let inspect_container ?(run = default_run) name =
   inspect run "container" container name
 
+let secret_exists ?(run = default_run) name =
+  let operation = "secret exists" in
+  match run (Podman_command.exists "secret" name) with
+  | Error e -> Error (failure ~operation e)
+  | Ok { status = Unix.WEXITED 0; _ } -> Ok true
+  | Ok { status = Unix.WEXITED 1; _ } -> Ok false
+  | Ok r -> Error (Runtime { operation; message = message r })
+
 let decode_image text =
   try
     match Yojson.Basic.from_string text with

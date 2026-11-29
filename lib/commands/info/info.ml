@@ -39,6 +39,7 @@ type security = {
 }
 
 type namespaces = Config.Effective.namespaces
+type secret = { name : string; kind : string; target : string option }
 type environment = { variables : string list; env_files : string list }
 type protection = { deco : string; git : string }
 type network = { mode : string option; dns : string list }
@@ -70,6 +71,7 @@ type report = {
   runtime : runtime;
   security : security;
   namespaces : namespaces;
+  secrets : secret list;
   environment : environment;
   protection : protection;
   mounts : mount list;
@@ -274,6 +276,15 @@ let build ~trust (loaded : Config_loader.t) observed =
         security_options = e.container.security_options;
       };
     namespaces = e.container.namespaces;
+    secrets =
+      List.map
+        (fun (s : Config.Effective.secret) ->
+          {
+            name = s.name;
+            kind = Config.Effective.secret_type_name s.kind;
+            target = s.target;
+          })
+        e.container.secrets;
     environment =
       {
         variables =
@@ -427,6 +438,17 @@ let render_json r =
               ("variables", strings r.environment.variables);
               ("env_files", strings r.environment.env_files);
             ] );
+        ( "secrets",
+          `List
+            (List.map
+               (fun (s : secret) ->
+                 `Assoc
+                   [
+                     ("name", str s.name);
+                     ("type", str s.kind);
+                     ("target", opt str s.target);
+                   ])
+               r.secrets) );
         ( "protection",
           `Assoc
             [ ("deco", str r.protection.deco); ("git", str r.protection.git) ]
@@ -558,6 +580,12 @@ let render_human ~now ~ignored r =
   section false "Environment";
   field "Variables" (list r.environment.variables);
   field "Env files" (list r.environment.env_files);
+  items "Secrets"
+    (fun (s : secret) ->
+      safe s.name ^ " (" ^ safe s.kind
+      ^ (match s.target with Some t -> ", " ^ safe t | None -> "")
+      ^ ")")
+    r.secrets;
   section false "Mounts";
   field ".deco" (safe r.protection.deco);
   field ".git" (safe r.protection.git);

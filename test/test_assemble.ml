@@ -257,6 +257,43 @@ let () =
       image
       (digest (Create_settings.of_loaded host_ipc))
     = [ settings ]);
+  (* Adding, changing or removing a secret needs recreating too. *)
+  let with_secrets secrets =
+    {
+      loaded with
+      effective =
+        {
+          loaded.effective with
+          container = { loaded.effective.container with secrets };
+        };
+    }
+  in
+  let secret name : Config.Effective.secret =
+    {
+      name;
+      kind = Config.Secret_mount;
+      target = None;
+      uid = None;
+      gid = None;
+      mode = None;
+    }
+  in
+  let npmrc = with_secrets [ secret "npmrc" ] in
+  assert (Container_runtime.incompatibilities npmrc image current = [ settings ]);
+  assert (
+    Container_runtime.incompatibilities npmrc image
+      (digest (Create_settings.of_loaded npmrc))
+    = []);
+  assert (
+    Container_runtime.incompatibilities
+      (with_secrets [ { (secret "npmrc") with mode = Some "0400" } ])
+      image
+      (digest (Create_settings.of_loaded npmrc))
+    = [ settings ]);
+  assert (
+    Container_runtime.incompatibilities (with_secrets []) image
+      (digest (Create_settings.of_loaded npmrc))
+    = [ settings ]);
   let auto = with_namespaces { unset with user = Some "auto" } in
   let auto_container =
     { (digest (Create_settings.of_loaded auto)) with userns = "auto:size=1024" }
@@ -1354,3 +1391,70 @@ let () =
   List.iter
     (fun text -> assert (failure text = podman))
     [ ""; "network.mode='bridge'"; "network.mode='host'" ]
+
+(* Before building a missing image for a new container, assemble checks that
+   every configured secret exists: a missing one stops before any mutation. *)
+let () =
+  let source =
+    Result.get_ok
+      (Config.Decode.from_string
+         "project.name='example'\n[[container.secrets]]\nname='npmrc'\n")
+  in
+  let loaded : Config_loader.t =
+    {
+      ignored_paths = [];
+      contents = "";
+      source;
+      effective = Result.get_ok (Config.Resolve.apply source);
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+        };
+      identity = Image;
+    }
+  in
+  let run existing =
+    let mutated = ref [] in
+    let execute _ argv =
+      let status n =
+        Ok { Process.status = Unix.WEXITED n; stdout = ""; stderr = "" }
+      in
+      match argv with
+      | [ "podman"; "--remote=false"; "version" ] -> status 0
+      | [
+       "podman"; "--remote=false"; ("image" | "container"); "inspect"; "--"; _;
+      ] ->
+          status 125
+      | [
+       "podman"; "--remote=false"; ("image" | "container"); "exists"; "--"; _;
+      ] ->
+          status 1
+      | [ "podman"; "--remote=false"; "secret"; "exists"; "--"; name ] ->
+          status (if List.mem name existing then 0 else 1)
+      | "podman" :: "--remote=false" :: verb :: _ ->
+          mutated := verb :: !mutated;
+          (* Stop here: this test is only about reaching the mutations. *)
+          Error { Process.operation = verb; message = "reached" }
+      | _ -> failwith ("Unexpected command: " ^ String.concat " " argv)
+    in
+    (* Bind first: a tuple's components are evaluated right to left. *)
+    let result = Assemble.run ~execute loaded in
+    (result, List.rev !mutated)
+  in
+  (match run [] with
+  | Error { cause = Conflict message; completed = [] }, [] ->
+      assert (
+        message
+        = "Secret npmrc does not exist; create it with podman secret create")
+  | _ -> assert false);
+  match run [ "npmrc" ] with
+  | Error { cause = Runtime _; _ }, [ "build" ] -> ()
+  | _ -> assert false

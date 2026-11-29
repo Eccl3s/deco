@@ -565,3 +565,76 @@ let () =
       assert ((Option.get w.container).cid = "oldc");
       assert ((Option.get w.container).state = "running"))
     [ false; true ]
+
+(* Refresh checks that every configured secret exists before building or
+   removing anything, so a missing one leaves the old container running. *)
+let () =
+  let source =
+    Result.get_ok
+      (Config.Decode.from_string
+         "[project]\nname='example'\n[[container.secrets]]\nname='npmrc'\n")
+  in
+  let loaded : Config_loader.t =
+    {
+      ignored_paths = [];
+      contents = "";
+      source;
+      effective = Result.get_ok (Config.Resolve.apply source);
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+        };
+      identity = User_identity.Image;
+    }
+  in
+  let with_secrets existing w output argv =
+    match argv with
+    | [ "podman"; "--remote=false"; "secret"; "exists"; "--"; name ] ->
+        exit (if List.mem name existing then 0 else 1)
+    | _ -> execute w output argv
+  in
+  List.iter
+    (fun keep_image ->
+      let w =
+        world
+          ~image:{ id = "old"; owned = Owned }
+          ~container:
+            { cid = "oldc"; state = "running"; image_id = "old"; owner = Owned }
+          ()
+      in
+      (match
+         Refresh.run ~execute:(with_secrets [] w)
+           ~probe:(fun () -> Some false)
+           loaded ~keep_image
+       with
+      | Error { cause = Conflict message; completed = [] } ->
+          assert (
+            message
+            = "Secret npmrc does not exist; create it with podman secret create")
+      | _ -> assert false);
+      assert (w.mutations = []);
+      assert ((Option.get w.container).state = "running");
+      let w =
+        world
+          ~image:{ id = "old"; owned = Owned }
+          ~container:
+            { cid = "oldc"; state = "running"; image_id = "old"; owner = Owned }
+          ()
+      in
+      (* The fake does not record create labels, so only reaching create is
+         checked here. *)
+      ignore
+        (Refresh.run
+           ~execute:(with_secrets [ "npmrc" ] w)
+           ~probe:(fun () -> Some false)
+           loaded ~keep_image);
+      assert (List.mem "create" w.mutations))
+    [ false; true ]

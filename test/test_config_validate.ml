@@ -355,3 +355,50 @@ let () =
       ( "user={mode='keep-id',name='dev'}\ncontainer.namespaces.user='host'",
         "user" );
     ]
+
+(* Secrets: names and relative targets must not contain the --secret
+   separators; env secrets take a variable name and no file options; mount
+   secrets take a container path or target name, IDs and an octal mode. *)
+let () =
+  List.iter
+    (fun suffix -> valid (config suffix))
+    [
+      "container.secrets=[{name='npmrc'}]";
+      "container.secrets=[{name='npmrc',target='/home/dev/.npmrc',uid=1000,gid=1000,mode='0400'}]";
+      "container.secrets=[{name='npmrc',type='mount',target='npmrc',mode='644'}]";
+      (* Podman splits options at the first '=', so '=' and spaces are fine in
+         an absolute path; only ',' separates options. *)
+      "container.secrets=[{name='a',target='/home/dev/a=b c'}]";
+      "container.secrets=[{name='github-token',type='env',target='GITHUB_TOKEN'}]";
+      "container.secrets=[{name='TOKEN',type='env'}]";
+    ];
+  List.iter
+    (fun (suffix, key) ->
+      match Config.Validate.check (config suffix) with
+      | Error [ e ] ->
+          if e.path <> [ "container"; "secrets[0]"; key ] then failwith suffix
+      | _ -> failwith suffix)
+    [
+      ("container.secrets=[{name=''}]", "name");
+      ("container.secrets=[{name='a b'}]", "name");
+      ("container.secrets=[{name='a,type=env'}]", "name");
+      ("container.secrets=[{name='a=b'}]", "name");
+      (* Podman would expose it as a variable named github-token: none. *)
+      ("container.secrets=[{name='github-token',type='env'}]", "name");
+      ("container.secrets=[{name='a',type='env',target='1X'}]", "target");
+      ("container.secrets=[{name='a',type='env',target='A',uid=1}]", "uid");
+      ("container.secrets=[{name='a',type='env',target='A',gid=1}]", "gid");
+      ( "container.secrets=[{name='a',type='env',target='A',mode='0400'}]",
+        "mode" );
+      ("container.secrets=[{name='a',target='rel ative'}]", "target");
+      ("container.secrets=[{name='a',target='x,uid=0'}]", "target");
+      ("container.secrets=[{name='a',target='/a/../b'}]", "target");
+      ("container.secrets=[{name='a',target='/a,b'}]", "target");
+      ("container.secrets=[{name='a',target='/a,uid=0'}]", "target");
+      ("container.secrets=[{name='a',uid=-1}]", "uid");
+      ("container.secrets=[{name='a',gid=4294967295}]", "gid");
+      ("container.secrets=[{name='a',mode='400 '}]", "mode");
+      ("container.secrets=[{name='a',mode='0800'}]", "mode");
+      ("container.secrets=[{name='a',mode='40'}]", "mode");
+      ("container.secrets=[{name='a',mode='04000'}]", "mode");
+    ]

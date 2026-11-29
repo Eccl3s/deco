@@ -83,8 +83,8 @@ let () =
       write config
         "[project]\n\
          name='example'\n\
-         [[container.secrets]]\n\
-         name='token'\n\
+         [[mounts.volumes]]\n\
+         target='/cache'\n\
          [actions]\n\
          test='true'\n";
       write (temp ^ "/.deco/build/Containerfile") "FROM scratch\n";
@@ -271,7 +271,7 @@ let () =
               "  Compatible:  no\n    - Container init is disabled\n";
               "Actions\n  test\n";
               "Ignored planned settings (not applied yet):\n\
-              \  container.secrets[0].name\n";
+              \  mounts.volumes[0].target\n";
             ];
           let expected = run ?term [ "info"; "--format"; "json" ] 0 in
           List.iter

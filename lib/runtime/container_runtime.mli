@@ -32,6 +32,13 @@ val capabilities_label : string
     the label's list out of the bounding set, so a root process silently lacks
     them and a non-root process fails to start. *)
 
+val check_secrets :
+  ?run:Podman.runner -> Config_loader.t -> (unit, error) result
+(** Check with {!Podman.secret_exists} that every configured
+    [[[container.secrets]]] name exists, each name once, in sorted order. No
+    command runs when no secret is configured. Missing secrets are one
+    [Conflict] naming them, escaped, and suggesting [podman secret create]. *)
+
 val unapplied_capabilities : Config_loader.t -> Podman.image -> string option
 (** [Some message] when the image carries {!capabilities_label} and
     [container.cap_add] has entries outside its comma-separated list, so Podman

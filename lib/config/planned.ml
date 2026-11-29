@@ -10,13 +10,6 @@ let strings names = List.map (fun key -> (key, String)) names
 let integers names = List.map (fun key -> (key, Integer)) names
 
 let registry = function
-  | [ "container" ] ->
-      [
-        ( "secrets",
-          Rows
-            (strings [ "name"; "type"; "target"; "mode" ]
-            @ integers [ "uid"; "gid" ]) );
-      ]
   | [ "mounts" ] ->
       [
         ( "volumes",

@@ -81,6 +81,20 @@ let apply (config : Config_types.t) =
             get config.container
               (fun container -> container.namespaces)
               { pid = None; ipc = None; uts = None; cgroup = None; user = None };
+          secrets =
+            List.map
+              (fun (s : Config_types.secret) ->
+                Effective.
+                  {
+                    name = s.name;
+                    kind =
+                      Option.value ~default:Config_types.Secret_mount s.kind;
+                    target = s.target;
+                    uid = s.uid;
+                    gid = s.gid;
+                    mode = s.mode;
+                  })
+              (get config.container (fun container -> container.secrets) []);
           workdir =
             (match
                Option.bind config.container (fun container -> container.workdir)

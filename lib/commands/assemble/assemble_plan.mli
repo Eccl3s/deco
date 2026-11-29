@@ -29,6 +29,9 @@ type t = private {
   build : string list;
   create : argument list;
   steps : step list;
+  secrets : string list;
+      (** Configured secret names, sorted and without duplicates: those checked
+          with [podman secret exists] before a container is created. *)
   post_create : argument list option;
       (** The configured [post_create] hook; [None] when it is not set. *)
   post_start : argument list option;

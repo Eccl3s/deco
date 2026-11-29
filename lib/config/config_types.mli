@@ -18,11 +18,11 @@
     - No default values are resolved here; [None] always means "omitted".
 
     Tables from the v1 specification that the current commands do not need are
-    intentionally not modelled yet: [[container.secrets]] and
-    [[mounts.volumes]]. User modes ["host-user"] and ["root"] are also deferred.
-    Future parsing must reject deferred features rather than silently ignore
-    them. Generated templates will explicitly select ["keep-id"] with account
-    ["dev"]; omitted user configuration retains the v1 ["image"] default. *)
+    intentionally not modelled yet: [[mounts.volumes]]. User modes ["host-user"]
+    and ["root"] are also deferred. Future parsing must reject deferred features
+    rather than silently ignore them. Generated templates will explicitly select
+    ["keep-id"] with account ["dev"]; omitted user configuration retains the v1
+    ["image"] default. *)
 
 (** User identity strategy from [[user.mode]]. *)
 type user_mode =
@@ -113,6 +113,23 @@ type namespaces = {
 (** The [[container.namespaces]] table. Each mode is passed literally to Podman;
     [None] passes no flag, so Podman's default applies. *)
 
+(** Exposure of a Podman secret, from [[container.secrets.type]]. *)
+type secret_type =
+  | Secret_mount  (** TOML ["mount"]: a file in the container. *)
+  | Secret_env  (** TOML ["env"]: an environment variable. *)
+
+type secret = {
+  name : string;  (** Required existing Podman secret name. *)
+  kind : secret_type option;  (** TOML [type]; default [Secret_mount]. *)
+  target : string option;
+      (** Mount path or target name, or variable name; Podman's default when
+          omitted. *)
+  uid : int option;  (** Mount secrets only. *)
+  gid : int option;  (** Mount secrets only. *)
+  mode : string option;  (** Mount secrets only: 3 or 4 octal digits. *)
+}
+(** One [[[container.secrets]]] entry. Deco never reads secret contents. *)
+
 type container = {
   name : string option;
       (** Container name; default [<project.name>-dev-container]. *)
@@ -134,6 +151,8 @@ type container = {
           literal and may be secrets. *)
   namespaces : namespaces option;
       (** [[container.namespaces]]; [None] when omitted. *)
+  secrets : secret list option;
+      (** [[[container.secrets]]] entries in configured order. *)
 }
 (** The [[container]] table. *)
 

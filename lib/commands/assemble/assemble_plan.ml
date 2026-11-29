@@ -27,6 +27,7 @@ type t = {
   build : string list;
   create : argument list;
   steps : step list;
+  secrets : string list;
   post_create : argument list option;
   post_start : argument list option;
 }
@@ -48,7 +49,20 @@ let render t =
   in
   let steps =
     [
-      "Check for an existing Deco project environment.\n";
+      (match t.secrets with
+      | [] -> "Check for an existing Deco project environment.\n"
+      | names ->
+          "Check for an existing Deco project environment. If the container is \
+           missing, check that each configured Podman secret exists before \
+           building; a missing secret stops assemble.\n\n"
+          ^ String.concat "\n"
+              (List.map
+                 (fun name ->
+                   "    "
+                   ^ render_command
+                       (literals (Podman_command.exists "secret" name)))
+                 names)
+          ^ "\n");
       "Build image " ^ t.image_name ^ " if missing.\n\n"
       ^ render_multiline (command Build)
       ^ "\n";
@@ -218,6 +232,9 @@ let make (loaded : Config_loader.t) =
                 (* Validation rejects this in keep-id mode, whose own --userns
                    is in user_create. *)
                 ("--userns", Option.to_list c.container.namespaces.user);
+                (* Names and options only; Podman supplies the contents. *)
+                ( "--secret",
+                  List.map Config.Effective.secret_value c.container.secrets );
                 ( "--network",
                   Option.to_list
                     (Option.map Config.Effective.network_mode_name
@@ -308,6 +325,11 @@ let make (loaded : Config_loader.t) =
             build;
             create;
             steps;
+            secrets =
+              List.sort_uniq String.compare
+                (List.map
+                   (fun (s : Config.Effective.secret) -> s.name)
+                   c.container.secrets);
             post_create = Hook.command loaded Hook.Post_create;
             post_start = Hook.command loaded Hook.Post_start;
           }

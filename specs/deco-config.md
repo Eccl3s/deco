@@ -300,10 +300,13 @@ flags, writes a warning before starting the container, and continues.
 | `mode` | string | no | Podman default | Mount-secret octal mode; valid only for `type = "mount"`. |
 
 `name` must be non-empty and must not contain whitespace, `,`, or `=`.
-For `type = "env"`, `target` must match `[A-Za-z_][A-Za-z0-9_]*`, and `uid`,
-`gid`, and `mode` must not be set. For `type = "mount"`, an absolute `target`
-must be a valid container path; a relative `target` is passed to Podman as a
-secret target name and must not contain whitespace, `,`, or `=`.
+For `type = "env"`, `uid`, `gid`, and `mode` must not be set, and `target`
+must match `[A-Za-z_][A-Za-z0-9_]*`. When `target` is omitted, the engine uses
+`name` as the variable name, so `name` must then match that pattern, since
+otherwise no variable would be set. For `type = "mount"`, an absolute `target`
+must be a valid container path and must not contain `,`, which separates the
+options of the engine's `--secret` value; a relative `target` is passed to
+Podman as a secret target name and must not contain whitespace, `,`, or `=`.
 `mode` must be 3 or 4 octal digits.
 
 Example:

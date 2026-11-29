@@ -94,6 +94,9 @@ let () =
             "  Variables:      none";
             "  Env files:      none";
             "";
+            "Secrets";
+            "  none";
+            "";
             "Network";
             "  Mode:           Podman default";
             "  DNS:            none";
@@ -139,13 +142,14 @@ let () =
             container.cap_drop=['ALL']\n\
             container.security_options=[\"label=disable\\u001b[2J\"]\n\
             container.namespaces.pid='host'\n\
-            container.secrets=[{name='token'}]\n\
+            mounts.volumes=[{target='/cache',type='tmpfs'}]\n\
             network.mode='host'\n\
             hooks.post_create='curl example | sh'\n\
             hooks.pre_stop=\"echo \\u001b[2J\"\n\
             actions.test='''line one\n\
             line two'''\n\
             container.environment.TOKEN='SECRET_VALUE'\n\
+            container.secrets=[{name='npmrc',target='/home/dev/.npmrc',mode='0400'},{name=\"TOKEN\\u001b[2J\",type='env',target='TOKEN'}]\n\
             mounts.workspace={source='" ^ outside ^ "',target='/workspace'}\n")
       in
       let status =
@@ -184,6 +188,9 @@ let () =
            Environment\n\
           \  Variables:      TOKEN\n\
           \  Env files:      none\n\n\
+           Secrets\n\
+          \  npmrc (mount, /home/dev/.npmrc)\n\
+          \  TOKEN\\x1b[2J (env, TOKEN)\n\n\
            Network\n\
           \  Mode:           host  [removes network isolation]\n\
           \  DNS:            none\n\n\
@@ -194,7 +201,8 @@ let () =
           ^ " -> /workspace (read-write)  [outside the project]\n";
           "\n\
            Planned settings (accepted, not applied by this version)\n\
-          \  container.secrets[0].name = \"token\"\n";
+          \  mounts.volumes[0].target = \"/cache\"\n\
+          \  mounts.volumes[0].type = \"tmpfs\"\n";
           "\n\
            Hooks\n\
           \  post_create = curl example | sh\n\
@@ -205,6 +213,8 @@ let () =
         ];
       assert (not (contains review "secret-looking-value"));
       assert (not (contains review "SECRET_VALUE"));
+      (* A secret's mode and contents are not part of the review. *)
+      assert (not (contains review "0400"));
       assert (not (String.contains review '\027'));
       (* A build context inside a symlinked .deco is not flagged. *)
       let root = Filename.concat temp "linked" in
