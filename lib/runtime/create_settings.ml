@@ -41,6 +41,17 @@ let fields (loaded : Config_loader.t) =
   @ List.map
       (fun (key, mode) -> ("container.namespaces." ^ key, mode))
       (Config.Effective.configured_namespaces c.namespaces)
+  @ (match loaded.effective.mounts.volumes with
+    | [] -> []
+    | volumes ->
+        [
+          ( "mounts.volumes",
+            length_prefixed
+              (List.map2
+                 (fun volume source ->
+                   Config.Effective.mount_value volume ~source)
+                 volumes loaded.host_paths.volume_sources) );
+        ])
   @ (if network.ports = [] then []
      else
        [

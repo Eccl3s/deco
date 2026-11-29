@@ -44,6 +44,12 @@ val fields : Config_loader.t -> (string * string) list
     [container.namespaces.<key>] with the mode as written, so setting a mode,
     even to Podman's default, makes a container created without it incompatible.
 
+    The non-empty applied [mounts.volumes] list contributes each entry's
+    {!Config.Effective.mount_value}, with bind mounts' canonical sources, in
+    configured order, length-prefixed. Named volume entries are not applied in
+    this version and contribute nothing. [host_paths.volume_sources] must be
+    aligned with the applied volumes, as {!Config_loader} guarantees.
+
     [mounts.protected] contributes the {!Host_paths.protected_path} list, each
     source followed by its target, whenever it is non-empty. Since [.deco/] is
     protected for every workspace that contains the project root, a container

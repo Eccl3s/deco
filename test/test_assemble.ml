@@ -93,6 +93,18 @@ let () =
     }
   in
   assert (Container_runtime.incompatibilities configured image compared = []);
+  (* The mounts themselves compare through the digest: a container created
+     before they were configured, or with different ones, needs recreating. *)
+  assert (
+    Container_runtime.incompatibilities configured image mounted
+    = [ "Container settings differ from the configuration; run deco refresh" ]);
+  assert (
+    Container_runtime.incompatibilities
+      (with_volumes
+         "mounts.volumes=[{source='/srv',target='/data/',readonly=true},\n\
+         \  {target='/dev/pts2',type='devpts'}]")
+      image compared
+    = [ "Container settings differ from the configuration; run deco refresh" ]);
   assert (
     Container_runtime.incompatibilities configured image
       { compared with mounts = compared.mounts @ [ bind "/other" ] }
