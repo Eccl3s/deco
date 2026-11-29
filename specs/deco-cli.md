@@ -107,6 +107,8 @@ Commands must not partially apply an invalid configuration. In particular, `asse
 
 Before building, creating, or replacing anything, `assemble` (when it will create a container) and `refresh` also check that every `[[container.secrets]]` entry names an existing Podman secret. A missing secret is host state rather than a configuration error, so it exits with code `4` and names the secret; `validate` does not check it.
 
+The same commands check, at the same point, that every `type = "image"` entry in `[[mounts.volumes]]` names an image that exists locally, because Deco never pulls mount sources and Podman would otherwise create the container and fail only when starting it. The configured project image counts as present, since the same operation builds it when it is missing. A missing image exits with code `4` and names the image.
+
 ### Configuration trust
 
 `assemble`, `refresh`, `start`, `stop`, `remove`, `exec`, `shell`, and `run`
@@ -673,9 +675,13 @@ Configuration fields:
   `"unprotected"` when `.git` is a file, `"disabled"` when
   `mounts.workspace.protect_git` is `false`, and `"not-applicable"` when there
   is no workspace, no `.git`, or `.git` lies outside the workspace source.
-- Each `mounts` entry includes `source`, `target`, `type`, `readonly`,
-  `relabel`, and `protected`; source may be `"-"` for source-less mounts such
-  as `tmpfs` and `devpts`. `protected` is `true` for the read-only mounts that
+- `mounts` lists the workspace mount, then the workspace protection mounts,
+  then every `[[mounts.volumes]]` entry in configured order. Each entry
+  includes `source`, `target`, `type`, `readonly`, `relabel`, and
+  `protected`; `source` is the canonical host path for a bind mount, the
+  image reference for an image mount, the volume name for a named volume, and
+  `"-"` for source-less mounts such as `tmpfs` and `devpts`. `relabel` is
+  `"none"` for every type except `bind`. `protected` is `true` for the read-only mounts that
   workspace protection adds and `false` for every other mount; it is the only
   way protection mounts differ from other read-only bind mounts in the
   report.
