@@ -114,6 +114,16 @@ type namespaces = {
 (** The [[container.namespaces]] table. Each mode is passed literally to Podman;
     [None] passes no flag, so Podman's default applies. *)
 
+type resources = {
+  cpus : float option;
+      (** Passed as [--cpus]; written as an integer or a float. *)
+  memory : string option;  (** Passed as [--memory], as written. *)
+  memory_swap : string option;  (** Passed as [--memory-swap], as written. *)
+  pids : int option;  (** Passed as [--pids-limit]. *)
+}
+(** The [[container.resources]] table. [None] passes no flag, so Podman's
+    default applies. *)
+
 (** Exposure of a Podman secret, from [[container.secrets.type]]. *)
 type secret_type =
   | Secret_mount  (** TOML ["mount"]: a file in the container. *)
@@ -154,6 +164,8 @@ type container = {
       (** [[container.namespaces]]; [None] when omitted. *)
   secrets : secret list option;
       (** [[[container.secrets]]] entries in configured order. *)
+  resources : resources option;
+      (** [[container.resources]]; [None] when omitted. *)
 }
 (** The [[container]] table. *)
 

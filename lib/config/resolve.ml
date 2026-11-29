@@ -81,6 +81,10 @@ let apply (config : Config_types.t) =
             get config.container
               (fun container -> container.namespaces)
               { pid = None; ipc = None; uts = None; cgroup = None; user = None };
+          resources =
+            get config.container
+              (fun container -> container.resources)
+              { cpus = None; memory = None; memory_swap = None; pids = None };
           secrets =
             List.map
               (fun (s : Config_types.secret) ->
