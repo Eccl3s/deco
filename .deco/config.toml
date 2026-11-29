@@ -1,0 +1,71 @@
+[project]
+name = "deco"
+description = "Development environment for building and testing Deco"
+
+[image]
+name = "deco-dev"
+
+[build]
+context = ".deco/build"
+containerfile = "Containerfile"
+pull = true
+no_cache = false
+
+[build.args]
+ADDITIONAL_PACKAGES = ""
+OCAML_VERSION = "5.5.2"
+OCAMLFORMAT_VERSION = "0.29.0"
+
+[user]
+name = "dev"
+mode = "keep-id"
+
+[container]
+name = "deco-dev"
+workdir = "/workspace"
+shell = "bash"
+cap_drop = ["ALL"]
+
+# The container's switch lives at a different path from the host's, so build
+# into a separate directory instead of sharing _build with the host. The dune
+# cache lives on the volume below, a different filesystem from the workspace,
+# where dune's default hard links cannot reach, so it stores copies instead.
+[container.environment]
+DUNE_BUILD_DIR = "_build-deco"
+DUNE_CACHE = "enabled"
+DUNE_CACHE_STORAGE_MODE = "copy"
+
+# OPTIONAL: Limit what builds may use. A cpus limit needs the cpu cgroup
+# controller, which rootless hosts often do not delegate.
+# [container.resources]
+# memory = "8g"
+# pids = 4096
+
+[network]
+mode = "pasta"
+
+[mounts.workspace]
+source = "."
+target = "/workspace"
+relabel = "private"
+
+# The dune cache survives `deco refresh`; `deco refresh --volumes` empties it.
+[[mounts.volumes]]
+source = "deco-dev-dune-cache"
+target = "/home/dev/.cache/dune"
+type = "volume"
+
+# Every dune command passes --pkg=disabled, as the release workflow does:
+# dune.lock/ is checked in, and newer dune releases would otherwise build the
+# locked packages instead of using the opam switch.
+[actions]
+build = "dune build --pkg=disabled"
+check = "dune build --pkg=disabled @check"
+fmt = "dune build --pkg=disabled @fmt"
+format = "dune fmt --pkg=disabled"
+test = "dune runtest --pkg=disabled"
+test-noterm = "env -u TERM dune runtest --pkg=disabled --force"
+pty = "dune build --pkg=disabled @test-shell-pty"
+release-test = "dune build --pkg=disabled @test-release"
+deps = "opam install . --deps-only --with-test"
+ci = "dune build --pkg=disabled && dune build --pkg=disabled @check && dune build --pkg=disabled @fmt && dune runtest --pkg=disabled && env -u TERM dune runtest --pkg=disabled --force && dune build --pkg=disabled @test-shell-pty"

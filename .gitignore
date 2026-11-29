@@ -18,6 +18,9 @@
 # ocamlbuild and Dune default working directory
 _build/
 
+# Dune build directory used inside the .deco development container
+/_build-deco/
+
 # ocamlbuild targets
 *.byte
 *.native
