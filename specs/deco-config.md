@@ -602,9 +602,13 @@ the same operation. Deco does not pull image mount sources automatically.
 `mode` values must contain one to four octal digits. Mount option values must
 not contain commas.
 
+A named volume `source` must start with an ASCII letter or digit and contain
+only ASCII letters, digits, `_`, `.`, and `-`, as Podman requires of volume
+names; in particular it must not be a path.
+
 Named `volume` mounts are first-class Deco resources. Deco creates missing
-configured named volumes with the same ownership labels used for images and
-containers. Existing configured named volumes must either be absent or carry
+configured named volumes with the same ownership labels used for images.
+Existing configured named volumes must either be absent or carry
 matching Deco ownership labels; otherwise Deco exits with a resource conflict
 before mutating engine resources. `deco remove` removes configured owned named
 volumes by default, `deco remove --keep-volumes` preserves them, and
