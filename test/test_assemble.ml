@@ -1597,3 +1597,113 @@ let () =
   | Error { cause = Runtime _; _ }, asked, [ "build" ] ->
       assert (not (List.mem "example-dev-image" asked))
   | _ -> assert false
+
+(* Named volumes: an unowned one stops assemble before any mutation; a missing
+   one is created with the ownership labels, and verified, just before the
+   container; an owned one is reused. *)
+let () =
+  let source =
+    Result.get_ok
+      (Config.Decode.from_string
+         "project.name='example'\n\
+          mounts.volumes=[{source='cache',target='/cache',type='volume'}]\n")
+  in
+  let effective = Result.get_ok (Config.Resolve.apply source) in
+  let loaded : Config_loader.t =
+    {
+      ignored_paths = [];
+      contents = "";
+      source;
+      effective;
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+          volume_sources = [ None ];
+        };
+      identity = Image;
+    }
+  in
+  let owned =
+    {|{"dev.deco.managed":"true","dev.deco.project":"example","dev.deco.project-root":"/project"}|}
+  in
+  let run ~image ~volume =
+    let volume = ref volume and mutated = ref [] in
+    let execute _ argv =
+      let reply ?(stdout = "") n =
+        Ok { Process.status = Unix.WEXITED n; stdout; stderr = "" }
+      in
+      match argv with
+      | [ "podman"; "--remote=false"; "version" ] -> reply 0
+      | [ "podman"; "--remote=false"; "image"; "inspect"; "--"; _ ] ->
+          if image then
+            reply 0
+              ~stdout:
+                (Printf.sprintf {|[{"Id":"iid","Labels":%s,"Config":{}}]|} owned)
+          else reply 125
+      | [ "podman"; "--remote=false"; "volume"; "inspect"; "--"; "cache" ] -> (
+          match !volume with
+          | Some labels ->
+              reply 0
+                ~stdout:
+                  (Printf.sprintf {|[{"Name":"cache","Labels":%s}]|} labels)
+          | None -> reply 125)
+      | [ "podman"; "--remote=false"; "container"; "inspect"; "--"; _ ] ->
+          reply 125
+      | [
+       "podman";
+       "--remote=false";
+       ("image" | "container" | "volume");
+       "exists";
+       "--";
+       _;
+      ] ->
+          reply 1
+      | "podman" :: "--remote=false" :: "volume" :: "create" :: _ ->
+          mutated := argv :: !mutated;
+          volume := Some owned;
+          reply 0
+      | "podman" :: "--remote=false" :: verb :: _ ->
+          mutated := [ verb ] :: !mutated;
+          Error { Process.operation = verb; message = "reached" }
+      | _ -> failwith ("Unexpected command: " ^ String.concat " " argv)
+    in
+    let result = Assemble.run ~execute loaded in
+    (result, List.rev !mutated)
+  in
+  (match run ~image:false ~volume:(Some "{}") with
+  | Error { cause = Conflict message; completed = [] }, [] ->
+      assert (
+        String.starts_with
+          ~prefix:"volume cache exists but was not created by Deco" message)
+  | _ -> assert false);
+  (match run ~image:true ~volume:None with
+  | Error { cause = Runtime _; completed }, [ create_volume; [ "create" ] ] ->
+      assert (
+        create_volume
+        = [
+            "podman";
+            "--remote=false";
+            "volume";
+            "create";
+            "--label";
+            "dev.deco.managed=true";
+            "--label";
+            "dev.deco.project=example";
+            "--label";
+            "dev.deco.project-root=/project";
+            "--";
+            "cache";
+          ]);
+      assert (completed = [ "podman --remote=false volume" ])
+  | _ -> assert false);
+  match run ~image:true ~volume:(Some owned) with
+  | Error { cause = Runtime _; completed = [] }, [ [ "create" ] ] -> ()
+  | _ -> assert false

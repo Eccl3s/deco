@@ -217,7 +217,7 @@ let run ?execute ?read_many
           present
   in
   (* Returns the container and whether it was created. *)
-  let ensure_container (image : Podman.image) = function
+  let ensure_container volumes (image : Podman.image) = function
     | Some container -> Ok (container, false)
     | None ->
         (* Podman would create the container without capabilities the image's
@@ -226,6 +226,33 @@ let run ?execute ?read_many
           match Container_runtime.unapplied_capabilities loaded image with
           | None -> Ok ()
           | Some message -> fail (Conflict message)
+        in
+        (* Podman would create a missing named volume itself, without
+           ownership labels; create each one first and verify it. *)
+        let* () =
+          List.fold_left
+            (fun acc (name, presence) ->
+              let* () = acc in
+              match presence with
+              | Podman.Present _ -> Ok ()
+              | Podman.Absent ->
+                  let* _ =
+                    mutation Process.Capture
+                      (List.assoc name plan.Assemble_plan.volumes)
+                  in
+                  Ok ())
+            (Ok ()) volumes
+        in
+        let* () =
+          if List.for_all (fun (_, p) -> p <> Podman.Absent) volumes then Ok ()
+          else
+            match Container_runtime.inspect_owned_volumes ~run:read loaded with
+            | Ok after ->
+                if List.exists (fun (_, p) -> p = Podman.Absent) after then
+                  fail (Runtime "Volume missing after creation")
+                else Ok ()
+            | Error (Container_runtime.Conflict e) -> fail (Conflict e)
+            | Error (Container_runtime.Podman e) -> fail (Podman e)
         in
         Option.iter warn (Assemble_plan.unprotected_git loaded);
         let* r =
@@ -262,6 +289,14 @@ let run ?execute ?read_many
     inspect_container ~initial:true (command Container_inspect)
   in
   let* () = ready image container in
+  (* Every configured named volume must be missing or owned, whether or not a
+     container will be created. *)
+  let* volumes =
+    match Container_runtime.inspect_owned_volumes ~run:read loaded with
+    | Ok volumes -> Ok volumes
+    | Error (Container_runtime.Conflict e) -> fail (Conflict e)
+    | Error (Container_runtime.Podman e) -> fail (Podman e)
+  in
   (* Podman reports a missing secret only when creating the container, after
      a build, and a missing image mount source only when starting it; check
      both before building anything. *)
@@ -284,7 +319,7 @@ let run ?execute ?read_many
     | Some (c : Podman.container) -> Container_runtime.never_started c.state
     | None -> true
   in
-  let* container, created = ensure_container image container in
+  let* container, created = ensure_container volumes image container in
   let* container, started = ensure_running image container in
   let outcome =
     { image_id = image.id; container_id = container.id; created; started }

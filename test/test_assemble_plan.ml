@@ -1127,6 +1127,39 @@ let () =
       "check that each image used by an image mount exists locally before \
        building; a missing one stops assemble.\n\n\
       \    podman --remote=false image exists -- alpine\n");
+  (* Named volumes are inspected first and created with the ownership labels
+     after the build and before the container. *)
+  let plan = get (Assemble_plan.make configured) in
+  assert (List.map fst plan.Assemble_plan.volumes = [ "cache" ]);
+  assert (
+    contains
+      "Check that each configured named volume is missing or owned by this \
+       project; an unowned one stops assemble.\n\n\
+      \    podman --remote=false volume inspect -- cache\n");
+  let index text =
+    let rec loop i =
+      if String.sub preview i (String.length text) = text then i
+      else loop (i + 1)
+    in
+    loop 0
+  in
+  let volume_step =
+    index " is missing, first create each missing named volume"
+  in
+  assert (index "Build image " < volume_step);
+  assert (volume_step < index "Create container ");
+  assert (
+    contains
+      "podman --remote=false volume create \\\n\
+      \      --label dev.deco.managed=true \\\n");
+  assert (contains "      -- cache\n");
+  assert ((get (Assemble_plan.make (loaded ""))).Assemble_plan.volumes = []);
+  let plain = Assemble_plan.render (get (Assemble_plan.make (loaded ""))) in
+  assert (
+    not
+      (List.exists
+         (fun i -> String.sub plain i 12 = "named volume")
+         (List.init (String.length plain - 11) Fun.id)));
   (* No volumes adds nothing after the protection mounts. *)
   assert (List.length (mounts (create (loaded ""))) = 2);
   (* A canonical source may contain a comma the configured one did not. *)
