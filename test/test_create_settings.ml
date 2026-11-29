@@ -409,3 +409,48 @@ let () =
     = Error
         (Container_runtime.Conflict
            "Secrets a, b do not exist; create them with podman secret create"))
+
+(* Secrets contribute their --secret values in configured order, only when
+   configured. *)
+let () =
+  let prefixed values =
+    String.concat ""
+      (List.map
+         (fun v ->
+           let b = Bytes.create 8 in
+           Bytes.set_int64_be b 0 (Int64.of_int (String.length v));
+           Bytes.to_string b ^ v)
+         values)
+  in
+  let fields text =
+    Create_settings.fields (load ("project.name='x'\n" ^ text))
+  in
+  let digest text =
+    Create_settings.of_loaded (load ("project.name='x'\n" ^ text))
+  in
+  assert (fields "container.secrets=[]" = []);
+  assert (
+    fields
+      "container.secrets=[{name='npmrc',mode='0400'},{name='TOKEN',type='env'}]"
+    = [
+        ( "container.secrets",
+          prefixed [ "npmrc,type=mount,mode=0400"; "TOKEN,type=env" ] );
+      ]);
+  assert (
+    digest "container.secrets=[{name='a'}]"
+    = digest "container.secrets=[{name='a',type='mount'}]");
+  let all =
+    List.map digest
+      [
+        "";
+        "container.secrets=[{name='a'}]";
+        "container.secrets=[{name='b'}]";
+        "container.secrets=[{name='a',target='x'}]";
+        "container.secrets=[{name='a',uid=1}]";
+        "container.secrets=[{name='a',mode='0400'}]";
+        "container.secrets=[{name='A',type='env'}]";
+        "container.secrets=[{name='a'},{name='b'}]";
+        "container.secrets=[{name='b'},{name='a'}]";
+      ]
+  in
+  assert (List.length (List.sort_uniq compare all) = List.length all)

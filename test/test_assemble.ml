@@ -257,6 +257,43 @@ let () =
       image
       (digest (Create_settings.of_loaded host_ipc))
     = [ settings ]);
+  (* Adding, changing or removing a secret needs recreating too. *)
+  let with_secrets secrets =
+    {
+      loaded with
+      effective =
+        {
+          loaded.effective with
+          container = { loaded.effective.container with secrets };
+        };
+    }
+  in
+  let secret name : Config.Effective.secret =
+    {
+      name;
+      kind = Config.Secret_mount;
+      target = None;
+      uid = None;
+      gid = None;
+      mode = None;
+    }
+  in
+  let npmrc = with_secrets [ secret "npmrc" ] in
+  assert (Container_runtime.incompatibilities npmrc image current = [ settings ]);
+  assert (
+    Container_runtime.incompatibilities npmrc image
+      (digest (Create_settings.of_loaded npmrc))
+    = []);
+  assert (
+    Container_runtime.incompatibilities
+      (with_secrets [ { (secret "npmrc") with mode = Some "0400" } ])
+      image
+      (digest (Create_settings.of_loaded npmrc))
+    = [ settings ]);
+  assert (
+    Container_runtime.incompatibilities (with_secrets []) image
+      (digest (Create_settings.of_loaded npmrc))
+    = [ settings ]);
   let auto = with_namespaces { unset with user = Some "auto" } in
   let auto_container =
     { (digest (Create_settings.of_loaded auto)) with userns = "auto:size=1024" }
