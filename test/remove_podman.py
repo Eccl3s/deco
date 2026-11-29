@@ -1,4 +1,4 @@
-"""Opt-in removal integration test; only uniquely labelled child images are deleted."""
+"""Opt-in removal integration test; only uniquely labelled child images and uniquely named volumes are deleted."""
 import os
 import pathlib
 import signal
@@ -25,6 +25,7 @@ def podman(*args, check=True):
 base_id = podman('image', 'inspect', '--format', '{{.Id}}', '--', base).stdout.strip()
 containers = []
 images = set()
+volumes = []
 
 def terminate(signum, frame):
     raise SystemExit(128 + signum)
@@ -63,6 +64,23 @@ with tempfile.TemporaryDirectory(prefix='deco-remove-live-') as directory:
         return result
     def exists(kind, ref):
         return podman(kind, 'exists', '--', ref, check=False).returncode == 0
+    def deco(expected, *args):
+        result = subprocess.run([binary, '--project-dir', str(root), *args], capture_output=True, text=True, timeout=300, env=env)
+        assert result.returncode == expected, result
+        return result
+    def volume_config(name, volume):
+        # A long-running command, since Deco starts the image's own.
+        (root / '.deco/build/Containerfile').write_text('FROM ' + base_id + '\nCMD ["sleep", "infinity"]\n')
+        (root / '.deco/config.toml').write_text(
+            f'[project]\nname="{project}"\n[image]\nname="{image_name}"\n[container]\nname="{name}"\n'
+            f'[[mounts.volumes]]\nsource="{volume}"\ntarget="/data"\ntype="volume"\n')
+        deco(0, 'trust', '--yes')
+    def marker(present):
+        test = 'test -e /data/marker' if present else 'test ! -e /data/marker'
+        deco(0, 'exec', '--', 'sh', '-c', test)
+    def built():
+        if exists('image', image_name):
+            images.add(podman('image', 'inspect', '--format', '{{.Id}}', image_name).stdout.strip())
     try:
         iid = build()
         name,cid = create(); config(name)
@@ -82,11 +100,59 @@ with tempfile.TemporaryDirectory(prefix='deco-remove-live-') as directory:
         iid=build(); name,cid=create(False); config(name)
         remove(4,'--keep-image')
         assert exists('container',cid) and exists('image',iid)
+        # The volume checks build their own image with a long-running command.
+        podman('container','rm','--force','--',cid); podman('image','rm','--',iid)
+        # Named volumes: created with ownership labels, kept by refresh,
+        # emptied by refresh --volumes, kept by remove --keep-volumes and
+        # removed by remove.
+        volume = project + '-data'; volumes.append(volume)
+        name = project + '-volumes'; containers.append(name)
+        volume_config(name, volume)
+        deco(0, 'assemble'); built()
+        found = podman('volume', 'inspect', '--format', '{{json .Labels}}', '--', volume).stdout
+        for label in ('"dev.deco.managed":"true"', '"dev.deco.project":"' + project + '"'):
+            assert label in found, found
+        assert 'dev.deco.user-identity' not in found, found
+        deco(0, 'exec', '--', 'sh', '-c', 'touch /data/marker')
+        deco(0, 'refresh'); built(); marker(True)
+        # A volume another container uses is refused before anything changes.
+        other = project + '-other'
+        containers.append(podman('create', '--name', other, '--pull=never', '--label', 'dev.deco.managed=false',
+                                 '--volume', volume + ':/x', '--entrypoint', 'sleep', '--', base_id, '300').stdout.strip())
+        for args in (['remove'], ['refresh', '--volumes']):
+            result = deco(4, *args)
+            assert volume in result.stderr and other in result.stderr, result
+            assert exists('container', name) and exists('volume', volume)
+        marker(True)
+        podman('container', 'rm', '--', other)
+        result = deco(0, 'refresh', '--volumes'); built()
+        assert 'Removed volume ' + volume + ' (--volumes)' in result.stdout, result
+        marker(False)
+        assert 'dev.deco.managed' in podman('volume', 'inspect', '--format', '{{json .Labels}}', '--', volume).stdout
+        deco(0, 'exec', '--', 'sh', '-c', 'touch /data/marker')
+        result = deco(0, 'remove', '--keep-volumes', '--keep-image')
+        assert 'Volume removal skipped (--keep-volumes).' in result.stdout, result
+        assert not exists('container', name) and exists('volume', volume)
+        deco(0, 'assemble'); marker(True)
+        result = deco(0, 'remove')
+        assert 'Removed volume ' + volume in result.stdout, result
+        assert not exists('container', name) and not exists('volume', volume) and not exists('image', image_name)
+        # An existing volume without this project's labels is a conflict.
+        podman('volume', 'create', '--', volume)
+        result = deco(4, 'assemble')
+        assert volume in result.stderr, result
+        assert not exists('container', name)
+        result = deco(4, 'remove', '--keep-volumes')
+        assert volume in result.stderr and exists('volume', volume), result
     finally:
         failures=[]
         for cid in reversed(containers):
             if exists('container',cid):
                 result=podman('container','rm','--force','--',cid,check=False)
+                if result.returncode: failures.append(result.stderr)
+        for volume in volumes:
+            if exists('volume',volume):
+                result=podman('volume','rm','--force','--',volume,check=False)
                 if result.returncode: failures.append(result.stderr)
         for iid in images:
             if exists('image',iid):
