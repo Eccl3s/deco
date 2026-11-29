@@ -68,6 +68,14 @@ type namespaces = Config.Effective.namespaces
     so Podman's default applies. Like {!security} they come from the
     configuration rather than the existing container. *)
 
+type secret = {
+  name : string;
+  kind : string;  (** [mount] or [env]; reported as JSON [type]. *)
+  target : string option;  (** [None] when unset, so Podman's default applies. *)
+}
+(** A configured [[[container.secrets]]] entry. [uid], [gid] and [mode] are not
+    reported, and secret contents are never read. *)
+
 type environment = {
   variables : string list;
       (** Configured [[container.environment]] names, sorted; values are never
@@ -140,6 +148,7 @@ type report = {
   runtime : runtime;
   security : security;
   namespaces : namespaces;
+  secrets : secret list;
   environment : environment;
   protection : protection;
   mounts : mount list;
@@ -181,11 +190,12 @@ val render_json : report -> string
 
 val render_human : now:float -> ignored:string list list -> report -> string
 (** Labelled sections in the spec's order: Project, Trust, Podman, Image,
-    Container, Runtime, Security, Namespaces, Environment, Mounts, Network,
-    Ports, Hooks and Actions. Changed trust entries are listed under the Trust
-    section. Unknown values are ["-"], booleans are [yes] or [no], timestamps
-    are UTC with their age relative to [now] (see {!Timestamp.to_human}), each
-    incompatibility is listed, and an empty collection is [none]. A non-empty
-    [ignored] list of setting paths ends the report as in [deco validate]. Every
-    value is escaped with {!Terminal_text.escape}; the output has no styling and
-    ends with a newline. *)
+    Container, Runtime, Security, Namespaces, Environment, Secrets, Mounts,
+    Network, Ports, Hooks and Actions. Changed trust entries are listed under
+    the Trust section. Unknown values are ["-"], booleans are [yes] or [no],
+    timestamps are UTC with their age relative to [now] (see
+    {!Timestamp.to_human}), each incompatibility is listed, and an empty
+    collection is [none]. A non-empty [ignored] list of setting paths ends the
+    report as in [deco validate]. Every value is escaped with
+    {!Terminal_text.escape}; the output has no styling and ends with a newline.
+*)

@@ -307,6 +307,44 @@ let () =
   let ns_human = Info.render_human ~now:0. ~ignored:[] namespaced in
   assert (contains ns_human "\nNamespaces\n  PID:         host\n");
   assert (contains ns_human "  User:        nomap\n\nEnvironment\n");
+  (* Secrets report name, type and target only, in configured order. *)
+  let run, _ = fake (ok (container "running")) in
+  let with_secrets =
+    collect
+      ~loaded:
+        (load
+           "[project]\n\
+            name = 'example'\n\
+            [[container.secrets]]\n\
+            name = 'npmrc'\n\
+            target = '/home/dev/.npmrc'\n\
+            uid = 1000\n\
+            mode = '0400'\n\
+            [[container.secrets]]\n\
+            name = 'TOKEN'\n\
+            type = 'env'\n")
+      run
+  in
+  assert (
+    with_secrets.secrets
+    = [
+        { name = "npmrc"; kind = "mount"; target = Some "/home/dev/.npmrc" };
+        { name = "TOKEN"; kind = "env"; target = None };
+      ]);
+  let secrets_json = Info.render_json with_secrets in
+  if
+    not
+      (contains secrets_json
+         {|"secrets": [
+    { "name": "npmrc", "type": "mount", "target": "/home/dev/.npmrc" },
+    { "name": "TOKEN", "type": "env", "target": null }
+  ],|})
+  then failwith secrets_json;
+  assert (not (contains secrets_json "0400"));
+  let secrets_human = Info.render_human ~now:0. ~ignored:[] with_secrets in
+  assert (
+    contains secrets_human
+      "\nSecrets\n  npmrc (mount, /home/dev/.npmrc)\n  TOKEN (env)\n\n");
   (* Published ports keep configured order with defaults applied; JSON
      reports the bind address without brackets. *)
   let run, _ = fake (ok (container "running")) in
@@ -411,6 +449,7 @@ let () =
     "user": null
   },
   "environment": { "variables": [], "env_files": [] },
+  "secrets": [],
   "protection": { "deco": "not-applicable", "git": "not-applicable" },
   "mounts": [],
   "network": { "mode": null, "dns": [] },

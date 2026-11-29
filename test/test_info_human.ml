@@ -67,6 +67,11 @@ let () =
           cgroup = None;
           user = Some "nomap";
         };
+      secrets =
+        [
+          { name = "npmrc"; kind = "mount"; target = Some "/home/dev/.npmrc" };
+          { name = "TOKEN\x1b[2J"; kind = "env"; target = None };
+        ];
       environment =
         {
           variables = [ "NODE_ENV"; "TOKEN\x1b[2J" ];
@@ -167,6 +172,10 @@ Environment
   Variables:   NODE_ENV, TOKEN\x1b[2J
   Env files:   /project/.env, /host/shared.env
 
+Secrets
+  npmrc (mount, /home/dev/.npmrc)
+  TOKEN\x1b[2J (env)
+
 Mounts
   .deco:       protected
   .git:        unprotected
@@ -225,6 +234,7 @@ Actions
         };
       namespaces =
         { pid = None; ipc = None; uts = None; cgroup = None; user = None };
+      secrets = [];
       environment = { variables = []; env_files = [] };
       protection = { deco = "not-applicable"; git = "disabled" };
       mounts = [];
@@ -292,6 +302,9 @@ Namespaces
 Environment
   Variables:   none
   Env files:   none
+
+Secrets
+  none
 
 Mounts
   .deco:       not-applicable
