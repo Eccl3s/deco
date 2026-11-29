@@ -190,7 +190,8 @@ compatible as long as the configuration leaves them unset. The
 [container security options](#container-security-options), the
 [container namespaces](#container-namespaces), the
 [container environment](#container-environment), the
-[network mode, DNS servers and published ports](#container-network) and the
+[container secrets](#container-secrets) (names and options, not their values),
+the [network mode, DNS servers and published ports](#container-network) and the
 [workspace protection](#workspace-protection) mounts contribute; the other
 advanced settings planned for v0.4.0 will once they are applied. Env file contents do
 not contribute, so editing an env file never makes a container incompatible.
@@ -226,6 +227,7 @@ added capabilities and security options are flagged; dropped capabilities are
 listed), the configured namespace modes (`host`, `container:<id>` and
 `ns:<path>` are flagged), the environment variable names and env file paths (flagged when a
 file is outside the project; values and file contents are never shown), the
+secret names, types and targets (contents are never read), the
 network mode (flagged when it is `host`), DNS servers and published ports
 (flagged when bound to a non-loopback address), and
 the workspace mount (flagged when its source is outside the project) and its
@@ -463,6 +465,64 @@ incompatible until `deco refresh` recreates it (see
 [Create-time settings](#create-time-settings)). Editing an env file's contents
 does not, and the running container keeps the values it was created with;
 run `deco refresh` to pick up the change.
+
+### Container secrets
+
+`[[container.secrets]]` attaches existing Podman secrets to the container, as
+the v1 specification describes. Deco never creates, reads or prints a
+secret's contents; manage them with `podman secret`.
+
+```toml
+[[container.secrets]]
+name = "npmrc"                     # --secret=npmrc,type=mount,target=/home/dev/.npmrc,uid=1000,gid=1000,mode=0400
+target = "/home/dev/.npmrc"
+uid = 1000
+gid = 1000
+mode = "0400"
+
+[[container.secrets]]
+name = "github-token"              # --secret=github-token,type=env,target=GITHUB_TOKEN
+type = "env"
+target = "GITHUB_TOKEN"
+```
+
+- `name` is required and must not contain whitespace, `,` or `=`.
+- `type = "mount"` (the default) exposes the secret as a file: at
+  `/run/secrets/<name>` by default, at an absolute `target` path, or at
+  `/run/secrets/<target>` for a relative `target`. `uid`, `gid` and `mode`
+  (3 or 4 octal digits) set its owner and permissions; Podman's default is
+  root-owned and mode `0444`.
+- `type = "env"` exposes it as the environment variable named by `target`.
+  `uid`, `gid` and `mode` are rejected.
+
+Beyond the full v1 specification:
+
+- An absolute mount `target` must not contain `,`, which separates the options
+  of the `--secret` value; Podman would reject it when creating the container.
+- An `env` secret without a `target` is exposed under its `name`, so `name`
+  must then be a valid variable name (`[A-Za-z_][A-Za-z0-9_]*`). Podman sets
+  no variable at all for a name such as `github-token`, so Deco rejects it
+  and asks for a `target`.
+
+Podman reports a missing secret only when creating the container, after the
+image is built. Deco therefore checks with `podman secret exists` that every
+configured secret exists, in `assemble` when it will create a container and in
+`refresh` before rebuilding or removing anything, and stops with exit code 4,
+naming the missing secrets:
+
+```text
+deco: Secret npmrc does not exist; create it with podman secret create
+```
+
+`deco validate` does not run this check, since it never contacts Podman.
+
+Secrets are create-time settings: adding, removing or changing an entry makes
+an existing container incompatible until `deco refresh` recreates it. Only the
+entries are compared, not the values, so replacing a secret's value with
+`podman secret create --replace` does not make the container incompatible. A
+mount secret's file keeps the old value, even across restarts, until
+`deco refresh` recreates the container, whereas Podman gives each new
+`deco exec` or `deco shell` session an env secret's current value.
 
 ### Container network
 
@@ -1138,6 +1198,9 @@ Environment
   Variables:   NODE_ENV
   Env files:   /home/user/my-project/.env
 
+Secrets
+  npmrc (mount, /home/dev/.npmrc)
+
 Mounts
   .deco:       protected
   .git:        protected
@@ -1161,7 +1224,7 @@ Actions
   test
 
 Ignored planned settings (not applied yet):
-  container.secrets[0].name
+  mounts.volumes[0].target
 ```
 
 `State` is `running`, `stopped`, `paused`, or `unknown`, followed by Podman's
@@ -1227,6 +1290,9 @@ Use `--format json` (before or after the command) for a stable object:
     "variables": ["NODE_ENV"],
     "env_files": ["/home/user/my-project/.env"]
   },
+  "secrets": [
+    { "name": "npmrc", "type": "mount", "target": "/home/dev/.npmrc" }
+  ],
   "protection": { "deco": "protected", "git": "protected" },
   "mounts": [
     {
@@ -1290,7 +1356,10 @@ container created with different values is reported as incompatible.
 `namespaces` holds the configured [namespace modes](#container-namespaces) as
 written, each `null` when unset.
 `environment` lists the configured variable names, sorted, and the canonical
-env file paths in configured order; values are never reported. `protection`
+env file paths in configured order; values are never reported. Each `secrets`
+entry holds a configured [secret](#container-secrets)'s `name`, `type` and
+`target` (`null` when unset); its owner, mode and contents are never reported.
+`protection`
 and the `protected` mounts are described under
 [Workspace protection](#workspace-protection). `network` holds the configured
 `mode` and `dns` servers, the values Deco passes to `podman create`; `mode` is
@@ -1312,13 +1381,14 @@ review, which shows them so that you can see what you are approving.
 
 Only documented v1 keys are tolerated. Unknown keys, nested typos, wrong types,
 invalid TOML, and errors in implemented fields still fail. Planned fields receive
-structural/type checks only: semantic constraints such as mount targets,
-secret rules, and host path existence are deferred.
+structural/type checks only: semantic constraints such as mount targets and
+host path existence are deferred.
 
-Additional mounts and secrets remain inactive.
+Only `[[mounts.volumes]]` remains inactive.
 The [container security options](#container-security-options), the
 [container namespaces](#container-namespaces), the
-[container environment](#container-environment) and the
+[container environment](#container-environment), the
+[container secrets](#container-secrets) and the
 [network settings](#container-network) are applied. Planned tables can be
 written either inline (`volumes = [{ ... }]`) or as arrays of tables
 (`[[mounts.volumes]]`).

@@ -72,6 +72,20 @@ releases may change behaviour.
 - `deco info` reports the namespaces in a `Namespaces` section and a JSON
   `namespaces` object, and the `deco trust` review lists them, flagging
   `host`, `container:<id>` and `ns:<path>` modes.
+- Container secrets: `[[container.secrets]]` entries are validated and passed
+  to `podman create` as `--secret`, exposing existing Podman secrets as files
+  (`type = "mount"`, with `target`, `uid`, `gid` and `mode`) or environment
+  variables (`type = "env"`). Earlier releases accepted them but did not apply
+  them. Beyond the specification, an absolute mount `target` must not contain
+  `,`, and an `env` secret without `target` needs a `name` that is a valid
+  variable name, because Podman would otherwise set nothing. Entries, not
+  values, contribute to `dev.deco.create-digest`.
+- `assemble` (when creating a container) and `refresh` check that every
+  configured secret exists before building or removing anything, and stop
+  with exit code 4 naming the missing ones.
+- `deco info` reports each secret's name, type and target in a `Secrets`
+  section and a JSON `secrets` array, and the `deco trust` review lists them;
+  contents are never read or shown.
 - Published ports: `[[network.ports]]` entries are validated and passed to
   `podman create` as `--publish=BIND:HOST:CONTAINER/PROTOCOL`, binding to
   `127.0.0.1` over TCP unless configured otherwise. Ports must be in 1-65535,
@@ -116,6 +130,9 @@ releases may change behaviour.
   Ubuntu 22.04's 3.4, cannot use pasta: on such hosts, set
   `mode = "bridge"` or remove the key from `.deco/config.toml`, then approve
   the change with `deco trust`.
+- Containers whose configuration sets `[[container.secrets]]` are
+  incompatible until `deco refresh` recreates them with the secrets attached;
+  create the secrets with `podman secret create` first.
 - Containers whose configuration sets a `[container.namespaces]` mode are
   incompatible until `deco refresh` recreates them with it applied.
 - Containers whose configuration sets `[[network.ports]]` are incompatible
