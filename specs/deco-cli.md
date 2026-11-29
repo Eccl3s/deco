@@ -105,6 +105,8 @@ Some checks depend on the host's Podman, such as the cgroup controllers that `[c
 
 Commands must not partially apply an invalid configuration. In particular, `assemble` and `refresh` must complete validation before creating, rebuilding, or replacing any resources.
 
+Before building, creating, or replacing anything, `assemble` (when it will create a container) and `refresh` also check that every `[[container.secrets]]` entry names an existing Podman secret. A missing secret is host state rather than a configuration error, so it exits with code `4` and names the secret; `validate` does not check it.
+
 ### Configuration trust
 
 `assemble`, `refresh`, `start`, `stop`, `remove`, `exec`, `shell`, and `run`
@@ -546,6 +548,10 @@ JSON output has this shape:
     "variables": ["NODE_ENV"],
     "env_files": ["/home/user/my-project/.env"]
   },
+  "secrets": [
+    { "name": "npmrc", "type": "mount", "target": "/home/dev/.npmrc" },
+    { "name": "github-token", "type": "env", "target": "GITHUB_TOKEN" }
+  ],
   "resources": {
     "cpus": 2.5,
     "memory": "4g",
@@ -642,6 +648,11 @@ Configuration fields:
   configuration or `null` when unset, in which case the engine default
   applies. Like `security`, they come from the configuration; a container
   created with different modes is reported through `container.compatible`.
+- Each `secrets` entry reports a configured `[[container.secrets]]` entry's
+  `name`, `type`, and `target`, in configured order; `target` is `null` when
+  unset. `uid`, `gid`, and `mode` are not reported, and secret contents are
+  never read. Like `security`, they come from the configuration; a container
+  created with different secrets is reported through `container.compatible`.
 - `environment` reports the configured `[container.environment]` variable
   names, sorted, as `variables`, and the configured `container.env_files` as
   `env_files`: canonical host paths in configured order. Both are empty arrays
@@ -678,7 +689,7 @@ Configuration fields:
 - Each `ports` entry includes `host`, `container`, `protocol`, and `bind`.
 
 Human output presents the same information as labelled sections in this
-order: project, trust, Podman, image, container, runtime, security, namespaces, environment, resources, mounts,
+order: project, trust, Podman, image, container, runtime, security, namespaces, environment, secrets, resources, mounts,
 network, ports, hooks, and actions. The network section shows the mode and
 the DNS servers. The mounts section begins with the
 `protection` states and marks each protection mount as protected. Timestamps are shown in UTC together with a relative age, such as
