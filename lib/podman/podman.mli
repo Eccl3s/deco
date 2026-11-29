@@ -63,6 +63,12 @@ val inspect_image : ?run:runner -> string -> (image presence, error) result
 val inspect_container :
   ?run:runner -> string -> (container presence, error) result
 
+val secret_exists : ?run:runner -> string -> (bool, error) result
+(** Whether a Podman secret with this name exists, from [podman secret exists]:
+    exit [0] is [true] and [1] is [false]; any other result is [Runtime], and a
+    failure to launch Podman is [Unavailable]. The secret's contents are never
+    read. *)
+
 val message : Process.result -> string
 val decode_image : string -> (image, string) result
 val decode_container : string -> (container, string) result

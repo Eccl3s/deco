@@ -262,6 +262,16 @@ let run ?execute ?read_many
     inspect_container ~initial:true (command Container_inspect)
   in
   let* () = ready image container in
+  (* Podman reports a missing secret only when creating the container, after
+     a build; check before building anything. *)
+  let* () =
+    if Option.is_some container then Ok ()
+    else
+      match Container_runtime.check_secrets ~run:read loaded with
+      | Ok () -> Ok ()
+      | Error (Container_runtime.Conflict e) -> fail (Conflict e)
+      | Error (Container_runtime.Podman e) -> fail (Podman e)
+  in
   let* image = ensure_image image in
   (* A container that an earlier run created but never started still owes
      post_create. *)

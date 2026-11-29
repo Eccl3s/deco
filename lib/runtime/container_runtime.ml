@@ -269,6 +269,36 @@ let classify ~run = function
 
 type resource = Image of string | Container of string
 
+let check_secrets ?run (loaded : Config_loader.t) =
+  let names =
+    List.sort_uniq String.compare
+      (List.map
+         (fun (s : Config.Effective.secret) -> s.name)
+         loaded.effective.container.secrets)
+  in
+  let rec missing acc = function
+    | [] -> Ok (List.rev acc)
+    | name :: rest -> (
+        match Podman.secret_exists ?run name with
+        | Error e -> Error (Podman e)
+        | Ok true -> missing acc rest
+        | Ok false -> missing (name :: acc) rest)
+  in
+  match missing [] names with
+  | Error e -> Error e
+  | Ok [] -> Ok ()
+  | Ok [ name ] ->
+      Error
+        (Conflict
+           ("Secret " ^ Terminal_text.escape name
+          ^ " does not exist; create it with podman secret create"))
+  | Ok names ->
+      Error
+        (Conflict
+           ("Secrets "
+           ^ String.concat ", " (List.map Terminal_text.escape names)
+           ^ " do not exist; create them with podman secret create"))
+
 let verify_ownership (loaded : Config_loader.t) resource labels =
   match
     Ownership.verify ~project:loaded.effective.project.name

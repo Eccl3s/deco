@@ -369,3 +369,43 @@ let () =
       ]
   in
   assert (List.length (List.sort_uniq compare all) = List.length all)
+
+(* check_secrets asks Podman about each configured name once, in sorted order,
+   and names every missing one; with no secrets it runs nothing. *)
+let () =
+  let check ~existing text =
+    let asked = ref [] in
+    let run argv =
+      match argv with
+      | [ "podman"; "--remote=false"; "secret"; "exists"; "--"; name ] ->
+          asked := name :: !asked;
+          Ok
+            {
+              Process.status =
+                Unix.WEXITED (if List.mem name existing then 0 else 1);
+              stdout = "";
+              stderr = "";
+            }
+      | _ -> failwith (String.concat " " argv)
+    in
+    let result =
+      Container_runtime.check_secrets ~run (load ("project.name='x'\n" ^ text))
+    in
+    (result, List.rev !asked)
+  in
+  assert (check ~existing:[] "" = (Ok (), []));
+  let two =
+    "container.secrets=[{name='b'},{name='a',type='env',target='A'},{name='b',target='x'}]"
+  in
+  assert (check ~existing:[ "a"; "b" ] two = (Ok (), [ "a"; "b" ]));
+  assert (
+    check ~existing:[ "a" ] two
+    = ( Error
+          (Container_runtime.Conflict
+             "Secret b does not exist; create it with podman secret create"),
+        [ "a"; "b" ] ));
+  assert (
+    fst (check ~existing:[] two)
+    = Error
+        (Container_runtime.Conflict
+           "Secrets a, b do not exist; create them with podman secret create"))

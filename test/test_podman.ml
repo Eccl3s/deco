@@ -564,3 +564,25 @@ let () =
          { operation = "container inspect"; message = "capture: full" }) ->
       ()
   | _ -> failwith "Expected a runtime failure"
+
+(* podman secret exists: 0 is present, 1 absent, anything else an error. *)
+let () =
+  let run status =
+   fun argv ->
+    assert (
+      argv = [ "podman"; "--remote=false"; "secret"; "exists"; "--"; "npmrc" ]);
+    Ok (result status)
+  in
+  assert (Podman.secret_exists ~run:(run (Unix.WEXITED 0)) "npmrc" = Ok true);
+  assert (Podman.secret_exists ~run:(run (Unix.WEXITED 1)) "npmrc" = Ok false);
+  (match Podman.secret_exists ~run:(run (Unix.WEXITED 125)) "npmrc" with
+  | Error (Podman.Runtime { operation = "secret exists"; _ }) -> ()
+  | _ -> assert false);
+  match
+    Podman.secret_exists
+      ~run:(fun _ ->
+        Error { Process.operation = "launch"; message = "missing" })
+      "npmrc"
+  with
+  | Error (Podman.Unavailable _) -> ()
+  | _ -> assert false

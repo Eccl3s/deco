@@ -1014,4 +1014,21 @@ let () =
          "--secret=npmrc,type=mount,target=/home/dev/.npmrc,uid=1000,gid=1000,mode=0400 \
           \\\n")
   then failwith preview;
-  assert (contains "--secret=github-token,type=env,target=GITHUB_TOKEN \\\n")
+  assert (contains "--secret=github-token,type=env,target=GITHUB_TOKEN \\\n");
+  (* The preview lists the existence check, each name once. *)
+  if
+    not
+      (contains
+         "If the container is missing, check that each configured Podman \
+          secret exists before building; a missing secret stops assemble.\n\n\
+         \    podman --remote=false secret exists -- github-token\n\
+         \    podman --remote=false secret exists -- npmrc\n")
+  then failwith preview;
+  let _, plain = create "" in
+  assert (
+    let text = "secret exists" in
+    let rec loop i =
+      i + String.length text <= String.length plain
+      && (String.sub plain i (String.length text) = text || loop (i + 1))
+    in
+    not (loop 0))

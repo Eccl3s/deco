@@ -259,5 +259,11 @@ let () =
       assert (not (contains (plan "" keep_image) "--pid"));
       let text = plan "[[container.secrets]]\nname = 'npmrc'\n" keep_image in
       assert (contains text "--secret=npmrc,type=mount \\\n");
+      assert (
+        contains text
+          "   Check that each configured Podman secret exists; a missing \
+           secret is a conflict:\n\
+          \    podman --remote=false secret exists -- npmrc\n");
+      assert (not (contains (plan "" keep_image) "secret exists"));
       assert (not (contains (plan "" keep_image) "--secret")))
     [ false; true ]

@@ -7,6 +7,9 @@ type t = private {
   build : string list option;  (** [None] when keeping the image. *)
   create : Command_plan.argument list;
   start : Command_plan.argument list;
+  secrets : string list;
+      (** Configured secret names, checked with [podman secret exists] before
+          anything is built or removed. *)
   pre_stop : string option;
       (** The rendered [pre_stop] step from {!Remove_plan}; [None] when unset.
       *)

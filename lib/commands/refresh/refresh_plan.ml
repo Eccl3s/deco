@@ -7,6 +7,7 @@ type t = {
   build : string list option;
   create : Command_plan.argument list;
   start : Command_plan.argument list;
+  secrets : string list;
   pre_stop : string option;
   post_create : Command_plan.argument list option;
   post_start : Command_plan.argument list option;
@@ -36,6 +37,7 @@ let make (loaded : Config_loader.t) ~keep_image =
               build = (if keep_image then None else Some assemble.build);
               create = assemble.create;
               start;
+              secrets = assemble.secrets;
               pre_stop = remove.pre_stop;
               post_create = assemble.post_create;
               post_start = assemble.post_start;
@@ -51,10 +53,25 @@ let render plan =
     ^ ".\n\
       \   Verify project ownership of existing resources before changing \
        anything."
+    ^ (if plan.keep_image then
+         "\n   The image must already exist; a missing image is a conflict."
+       else "")
     ^
-    if plan.keep_image then
-      "\n   The image must already exist; a missing image is a conflict."
-    else ""
+    match plan.secrets with
+    | [] -> ""
+    | names ->
+        "\n\
+        \   Check that each configured Podman secret exists; a missing secret \
+         is a conflict:\n"
+        ^ String.concat "\n"
+            (List.map
+               (fun name ->
+                 "    "
+                 ^ Command_plan.render_command
+                     (List.map
+                        (fun s -> Command_plan.Literal s)
+                        (Podman_command.exists "secret" name)))
+               names)
   in
   let image =
     match plan.build with
