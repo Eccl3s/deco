@@ -320,6 +320,45 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
         assert podman('port','--',container).stdout.strip()==''
         with socket.socket() as probe:
             assert probe.connect_ex(('127.0.0.1',host_port))!=0
+        # Namespaces: host PID and UTS namespaces show the host's PID 1 and
+        # hostname. Podman cannot add its init to a shared PID namespace, so
+        # the container runs without one and still stops and starts.
+        config_path.write_text(originals[config_path].decode()
+            +'\n[container.namespaces]\npid = "host"\nuts = "host"\n')
+        result=deco('--project-dir',str(root),'validate')
+        assert 'Ignored planned settings' not in result.stdout,result.stdout
+        review=deco('--project-dir',str(root),'trust','--yes').stdout
+        flag='[joins a namespace outside the container]'
+        assert 'PID:            host  '+flag in review and 'UTS:            host  '+flag in review,review
+        result=in_container('true')
+        assert result.returncode==4 and 'run deco refresh' in result.stderr,result
+        result=deco('--project-dir',str(root),'refresh','--keep-image','--dry-run')
+        assert '--pid=host' in result.stdout and '--uts=host' in result.stdout and '--init' not in result.stdout,result.stdout
+        deco('--project-dir',str(root),'refresh','--keep-image')
+        assert running()
+        report=info('--project-dir',str(root))
+        assert report['namespaces']=={'pid':'host','ipc':None,'uts':'host','cgroup':None,'user':None},report
+        assert report['container']['compatible'] is True,report
+        modes=podman('container','inspect','--format','{{.HostConfig.PidMode}} {{.HostConfig.UTSMode}} {{.HostConfig.Init}}','--',container).stdout.split()
+        assert modes==['host','host','false'],modes
+        host_init=pathlib.Path('/proc/1/comm').read_text().strip()
+        host_name=pathlib.Path('/proc/sys/kernel/hostname').read_text().strip()
+        result=in_container('cat /proc/1/comm /proc/sys/kernel/hostname')
+        assert result.returncode==0 and result.stdout.split()==[host_init,host_name],result
+        deco('--project-dir',str(root),'stop')
+        assert not running()
+        deco('--project-dir',str(root),'start')
+        assert running() and info('--project-dir',str(root))['container']['compatible'] is True
+        # Restoring the original configuration brings back private namespaces
+        # and the init.
+        config_path.write_bytes(originals[config_path])
+        result=in_container('true')
+        assert result.returncode==4 and 'run deco refresh' in result.stderr,result
+        deco('--project-dir',str(root),'refresh','--keep-image')
+        modes=podman('container','inspect','--format','{{.HostConfig.PidMode}} {{.HostConfig.Init}}','--',container).stdout.split()
+        assert modes==['private','true'],modes
+        result=in_container('cat /proc/1/comm')
+        assert result.returncode==0 and result.stdout.strip()!=host_init,result
         # Lifecycle hooks: each appends its name to a marker in the workspace,
         # which the hooks see as their working directory.
         hook_names=['post_create','post_start','pre_enter','pre_stop']
