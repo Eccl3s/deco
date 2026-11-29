@@ -1109,8 +1109,9 @@ Use `deco exec --dry-run -- COMMAND` to preview without invoking Podman.
 ### Local runtime and SELinux detection
 
 Deco explicitly uses local Podman (`--remote=false`), ignoring implicit
-remote connection selection. Assemble and exec use a lightweight version check and resolves
-SELinux status only when it affects workspace relabel compatibility. It checks
+remote connection selection. Assemble and exec use a lightweight version check and resolve
+SELinux status only when it affects workspace relabel compatibility, including
+whether a relabel mismatch belongs among the reported incompatibilities. It checks
 local sysfs first and falls back to Podman info when the result is unknown.
 Permissive SELinux is treated as enabled. Detection is reused within one command
 invocation; ownership and compatibility checks still run on every invocation.

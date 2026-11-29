@@ -154,6 +154,11 @@ val check_compatibility :
   Podman.image ->
   Podman.container ->
   (unit, error) result
+(** {!compatibility} as a [Conflict], calling [selinux] only when the result
+    with SELinux enabled differs from the result with it disabled: whether the
+    container is compatible, or which mismatches are reported, then depends on
+    it. The reported list therefore never includes a relabel mismatch that only
+    an SELinux host would have. A failed [selinux] is [Podman]. *)
 
 val inspect_owned_container :
   ?run:Podman.runner ->
