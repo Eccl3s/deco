@@ -101,6 +101,22 @@ let render ~now (status : Trust.status) (loaded : Config_loader.t) =
                || String.starts_with ~prefix:"ns:" mode)
                "joins a namespace outside the container" (safe mode)))
         modes);
+  (* Limits restrict the container rather than weaken its isolation, so none
+     is flagged. *)
+  section false "Resources";
+  (match Config.Effective.configured_resources container.resources with
+  | [] -> line "  none"
+  | limits ->
+      List.iter
+        (fun (key, value) ->
+          field
+            (match key with
+            | "cpus" -> "CPUs"
+            | "memory" -> "Memory"
+            | "memory_swap" -> "Memory+swap"
+            | _ -> "PIDs")
+            (safe value))
+        limits);
   (* Names and paths only: values may be secrets, and env file contents are
      not part of the trust digest. *)
   section false "Environment";

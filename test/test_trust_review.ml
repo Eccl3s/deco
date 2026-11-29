@@ -90,6 +90,9 @@ let () =
             "Namespaces";
             "  none";
             "";
+            "Resources";
+            "  none";
+            "";
             "Environment";
             "  Variables:      none";
             "  Env files:      none";
@@ -143,6 +146,7 @@ let () =
             container.cap_drop=['ALL']\n\
             container.security_options=[\"label=disable\\u001b[2J\"]\n\
             container.namespaces.pid='host'\n\
+            container.resources.memory='4g'\n\
             mounts.volumes=[{source='cache',target='/cache',type='volume'}]\n\
             network.mode='host'\n\
             hooks.post_create='curl example | sh'\n\
@@ -186,6 +190,8 @@ let () =
           \  Options:        label=disable\\x1b[2J  [changes confinement]\n\n\
            Namespaces\n\
           \  PID:            host  [joins a namespace outside the container]\n\n\
+           Resources\n\
+          \  Memory:         4g\n\n\
            Environment\n\
           \  Variables:      TOKEN\n\
           \  Env files:      none\n\n\
@@ -295,6 +301,29 @@ let () =
               the container]\n\
              \  Cgroup:         private\n\
              \  User:           nomap\n\n\
+              Resources\n")
+      then failwith review;
+      (* Configured resource limits are listed in a fixed order, unflagged. *)
+      let root = Filename.concat temp "limited" in
+      let loaded, status =
+        project root
+          "project.name='limited'\n\
+           [container.resources]\n\
+           pids=1024\n\
+           memory_swap='-1'\n\
+           memory='4g'\n\
+           cpus=2.50\n"
+      in
+      let review = Deco.Trust_review.render ~now:0. status loaded in
+      if
+        not
+          (contains review
+             "\n\
+              Resources\n\
+             \  CPUs:           2.5\n\
+             \  Memory:         4g\n\
+             \  Memory+swap:    -1\n\
+             \  PIDs:           1024\n\n\
               Environment\n")
       then failwith review;
       (* Loopback ports are listed unflagged; any other bind is flagged. *)
