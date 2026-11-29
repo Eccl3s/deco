@@ -320,7 +320,9 @@ Otherwise, Deco prints a review to stdout containing:
 3. A security summary of the resolved configuration:
    - `container.privileged`, `container.devices`, `container.cap_add`,
      `container.cap_drop`, and `container.security_options`;
-   - every configured `[container.namespaces]` mode;
+   - every configured `[container.namespaces]` mode, flagging `host` and any
+     `container:<id>` or `ns:<path>` mode, because they join a namespace
+     outside the container;
    - every configured `[container.resources]` limit, listed without a flag
      because limits restrict the container rather than weaken its isolation;
    - `network.mode`, flagging `host`, and the `network.dns` servers;

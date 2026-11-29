@@ -535,6 +535,13 @@ JSON output has this shape:
     "cap_drop": ["ALL"],
     "security_options": []
   },
+  "namespaces": {
+    "pid": null,
+    "ipc": null,
+    "uts": null,
+    "cgroup": null,
+    "user": null
+  },
   "environment": {
     "variables": ["NODE_ENV"],
     "env_files": ["/home/user/my-project/.env"]
@@ -630,6 +637,11 @@ Configuration fields:
   configured order, empty when omitted. They come from the configuration, not
   from inspecting the container; an existing container created with different
   values is reported through `container.compatible`.
+- `namespaces` reports the configured `[container.namespaces]` modes, `pid`,
+  `ipc`, `uts`, `cgroup`, and `user`, each as the string written in the
+  configuration or `null` when unset, in which case the engine default
+  applies. Like `security`, they come from the configuration; a container
+  created with different modes is reported through `container.compatible`.
 - `environment` reports the configured `[container.environment]` variable
   names, sorted, as `variables`, and the configured `container.env_files` as
   `env_files`: canonical host paths in configured order. Both are empty arrays
@@ -666,7 +678,7 @@ Configuration fields:
 - Each `ports` entry includes `host`, `container`, `protocol`, and `bind`.
 
 Human output presents the same information as labelled sections in this
-order: project, trust, Podman, image, container, runtime, security, environment, resources, mounts,
+order: project, trust, Podman, image, container, runtime, security, namespaces, environment, resources, mounts,
 network, ports, hooks, and actions. The network section shows the mode and
 the DNS servers. The mounts section begins with the
 `protection` states and marks each protection mount as protected. Timestamps are shown in UTC together with a relative age, such as
