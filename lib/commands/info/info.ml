@@ -53,6 +53,7 @@ type mount = {
   protected : bool;
 }
 
+type volume = { name : string; exists : bool option; owned : bool option }
 type port = { host : int; container : int; protocol : string; bind : string }
 
 type trust = {
@@ -75,6 +76,7 @@ type report = {
   environment : environment;
   protection : protection;
   mounts : mount list;
+  volumes : volume list;
   network : network;
   ports : port list;
   hooks : string list;
@@ -92,6 +94,7 @@ type observed = {
   version : string;
   image : Podman.image option;
   container : Podman.container option;
+  volumes : (string * Podman.volume option) list;
   incompatibilities : string list option;
 }
 
@@ -110,6 +113,16 @@ let observe ~run ~probe (loaded : Config_loader.t) =
   let* image = Podman.inspect_image ~run reference in
   let* container = Podman.inspect_container ~run container_name in
   let image = present image and container = present container in
+  let* volumes =
+    List.fold_left
+      (fun acc name ->
+        let* acc = acc in
+        let* volume = Podman.inspect_volume ~run name in
+        Ok ((name, present volume) :: acc))
+      (Ok [])
+      (Config.Effective.named_volumes loaded.effective)
+  in
+  let volumes = List.rev volumes in
   let* incompatibilities =
     match (image, container) with
     | Some i, Some c when owned i.labels && owned c.labels ->
@@ -125,7 +138,7 @@ let observe ~run ~probe (loaded : Config_loader.t) =
           Ok (Some (if enabled then strict else relaxed))
     | _ -> Ok None
   in
-  Ok ({ version; image; container; incompatibilities }, owned)
+  Ok ({ version; image; container; volumes; incompatibilities }, owned)
 
 let build ~trust (loaded : Config_loader.t) observed =
   let e = loaded.effective in
@@ -327,6 +340,20 @@ let build ~trust (loaded : Config_loader.t) observed =
         git = protection_state loaded.host_paths.git_protection;
       };
     mounts;
+    volumes =
+      (match observed with
+      | None ->
+          List.map
+            (fun name -> { name; exists = None; owned = None })
+            (Config.Effective.named_volumes e)
+      | Some ({ volumes; _ }, owned) ->
+          List.map
+            (fun (name, volume) ->
+              match volume with
+              | None -> { name; exists = Some false; owned = None }
+              | Some (v : Podman.volume) ->
+                  { name; exists = Some true; owned = Some (owned v.labels) })
+            volumes);
     network =
       {
         mode = Option.map Config.Effective.network_mode_name e.network.mode;
@@ -354,11 +381,14 @@ let collect ?run ?read_many
   let result =
     let* run =
       Container_runtime.preflight ?run ?read_many
-        [
-          Podman_command.version_json;
-          Podman_command.inspect "image" reference;
-          Podman_command.inspect "container" loaded.effective.container.name;
-        ]
+        ([
+           Podman_command.version_json;
+           Podman_command.inspect "image" reference;
+           Podman_command.inspect "container" loaded.effective.container.name;
+         ]
+        @ List.map
+            (Podman_command.inspect "volume")
+            (Config.Effective.named_volumes loaded.effective))
     in
     match observe ~run ~probe loaded with
     | Error (Podman.Runtime _ as original) -> (
@@ -497,6 +527,17 @@ let render_json r =
                      ("protected", bool m.protected);
                    ])
                r.mounts) );
+        ( "volumes",
+          `List
+            (List.map
+               (fun (v : volume) ->
+                 `Assoc
+                   [
+                     ("name", str v.name);
+                     ("exists", opt bool v.exists);
+                     ("owned", opt bool v.owned);
+                   ])
+               r.volumes) );
         ( "network",
           `Assoc
             [ ("mode", opt str r.network.mode); ("dns", strings r.network.dns) ]
@@ -630,6 +671,16 @@ let render_human ~now ~ignored r =
             (safe m.relabel)
             (if m.protected then ", protected" else ""))
         mounts);
+  items "Volumes"
+    (fun (v : volume) ->
+      safe v.name ^ " ("
+      ^ (match (v.exists, v.owned) with
+        | None, _ -> "-"
+        | Some false, _ -> "missing"
+        | Some true, Some false -> "exists, not owned"
+        | Some true, _ -> "exists, owned")
+      ^ ")")
+    r.volumes;
   section false "Network";
   field "Mode"
     (match r.network.mode with Some m -> safe m | None -> "Podman default");

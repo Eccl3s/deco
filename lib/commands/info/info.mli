@@ -119,9 +119,18 @@ type mount = {
           workspace mount. *)
 }
 (** A mount Deco applies when it creates the container: the workspace, its
-    protection mounts, then each applied [[[mounts.volumes]]] entry in
-    configured order. Named volume entries are not applied yet and are not
-    listed. *)
+    protection mounts, then each [[[mounts.volumes]]] entry in configured order.
+*)
+
+type volume = {
+  name : string;
+  exists : bool option;  (** [None] when Podman is unavailable. *)
+  owned : bool option;
+      (** Whether the project's ownership labels are present; [None] when the
+          volume does not exist or Podman is unavailable. *)
+}
+(** A distinct named volume configured by a [type = "volume"] entry, sorted by
+    name ({!Config.Effective.named_volumes}). *)
 
 type port = {
   host : int;
@@ -158,6 +167,7 @@ type report = {
   environment : environment;
   protection : protection;
   mounts : mount list;
+  volumes : volume list;
   network : network;
   ports : port list;
   hooks : string list;
@@ -180,7 +190,8 @@ val collect :
   trust:Trust.status option ->
   Config_loader.t ->
   (report * string option, Podman.error) result
-(** Build the report. Podman's version and both inspections are batched like
+(** Build the report. Podman's version, the image and container inspections and
+    one inspection per named volume are batched like
     {!Container_runtime.preflight}; SELinux is detected only when it decides a
     mismatch, using [probe] for local status. When Podman is unavailable the
     result is still [Ok], with every Podman-derived field unknown and the reason
@@ -197,9 +208,9 @@ val render_json : report -> string
 val render_human : now:float -> ignored:string list list -> report -> string
 (** Labelled sections in the spec's order: Project, Trust, Podman, Image,
     Container, Runtime, Security, Namespaces, Environment, Secrets, Mounts,
-    Network, Ports, Hooks and Actions. Changed trust entries are listed under
-    the Trust section. Unknown values are ["-"], booleans are [yes] or [no],
-    timestamps are UTC with their age relative to [now] (see
+    Volumes, Network, Ports, Hooks and Actions. Changed trust entries are listed
+    under the Trust section. Unknown values are ["-"], booleans are [yes] or
+    [no], timestamps are UTC with their age relative to [now] (see
     {!Timestamp.to_human}), each incompatibility is listed, and an empty
     collection is [none]. A non-empty [ignored] list of setting paths ends the
     report as in [deco validate]. Every value is escaped with

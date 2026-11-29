@@ -105,6 +105,13 @@ let () =
           };
         ];
       protection = { deco = "protected"; git = "unprotected" };
+      volumes =
+        [
+          { name = "cache"; exists = Some true; owned = Some true };
+          { name = "data"; exists = Some false; owned = None };
+          { name = "foreign\x1b[2J"; exists = Some true; owned = Some false };
+          { name = "later"; exists = None; owned = None };
+        ];
       network = { mode = Some "pasta"; dns = [ "1.1.1.1"; "fe80::1\x1b[2J" ] };
       ports =
         [
@@ -191,6 +198,12 @@ Mounts
   /project/.deco -> /workspace/.deco (bind, read-only, relabel none, protected)
   - -> /tmp/build (tmpfs, read-write, relabel none)
 
+Volumes
+  cache (exists, owned)
+  data (missing)
+  foreign\x1b[2J (exists, not owned)
+  later (-)
+
 Network
   Mode:        pasta
   DNS:         1.1.1.1, fe80::1\x1b[2J
@@ -247,6 +260,7 @@ Actions
       environment = { variables = []; env_files = [] };
       protection = { deco = "not-applicable"; git = "disabled" };
       mounts = [];
+      volumes = [];
       network = { mode = None; dns = [] };
       ports = [];
       hooks = [];
@@ -318,6 +332,9 @@ Secrets
 Mounts
   .deco:       not-applicable
   .git:        disabled
+  none
+
+Volumes
   none
 
 Network

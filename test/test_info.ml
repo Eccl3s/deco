@@ -92,15 +92,23 @@ let () =
   let container_inspect =
     Podman_command.inspect "container" "example-dev-container"
   in
-  (* A fake Podman: inspections answer [image_result] and [container_result];
-     a failed inspection reports absence through [exists]. *)
+  (* A fake Podman: inspections answer [image_result], [container_result] and
+     [volumes] (each other volume is missing); a failed inspection reports
+     absence through [exists]. *)
   let fake ?(version = ok {|{"Client":{"Version":"5.7.0"}}|})
       ?(image_result = ok (image ())) ?(info = ok "{}") ?(probe_version = ok "")
-      container_result =
+      ?(volumes = []) container_result =
     let calls = ref [] in
     let run argv =
       calls := argv :: !calls;
+      let volume name = argv = Podman_command.inspect "volume" name in
+      let volume_exists name = argv = Podman_command.exists "volume" name in
       if argv = version_json then version
+      else if List.exists (fun (name, _) -> volume name) volumes then
+        snd (List.find (fun (name, _) -> volume name) volumes)
+      else if List.exists volume [ "cache"; "data"; "foreign" ] then missing
+      else if List.exists volume_exists [ "cache"; "data"; "foreign" ] then
+        ok ~status:(Unix.WEXITED 1) ""
       else if argv = image_inspect then image_result
       else if argv = container_inspect then container_result
       else if argv = Podman_command.exists "image" "example-dev-image:latest"
@@ -347,8 +355,8 @@ let () =
     contains secrets_human
       "\nSecrets\n  npmrc (mount, /home/dev/.npmrc)\n  TOKEN (env)\n\n");
   (* Applied mounts follow the workspace mounts in configured order: a bind
-     reports its canonical source, an image its reference, the others "-";
-     named volumes are not applied yet and are left out. *)
+     reports its canonical source, an image its reference, a named volume its
+     name, the others "-". *)
   let run, _ = fake (ok (container "running")) in
   let with_mounts =
     let loaded =
@@ -428,6 +436,101 @@ let () =
   let mounts_json = Info.render_json reported in
   assert (contains mounts_json {|"source": "-",|});
   assert (contains mounts_json {|"source": "cache",|});
+  (* Each distinct named volume is inspected, sorted by name: absent, owned
+     or foreign. *)
+  let volume_json project =
+    Yojson.Basic.to_string
+      (`List [ `Assoc [ ("Name", `String "v"); ("Labels", labels project) ] ])
+  in
+  let with_volumes =
+    load
+      "[project]\n\
+       name = 'example'\n\
+       [[mounts.volumes]]\n\
+       source = 'foreign'\n\
+       target = '/foreign'\n\
+       type = 'volume'\n\
+       [[mounts.volumes]]\n\
+       source = 'cache'\n\
+       target = '/cache'\n\
+       type = 'volume'\n\
+       [[mounts.volumes]]\n\
+       source = 'data'\n\
+       target = '/data'\n\
+       type = 'volume'\n\
+       [[mounts.volumes]]\n\
+       source = 'cache'\n\
+       target = '/cache2'\n\
+       type = 'volume'\n"
+  in
+  let with_volumes =
+    {
+      with_volumes with
+      host_paths =
+        {
+          with_volumes.host_paths with
+          volume_sources = [ None; None; None; None ];
+        };
+    }
+  in
+  let run, _ =
+    fake
+      ~volumes:
+        [
+          ("cache", ok (volume_json "example"));
+          ("foreign", ok (volume_json "other"));
+        ]
+      (ok (container "running"))
+  in
+  let batches = ref [] in
+  let read_many commands =
+    batches := commands :: !batches;
+    List.map run commands
+  in
+  let reported =
+    match
+      Info.collect ~run ~read_many ~probe:no_probe ~trust:None with_volumes
+    with
+    | Ok (report, None) -> report
+    | _ -> assert false
+  in
+  assert (
+    !batches
+    = [
+        [
+          version_json;
+          image_inspect;
+          container_inspect;
+          Podman_command.inspect "volume" "cache";
+          Podman_command.inspect "volume" "data";
+          Podman_command.inspect "volume" "foreign";
+        ];
+      ]);
+  assert (
+    reported.volumes
+    = [
+        { name = "cache"; exists = Some true; owned = Some true };
+        { name = "data"; exists = Some false; owned = None };
+        { name = "foreign"; exists = Some true; owned = Some false };
+      ]);
+  let volumes_json = Info.render_json reported in
+  assert (
+    contains volumes_json
+      {|  "volumes": [
+    { "name": "cache", "exists": true, "owned": true },
+    { "name": "data", "exists": false, "owned": null },
+    { "name": "foreign", "exists": true, "owned": false }
+  ],
+  "network": |});
+  let volumes_human = Info.render_human ~now:0. ~ignored:[] reported in
+  assert (
+    contains volumes_human
+      "\n\
+       Volumes\n\
+      \  cache (exists, owned)\n\
+      \  data (missing)\n\
+      \  foreign (exists, not owned)\n\n\
+       Network\n");
   (* Published ports keep configured order with defaults applied; JSON
      reports the bind address without brackets. *)
   let run, _ = fake (ok (container "running")) in
@@ -535,6 +638,7 @@ let () =
   "secrets": [],
   "protection": { "deco": "not-applicable", "git": "not-applicable" },
   "mounts": [],
+  "volumes": [],
   "network": { "mode": null, "dns": [] },
   "dns": [],
   "ports": [],
@@ -869,6 +973,21 @@ let () =
       Error { Process.operation = "launch"; message = "not found" };
       ok ~status:(Unix.WEXITED 125) "";
     ];
+  (* Without Podman, configured volumes are listed with unknown state. *)
+  let run, _ =
+    fake ~version:(ok ~status:(Unix.WEXITED 125) "") (ok (container "running"))
+  in
+  (match Info.collect ~run ~probe:no_probe ~trust:None with_volumes with
+  | Ok (r, Some _) ->
+      assert (
+        r.volumes
+        = List.map
+            (fun name -> { Info.name; exists = None; owned = None })
+            [ "cache"; "data"; "foreign" ]);
+      assert (
+        contains (Info.render_json r)
+          {|{ "name": "cache", "exists": null, "owned": null }|})
+  | _ -> assert false);
   (* A failed query that leaves Podman usable is an error. *)
   let failing =
     Ok { Process.status = Unix.WSIGNALED 9; stdout = ""; stderr = "" }
