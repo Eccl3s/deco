@@ -354,6 +354,57 @@ let () =
   assert (
     contains secrets_human
       "\nSecrets\n  npmrc (mount, /home/dev/.npmrc)\n  TOKEN (env)\n\n");
+  (* Resource limits come from the configuration: cpus as a number, an integer
+     when whole, sizes as written, and null when unset. *)
+  let run, _ = fake (ok (container "running")) in
+  let limited =
+    collect
+      ~loaded:
+        (load
+           "[project]\n\
+            name = 'example'\n\
+            [container.resources]\n\
+            cpus = 2.5\n\
+            memory = '4g'\n\
+            pids = 1024\n")
+      run
+  in
+  assert (
+    limited.resources
+    = {
+        cpus = Some 2.5;
+        memory = Some "4g";
+        memory_swap = None;
+        pids = Some 1024;
+      });
+  let limited_json = Info.render_json limited in
+  assert (
+    contains limited_json
+      {|  "resources": {
+    "cpus": 2.5,
+    "memory": "4g",
+    "memory_swap": null,
+    "pids": 1024
+  },
+  "protection"|});
+  let run, _ = fake (ok (container "running")) in
+  let whole =
+    collect
+      ~loaded:
+        (load "project.name = 'example'\ncontainer.resources.cpus = 2.0\n")
+      run
+  in
+  assert (contains (Info.render_json whole) {|"cpus": 2,|});
+  assert (
+    contains
+      (Info.render_human ~now:0. ~ignored:[] limited)
+      "\n\
+       Resources\n\
+      \  CPUs:        2.5\n\
+      \  Memory:      4g\n\
+      \  Memory+swap: -\n\
+      \  PIDs:        1024\n\n\
+       Mounts\n");
   (* Applied mounts follow the workspace mounts in configured order: a bind
      reports its canonical source, an image its reference, a named volume its
      name, the others "-". *)
@@ -636,6 +687,12 @@ let () =
   },
   "environment": { "variables": [], "env_files": [] },
   "secrets": [],
+  "resources": {
+    "cpus": null,
+    "memory": null,
+    "memory_swap": null,
+    "pids": null
+  },
   "protection": { "deco": "not-applicable", "git": "not-applicable" },
   "mounts": [],
   "volumes": [],
