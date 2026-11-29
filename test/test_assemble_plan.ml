@@ -704,7 +704,12 @@ let () =
   (match Assemble_plan.unprotected_git unprotected with
   | Some message ->
       assert (
-        String.starts_with ~prefix:"/project/.git is not a directory" message)
+        message
+        = "/project/.git is not a directory, so the Git directory it names is \
+           not mounted read-only and code in the container can change it if \
+           the workspace contains it. If it does, protect it with a read-only \
+           bind entry in [[mounts.volumes]] whose source is that directory, or \
+           set mounts.workspace.protect_git = false to accept this.")
   | None -> assert false);
   List.iter
     (fun git_protection ->

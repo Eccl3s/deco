@@ -62,7 +62,9 @@ val unprotected_git : Config_loader.t -> string option
 (** The warning, without the [deco:] prefix, that [assemble] and [refresh] write
     to stderr whenever they create a container (and their dry runs write) while
     [.git] is not a directory, so its Git directory is not protected; [None]
-    otherwise. The path is escaped for the terminal. *)
+    otherwise. It suggests a read-only [[mounts.volumes]] bind of the Git
+    directory and names the [protect_git = false] opt-out. The path is escaped
+    for the terminal. *)
 
 val resolve :
   image_id:string -> container_id:string -> argument list -> string list
