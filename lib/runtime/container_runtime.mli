@@ -18,7 +18,9 @@ val incompatibilities :
     are compared through the {!Create_settings.label} digest, reported last as
     one message that names [deco refresh]; a container without the label is
     treated as created with all of them unset, and a duplicated label is
-    reported. *)
+    reported. In image mode the container's user namespace must be Podman's
+    default unless [container.namespaces.user] is configured, in which case only
+    the digest compares it. *)
 
 val shell_label : string
 (** ["dev.deco.shell"]: the [container.shell] a container was created with,

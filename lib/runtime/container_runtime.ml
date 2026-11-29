@@ -15,9 +15,13 @@ let incompatibilities ?(selinux_enabled = true) (loaded : Config_loader.t)
     "Working directory differs";
   (match loaded.identity with
   | User_identity.Image ->
+      (* A configured user namespace is passed literally, and inspect reports
+         modes such as auto in their own forms, so it is compared through the
+         create-settings digest instead. *)
       check
         (c.user = image.user
-        && (c.userns = "" || c.userns = "private" || c.userns = "host"))
+        && (Option.is_some expected.container.namespaces.user
+           || c.userns = "" || c.userns = "private" || c.userns = "host"))
         "Image user strategy differs";
       check (Ownership.identity c.labels = Ok None) "Unexpected identity label"
   | Keep_id { name; container; _ } ->
