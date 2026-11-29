@@ -131,6 +131,20 @@ releases may change behaviour.
 - `deco info` reports each configured named volume's existence and ownership
   in a `Volumes` section and a JSON `volumes` array, and lists named volume
   mounts in `mounts`.
+- Resource limits: `[container.resources]` `cpus`, `memory`, `memory_swap`
+  and `pids` are validated and passed to `podman create` as `--cpus`,
+  `--memory`, `--memory-swap` and `--pids-limit`, and they contribute to
+  `dev.deco.create-digest`. Earlier releases rejected the table as unknown.
+- `assemble` and `refresh` ask `podman info` which cgroup controllers Podman
+  can use and, before building or creating anything, refuse with exit code 2
+  any limit whose controller is missing or unknown, every limit under
+  rootless Podman on cgroups v1, and `cpus` above the host's online CPUs.
+  Deco never drops a limit.
+- `deco validate` runs the same check when a limit is configured. When Podman
+  is unavailable it still validates the rest and notes on stderr that the
+  limits were not checked.
+- `deco info` reports the limits in a `Resources` section and a JSON
+  `resources` object, and the `deco trust` review lists them, unflagged.
 
 ### Changed
 
@@ -172,6 +186,10 @@ releases may change behaviour.
   or rename it first.
 - `deco remove` now removes owned named volumes and their contents; use
   `--keep-volumes` to keep them.
+- Adding `[container.resources]` limits makes existing containers
+  incompatible until `deco refresh` recreates them with the limits applied.
+  Rootless hosts often delegate only the `memory` and `pids` controllers, so
+  `cpus` may need `cpu` delegated to your user first.
 - Containers whose configuration sets `[[container.secrets]]` are
   incompatible until `deco refresh` recreates them with the secrets attached;
   create the secrets with `podman secret create` first.

@@ -189,13 +189,14 @@ label existed is treated as created with all of them unset, and it stays
 compatible as long as the configuration leaves them unset. The
 [container security options](#container-security-options), the
 [container namespaces](#container-namespaces), the
+[resource limits](#container-resources), the
 [container environment](#container-environment), the
 [container secrets](#container-secrets) (names and options, not their values),
 the [network mode, DNS servers and published ports](#container-network), the
 [additional mounts](#additional-mounts) (with canonical bind sources) and the
-[workspace protection](#workspace-protection) mounts contribute; the other
-advanced settings planned for v0.4.0 will once they are applied. Env file contents do
-not contribute, so editing an env file never makes a container incompatible.
+[workspace protection](#workspace-protection) mounts contribute. Env file
+contents do not contribute, so editing an env file never makes a container
+incompatible.
 
 ### Configuration trust
 
@@ -440,6 +441,63 @@ Unlike the full v1 specification:
 Namespaces are create-time settings: setting, changing or removing a mode
 makes an existing container incompatible until `deco refresh` recreates it.
 
+### Container resources
+
+`[container.resources]` limits what the container may use, as the v1
+specification describes:
+
+```toml
+[container.resources]
+cpus = 2.5                         # --cpus=2.5
+memory = "4g"                      # --memory=4g
+memory_swap = "6g"                 # --memory-swap=6g
+pids = 1024                        # --pids-limit=1024
+```
+
+| Key | Type | Flag | Cgroup controller |
+| --- | --- | --- | --- |
+| `cpus` | integer or float | `--cpus` | `cpu` |
+| `memory` | string | `--memory` | `memory` |
+| `memory_swap` | string | `--memory-swap` | `memory` |
+| `pids` | integer | `--pids-limit` | `pids` |
+
+Every key is optional, and an unset key passes no flag, so Podman's default
+applies; Deco imposes no limits of its own. `cpus` must be greater than 0 and
+may be fractional; it is passed as the shortest decimal that means the same
+value, so `2.0` becomes `--cpus=2`. `memory` and `memory_swap` are a positive
+integer without leading zeros, optionally followed by `b`, `k`, `m` or `g` (in
+either case; no suffix means bytes), and are passed as written.
+`memory_swap` is the combined limit of memory and swap: it requires `memory`,
+must not be smaller than it, and may be `"-1"` for unlimited swap. `pids` must
+be a positive integer.
+
+Podman can apply a limit only through its cgroup controller, and rootless
+Podman only on cgroups v2 with the controller delegated to your user. Before
+building or creating anything, `assemble` and `refresh` ask `podman info`
+which controllers Podman can use, and refuse with exit code 2, naming each
+limit, when one is missing, when the controllers are unknown, when rootless
+Podman runs on cgroups v1, or when `cpus` exceeds the host's online CPUs. Deco
+never drops a limit and continues:
+
+```text
+deco: container.resources.cpus requires the cpu cgroup controller, which Podman cannot use on this host
+```
+
+`deco validate` runs the same check when a limit is configured; when Podman is
+unavailable it still validates everything else and notes on stderr that the
+limits were not checked. Many systemd hosts delegate only `memory` and `pids`
+to user sessions. To delegate `cpu` too, add a drop-in such as
+`/etc/systemd/system/user@.service.d/delegate.conf` containing
+`[Service]` and `Delegate=cpu cpuset io memory pids`, then log in again;
+`podman info` lists the delegated controllers under `cgroupControllers`.
+
+The limits appear in `--dry-run` previews, in the `Resources` section of
+`deco info` (and its JSON `resources` object), and, unflagged, in the
+`deco trust` review. They are create-time settings: setting, changing or
+removing a limit makes an existing container incompatible until
+`deco refresh` recreates it. Sizes are compared as written, so changing
+`"4g"` to `"4096m"` also needs a refresh.
+
 ### Container environment
 
 `[container.environment]` sets environment variables in the container, and
@@ -524,7 +582,8 @@ naming the missing secrets:
 deco: Secret npmrc does not exist; create it with podman secret create
 ```
 
-`deco validate` does not run this check, since it never contacts Podman.
+`deco validate` does not run this check; it contacts Podman only for
+[resource limits](#container-resources).
 
 Secrets are create-time settings: adding, removing or changing an entry makes
 an existing container incompatible until `deco refresh` recreates it. Only the
@@ -1323,6 +1382,12 @@ Environment
 Secrets
   npmrc (mount, /home/dev/.npmrc)
 
+Resources
+  CPUs:        2
+  Memory:      4g
+  Memory+swap: -
+  PIDs:        1024
+
 Mounts
   .deco:       protected
   .git:        protected
@@ -1416,6 +1481,7 @@ Use `--format json` (before or after the command) for a stable object:
   "secrets": [
     { "name": "npmrc", "type": "mount", "target": "/home/dev/.npmrc" }
   ],
+  "resources": { "cpus": 2, "memory": "4g", "memory_swap": null, "pids": 1024 },
   "protection": { "deco": "protected", "git": "protected" },
   "mounts": [
     {
@@ -1493,6 +1559,9 @@ written, each `null` when unset.
 env file paths in configured order; values are never reported. Each `secrets`
 entry holds a configured [secret](#container-secrets)'s `name`, `type` and
 `target` (`null` when unset); its owner, mode and contents are never reported.
+`resources` holds the configured [resource limits](#container-resources), each
+`null` when unset: `cpus` and `pids` as numbers (`cpus` an integer when whole)
+and the sizes as written.
 `protection`
 and the `protected` mounts are described under
 [Workspace protection](#workspace-protection). `network` holds the configured
@@ -1524,14 +1593,10 @@ Every [mount type](#additional-mounts), including
 [named volumes](#named-volumes), is applied, and so are the
 [container security options](#container-security-options), the
 [container namespaces](#container-namespaces), the
+[resource limits](#container-resources), the
 [container environment](#container-environment), the
 [container secrets](#container-secrets) and the
 [network settings](#container-network).
-
-`[container.resources]` (CPU, memory, swap and process limits) is specified
-in v1 but is not one of the planned fields that are accepted yet. Until it is
-implemented, any key in it is rejected as an unknown key, and neither
-`deco info` nor the `deco trust` review reports a `resources` section.
 
 This compatibility policy lasts until each setting is implemented; the v1
 specification continues to describe the behavior expected from future releases.
