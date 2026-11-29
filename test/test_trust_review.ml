@@ -200,11 +200,8 @@ let () =
            Mounts\n";
           "  Workspace:      " ^ outside
           ^ " -> /workspace (read-write)  [outside the project]\n";
-          "\n\
-           Planned settings (accepted, not applied by this version)\n\
-          \  mounts.volumes[0].source = \"cache\"\n\
-          \  mounts.volumes[0].target = \"/cache\"\n\
-          \  mounts.volumes[0].type = \"volume\"\n";
+          "  Volumes:        cache -> /cache (volume, read-write)\n";
+          "\nPlanned settings (accepted, not applied by this version)\n  none\n";
           "\n\
            Hooks\n\
           \  post_create = curl example | sh\n\

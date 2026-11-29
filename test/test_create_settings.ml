@@ -546,10 +546,14 @@ let () =
   let digest ?sources text = Create_settings.of_loaded (load ?sources text) in
   assert (fields "mounts.volumes=[]" = []);
   assert (
-    fields "mounts.volumes=[{source='cache',target='/c',type='volume'}]" = []);
+    fields "mounts.volumes=[{source='cache',target='/c',type='volume'}]"
+    = [
+        ( "mounts.volumes",
+          prefixed [ "type=volume,source=cache,destination=/c" ] );
+      ]);
   assert (
     fields
-      ~sources:[ Some "/home/u/.ssh"; None ]
+      ~sources:[ Some "/home/u/.ssh"; None; None ]
       "mounts.volumes=[{source='~/.ssh',target='/s',readonly=true},\n\
       \  {source='cache',target='/c',type='volume'},\n\
       \  {target='/t',type='tmpfs'}]"
@@ -558,6 +562,7 @@ let () =
           prefixed
             [
               "type=bind,source=/home/u/.ssh,destination=/s,ro=true";
+              "type=volume,source=cache,destination=/c";
               "type=tmpfs,destination=/t";
             ] );
       ]);

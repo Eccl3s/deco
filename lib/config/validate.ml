@@ -5,6 +5,11 @@ type error = Diagnostic.t = { path : string list; message : string }
 let ascii_letter = function 'a' .. 'z' | 'A' .. 'Z' -> true | _ -> false
 let digit = function '0' .. '9' -> true | _ -> false
 let name_char c = ascii_letter c || digit c || List.mem c [ '.'; '_'; '-' ]
+
+(* [A-Za-z0-9][A-Za-z0-9_.-]*, Podman's form of volume names. *)
+let volume_name s =
+  s <> "" && (ascii_letter s.[0] || digit s.[0]) && String.for_all name_char s
+
 let error_to_string = Diagnostic.to_string
 let valid_id n = n >= 0 && Int64.of_int n <= 4294967294L
 
@@ -380,6 +385,10 @@ let check (config : Config_types.t) =
                    then
                      error (path "source")
                        "Expected an image reference without whitespace"
+                   else if kind = Volume_mount && not (volume_name source) then
+                     error (path "source")
+                       "Expected a volume name of letters, digits, '_', '.' \
+                        and '-', starting with a letter or digit"
              | false, _ -> ());
              if no_comma "target" v.target then
                container_path (path "target") v.target;

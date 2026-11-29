@@ -337,10 +337,6 @@ let from_string_with_ignored input =
             chown = field p f "chown" boolean;
           }
         in
-        (* Named volumes are not applied yet, so report their keys as
-           ignored planned settings. *)
-        if kind = Some Volume_mount then
-          ignored := !ignored @ List.map (fun (key, _) -> p @ [ key ]) f;
         Option.map entry target)
   in
   let mounts =
@@ -412,35 +408,12 @@ let from_string_with_ignored input =
 
 let from_string input = Result.map fst (from_string_with_ignored input)
 
-(* The keys of [type = "volume"] mount entries, which decode but are not
-   applied yet, with their values. *)
-let named_volume_settings tree =
-  match Otoml.find_opt tree Fun.id [ "mounts"; "volumes" ] with
-  | Some (Otoml.TomlArray rows | Otoml.TomlTableArray rows) ->
-      List.concat
-        (List.mapi
-           (fun index row ->
-             match row with
-             | (Otoml.TomlTable fields | Otoml.TomlInlineTable fields)
-               when List.assoc_opt "type" fields
-                    = Some (Otoml.TomlString "volume") ->
-                 List.map
-                   (fun (key, value) ->
-                     ( [ "mounts"; Printf.sprintf "volumes[%d]" index; key ],
-                       Planned.render value ))
-                   fields
-             | _ -> [])
-           rows)
-  | _ -> []
-
 let planned_settings input =
   match parse input with
   | Error _ -> []
   | Ok tree ->
       let _, planned, _ = Planned.strip tree in
-      List.sort_uniq
-        (fun (a, _) (b, _) -> compare a b)
-        (planned @ named_volume_settings tree)
+      List.sort_uniq (fun (a, _) (b, _) -> compare a b) planned
 
 let project_name input =
   match parse input with

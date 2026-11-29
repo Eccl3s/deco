@@ -377,7 +377,7 @@ let () =
       host_paths =
         {
           loaded.host_paths with
-          volume_sources = [ Some "/home/user/.ssh"; None; None ];
+          volume_sources = [ Some "/home/user/.ssh"; None; None; None ];
         };
     }
   in
@@ -391,6 +391,14 @@ let () =
           kind = "bind";
           readonly = true;
           relabel = "private";
+          protected = false;
+        };
+        {
+          source = "cache";
+          target = "/cache";
+          kind = "volume";
+          readonly = false;
+          relabel = "none";
           protected = false;
         };
         {
@@ -414,11 +422,12 @@ let () =
   assert (
     contains mounts_human
       "  /home/user/.ssh -> /home/dev/.ssh (bind, read-only, relabel private)\n\
+      \  cache -> /cache (volume, read-write, relabel none)\n\
       \  alpine -> /opt/alpine (image, read-only, relabel none)\n\
       \  - -> /tmp/build (tmpfs, read-write, relabel none)\n");
   let mounts_json = Info.render_json reported in
   assert (contains mounts_json {|"source": "-",|});
-  assert (not (contains mounts_json "/cache"));
+  assert (contains mounts_json {|"source": "cache",|});
   (* Published ports keep configured order with defaults applied; JSON
      reports the bind address without brackets. *)
   let run, _ = fake (ok (container "running")) in

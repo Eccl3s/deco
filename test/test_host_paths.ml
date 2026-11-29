@@ -258,7 +258,7 @@ let () =
               \  {source='alpine',target='/e',type='image'},\n\
               \  {source='env-link',target='/f',readonly=true}]"))
           .volume_sources
-        = [ Some env; Some external_dir; None; None; Some env ]);
+        = [ Some env; None; Some external_dir; None; None; Some env ]);
       let es =
         bad
           (with_volumes

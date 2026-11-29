@@ -85,12 +85,13 @@ type network = {
 
 type volume = {
   index : int;
-      (** Position in the configured [[[mounts.volumes]]] array, counting named
-          volume entries, for diagnostics such as [mounts.volumes[2].source]. *)
+      (** Position in the configured [[[mounts.volumes]]] array, for diagnostics
+          such as [mounts.volumes[2].source]. *)
   source : string option;
-      (** As configured; bind sources are resolved later by [Host_paths]. *)
+      (** As configured; bind sources are resolved later by [Host_paths]. For a
+          named volume, the volume name. *)
   target : string;
-  kind : Config_types.mount_type;  (** Never [Volume_mount] in this version. *)
+  kind : Config_types.mount_type;
   readonly : bool;
       (** Defaults to [true] for image mounts, [false] otherwise. *)
   relabel : Config_types.relabel;  (** [No_relabel] unless a bind sets it. *)
@@ -106,8 +107,7 @@ type volume = {
 type mounts = {
   workspace : workspace option;
   volumes : volume list;
-      (** The applied [[[mounts.volumes]]] entries in configured order: every
-          type except ["volume"], whose named volumes are not applied yet. *)
+      (** The [[[mounts.volumes]]] entries in configured order. *)
 }
 
 type hooks = Config_types.hooks = {
@@ -153,12 +153,17 @@ val secret_value : secret -> string
     [NAME,type=TYPE[,target=T][,uid=N][,gid=N][,mode=M]], with only the
     configured options. It names the secret; it never contains its contents. *)
 
+val named_volumes : t -> string list
+(** The distinct named volumes configured by [type = "volume"] entries, sorted
+    by name: the volumes Deco creates, verifies and removes. *)
+
 val mount_type_name : Config_types.mount_type -> string
 (** ["bind"], ["volume"], ["image"], ["tmpfs"] or ["devpts"]. *)
 
 val mount_value : volume -> source:string option -> string
 (** The [podman create --mount] value, with only the configured options:
     [type=bind,source=S,destination=T[,ro=true][,relabel=shared|private]],
+    [type=volume,source=NAME,destination=T[,ro=true]],
     [type=image,source=I,destination=T[,subpath=P][,rw=true]] (image mounts are
     read-only unless [rw=true]),
     [type=tmpfs,destination=T[,tmpfs-size=N][,tmpfs-mode=M][,ro=true][,U=true]]

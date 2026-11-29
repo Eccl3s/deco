@@ -1096,7 +1096,7 @@ let () =
     \  {source='alpine',target='/opt/alpine',type='image'}]"
   in
   let configured =
-    loaded ~volume_sources:[ Some "/home/user/.ssh"; None; None ] text
+    loaded ~volume_sources:[ Some "/home/user/.ssh"; None; None; None ] text
   in
   assert (
     mounts (create configured)
@@ -1104,6 +1104,7 @@ let () =
         "/project:/workspace";
         "type=bind,source=/project/.deco,destination=/workspace/.deco,ro=true";
         "type=bind,source=/home/user/.ssh,destination=/home/dev/.ssh,ro=true";
+        "type=volume,source=cache,destination=/cache";
         "type=tmpfs,destination=/tmp/build,tmpfs-mode=1777";
         "type=image,source=alpine,destination=/opt/alpine";
       ]);
@@ -1119,7 +1120,7 @@ let () =
     contains
       "--mount \
        type=bind,source=/home/user/.ssh,destination=/home/dev/.ssh,ro=true \\\n");
-  assert (not (contains "/cache"));
+  assert (contains "--mount type=volume,source=cache,destination=/cache \\\n");
   (* The image mount's source is checked before building. *)
   assert (
     contains

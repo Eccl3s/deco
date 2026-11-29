@@ -267,8 +267,7 @@ let () =
         "github-token,type=env,target=GITHUB_TOKEN";
       ])
 
-(* Applied mounts default by type, leave named volumes out, and render one
-   --mount value each. *)
+(* Mounts default by type and render one --mount value each. *)
 let () =
   assert ((resolve (decode "")).mounts.volumes = []);
   let volumes =
@@ -287,10 +286,10 @@ let () =
   in
   assert (
     List.map (fun (v : Config.Effective.volume) -> v.target) volumes
-    = [ "/home/dev/.ssh"; "/src"; "/i"; "/j"; "/t"; "/dev/pts2" ]);
+    = [ "/home/dev/.ssh"; "/cache"; "/src"; "/i"; "/j"; "/t"; "/dev/pts2" ]);
   assert (
     List.map (fun (v : Config.Effective.volume) -> v.readonly) volumes
-    = [ true; false; true; false; true; false ]);
+    = [ true; false; false; true; false; true; false ]);
   assert (
     List.map
       (fun v ->
@@ -302,9 +301,24 @@ let () =
       volumes
     = [
         "type=bind,source=/host//home/dev/.ssh,destination=/home/dev/.ssh,ro=true,relabel=private";
+        "type=volume,source=cache,destination=/cache";
         "type=bind,source=/host//src,destination=/src";
         "type=image,source=alpine,destination=/i,subpath=/etc";
         "type=image,source=alpine,destination=/j,rw=true";
         "type=tmpfs,destination=/t,tmpfs-size=1048576,tmpfs-mode=1777,ro=true,U=true";
         "type=devpts,destination=/dev/pts2,uid=0,gid=5,mode=620,max=10";
       ])
+
+(* Named volumes are listed once each, sorted by name. *)
+let () =
+  assert (Config.Effective.named_volumes (resolve (decode "")) = []);
+  assert (
+    Config.Effective.named_volumes
+      (resolve
+         (decode
+            "mounts.volumes=[{source='zeta',target='/z',type='volume'},\n\
+            \  {source='alpha',target='/a',type='volume'},\n\
+            \  {source='zeta',target='/z2',type='volume',readonly=true},\n\
+            \  {source='src',target='/src'},\n\
+            \  {source='alpine',target='/i',type='image'}]"))
+    = [ "alpha"; "zeta" ])
