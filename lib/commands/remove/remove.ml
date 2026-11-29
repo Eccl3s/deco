@@ -1,8 +1,13 @@
-type mutation = Stop_container | Remove_container | Remove_image
+type mutation =
+  | Stop_container
+  | Remove_container
+  | Remove_volume
+  | Remove_image
 
 type outcome = {
   stopped : bool;
   container_removed : bool;
+  volumes_removed : string list;
   image_removed : bool;
 }
 
@@ -16,7 +21,8 @@ type cause =
 
 type error = { cause : cause; completed : mutation list }
 
-let run ?run ?read_many ?(hooks = true) ?hook ?warn loaded ~keep_image =
+let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?hook ?warn
+    loaded ~keep_image =
   let injected_run = run in
   let run = Option.value ~default:(fun argv -> Process.run argv) run in
   let completed = ref [] in
@@ -41,7 +47,7 @@ let run ?run ?read_many ?(hooks = true) ?hook ?warn loaded ~keep_image =
     | Ok r -> fail (Runtime (Podman.message r))
   in
   let* plan =
-    match Remove_plan.make ~hooks loaded ~keep_image with
+    match Remove_plan.make ~hooks ~keep_volumes loaded ~keep_image with
     | Ok p -> Ok p
     | Error e -> fail (Planning e)
   in
@@ -65,6 +71,29 @@ let run ?run ?read_many ?(hooks = true) ?hook ?warn loaded ~keep_image =
   let* initial_image =
     if keep_image then Ok Podman.Absent
     else owned (Container_runtime.inspect_owned_image ~run:initial_run loaded)
+  in
+  (* Every named volume must be missing or owned; those to remove must not be
+     used by any container but the project container, which is removed
+     first. *)
+  let* existing_volumes =
+    owned (Container_runtime.inspect_owned_volumes ~run loaded)
+  in
+  let volumes_to_remove =
+    if keep_volumes then []
+    else
+      List.filter_map
+        (function
+          | name, Podman.Present _ -> Some name | _, Podman.Absent -> None)
+        existing_volumes
+  in
+  let* () =
+    owned
+      (Container_runtime.check_volume_users ~run
+         ~except:
+           (match initial_container with
+           | Podman.Present (c : Podman.container) -> [ c.id ]
+           | Absent -> [])
+         volumes_to_remove)
   in
   let* stopped, container_removed =
     match initial_container with
@@ -111,6 +140,17 @@ let run ?run ?read_many ?(hooks = true) ?hook ?warn loaded ~keep_image =
               | Podman.Absent -> Ok (stopped, true)
               | Present _ -> fail (Runtime "Container remains after removal")))
   in
+  let* volumes_removed =
+    List.fold_left
+      (fun acc name ->
+        let* removed = acc in
+        let* () = mutate Remove_volume (Podman_command.remove_volume name) in
+        match Podman.inspect_volume ~run name with
+        | Ok Podman.Absent -> Ok (removed @ [ name ])
+        | Ok (Podman.Present _) -> fail (Runtime "Volume remains after removal")
+        | Error e -> fail (Podman e))
+      (Ok []) volumes_to_remove
+  in
   let* image_removed =
     match initial_image with
     | Podman.Absent -> Ok false
@@ -143,4 +183,4 @@ let run ?run ?read_many ?(hooks = true) ?hook ?warn loaded ~keep_image =
                 | Podman.Absent -> Ok true
                 | Present _ -> fail (Runtime "Image remains after removal")))
   in
-  Ok { stopped; container_removed; image_removed }
+  Ok { stopped; container_removed; volumes_removed; image_removed }

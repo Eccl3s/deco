@@ -103,7 +103,7 @@ let () =
           [ "rm" ];
           [ "remove"; "unexpected" ];
           [ "remove"; "--force" ];
-          [ "remove"; "--keep-volumes" ];
+          [ "remove"; "--keep-volumes=yes" ];
           [ "remove"; "--project-dir"; "/nonexistent/deco" ];
         ];
       let help, _ = run [ "--help" ] 0 in
@@ -117,6 +117,7 @@ let () =
           [ "remove"; "-d" ];
           [ "--project-dir"; temp; "remove"; "--dry-run" ];
           [ "remove"; "--project-dir"; temp; "-d" ];
+          [ "remove"; "--keep-volumes"; "-d" ];
         ];
       let preview, _ =
         run ~path:"/nonexistent" [ "remove"; "-d"; "--keep-image" ] 0

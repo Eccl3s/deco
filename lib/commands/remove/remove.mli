@@ -1,8 +1,13 @@
-type mutation = Stop_container | Remove_container | Remove_image
+type mutation =
+  | Stop_container
+  | Remove_container
+  | Remove_volume
+  | Remove_image
 
 type outcome = {
   stopped : bool;
   container_removed : bool;
+  volumes_removed : string list;
   image_removed : bool;
 }
 
@@ -23,6 +28,7 @@ val run :
   ?run:Podman.runner ->
   ?read_many:(string list list -> (Process.result, Process.error) result list) ->
   ?hooks:bool ->
+  ?keep_volumes:bool ->
   ?hook:Hook.runner ->
   ?warn:(string -> unit) ->
   Config_loader.t ->
@@ -32,4 +38,10 @@ val run :
     {!Stop.run}, which runs [pre_stop] unless [hooks] is false; a failed hook
     prevents the removal. No force, rollback, or output. [read_many] batches
     initial version and selected resource inspections only. All later reads and
-    mutations remain sequential and fresh. *)
+    mutations remain sequential and fresh.
+
+    Every configured named volume must be missing or owned. Unless
+    [keep_volumes] ([--keep-volumes], default [false]), no container but the
+    project container may use an existing one; both are checked before anything
+    changes. The existing volumes are then removed after the container and
+    before the image, each verified absent, and listed in [volumes_removed]. *)

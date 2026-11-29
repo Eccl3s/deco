@@ -151,7 +151,10 @@ let run ?execute ?read_many ?probe ?hook ?warn
     match container with
     | Podman.Absent -> Ok (false, false)
     | Present _ -> (
-        match Remove.run ~run:capture ?hook ?warn loaded ~keep_image:true with
+        match
+          Remove.run ~run:capture ?hook ?warn ~keep_volumes:true loaded
+            ~keep_image:true
+        with
         | Ok outcome ->
             if outcome.stopped then record Stop_container;
             if outcome.container_removed then record Remove_container;
@@ -161,7 +164,7 @@ let run ?execute ?read_many ?probe ?hook ?warn
               (function
                 | Remove.Stop_container -> record Stop_container
                 | Remove_container -> record Remove_container
-                | Remove_image -> ())
+                | Remove_volume | Remove_image -> ())
               error.completed;
             fail
               (match error.cause with
