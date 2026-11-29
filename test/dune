@@ -56,6 +56,7 @@
   test_stop_cli
   test_start_cli
   test_info_cli
+  test_validate_cli
   test_remove_cli
   test_refresh_cli
   test_list_cli
@@ -194,6 +195,14 @@
  (name test_project_cli)
  (modules test_project_cli)
  (libraries unix yojson)
+ (deps ../bin/deco.exe)
+ (action
+  (run %{test} %{exe:../bin/deco.exe})))
+
+(test
+ (name test_validate_cli)
+ (modules test_validate_cli)
+ (libraries unix)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
