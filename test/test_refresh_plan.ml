@@ -256,5 +256,8 @@ let () =
       assert (not (contains (plan "" keep_image) "--publish"));
       let text = plan "[container.namespaces]\npid = 'host'\n" keep_image in
       assert (contains text "--pid=host \\\n");
-      assert (not (contains (plan "" keep_image) "--pid")))
+      assert (not (contains (plan "" keep_image) "--pid"));
+      let text = plan "[[container.secrets]]\nname = 'npmrc'\n" keep_image in
+      assert (contains text "--secret=npmrc,type=mount \\\n");
+      assert (not (contains (plan "" keep_image) "--secret")))
     [ false; true ]

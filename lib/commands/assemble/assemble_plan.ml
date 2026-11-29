@@ -218,6 +218,9 @@ let make (loaded : Config_loader.t) =
                 (* Validation rejects this in keep-id mode, whose own --userns
                    is in user_create. *)
                 ("--userns", Option.to_list c.container.namespaces.user);
+                (* Names and options only; Podman supplies the contents. *)
+                ( "--secret",
+                  List.map Config.Effective.secret_value c.container.secrets );
                 ( "--network",
                   Option.to_list
                     (Option.map Config.Effective.network_mode_name
