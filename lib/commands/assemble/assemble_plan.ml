@@ -198,6 +198,27 @@ let make (loaded : Config_loader.t) =
                 paths.protected)
     | _ -> Error "Workspace configuration and resolved paths disagree"
   in
+  (* After the workspace and its protection mounts, in configured order; bind
+     mounts use their canonical sources, which may differ from the configured
+     ones that validation checked. *)
+  let mount =
+    Result.bind mount (fun workspace ->
+        if List.length c.mounts.volumes <> List.length paths.volume_sources then
+          Error "Mount configuration and resolved paths disagree"
+        else if
+          List.exists
+            (function Some s -> String.contains s ',' | None -> false)
+            paths.volume_sources
+        then Error "Bind mount sources cannot contain commas"
+        else
+          Ok
+            (workspace
+            @ List.concat
+                (List.map2
+                   (fun volume source ->
+                     [ "--mount"; Config.Effective.mount_value volume ~source ])
+                   c.mounts.volumes paths.volume_sources)))
+  in
   match mount with
   | Error e -> Error e
   | Ok mount ->

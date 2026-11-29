@@ -228,7 +228,10 @@ let () =
             protected = [];
             deco_protection = Not_applicable;
             git_protection = Not_applicable;
-            volume_sources = [];
+            volume_sources =
+              List.map
+                (fun _ -> None)
+                (Result.get_ok (Config.Resolve.apply source)).mounts.volumes;
           };
         identity = User_identity.Image;
       }
@@ -268,5 +271,10 @@ let () =
            secret is a conflict:\n\
           \    podman --remote=false secret exists -- npmrc\n");
       assert (not (contains (plan "" keep_image) "secret exists"));
-      assert (not (contains (plan "" keep_image) "--secret")))
+      assert (not (contains (plan "" keep_image) "--secret"));
+      let text =
+        plan "[[mounts.volumes]]\ntarget = '/tmp/t'\ntype = 'tmpfs'\n"
+          keep_image
+      in
+      assert (contains text "--mount type=tmpfs,destination=/tmp/t \\\n"))
     [ false; true ]

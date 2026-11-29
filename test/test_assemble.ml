@@ -53,6 +53,50 @@ let () =
   in
   assert (Assemble.compatibility loaded image c = Ok ());
   assert (Container_runtime.incompatibilities loaded image c = []);
+  (* Without a workspace, only bind mounts at configured volume targets are
+     expected; Podman reports devpts mounts as bind mounts too. The volumes
+     themselves are compared through the create-settings digest. *)
+  let with_volumes text =
+    let source =
+      Result.get_ok
+        (Config.Decode.from_string ("project.name='example'\n" ^ text))
+    in
+    let effective = Result.get_ok (Config.Resolve.apply source) in
+    {
+      loaded with
+      effective;
+      host_paths =
+        {
+          loaded.host_paths with
+          volume_sources = List.map (fun _ -> None) effective.mounts.volumes;
+        };
+    }
+  in
+  let bind destination : Podman.mount =
+    { kind = "bind"; source = "/x"; destination; options = [] }
+  in
+  let mounted = { c with mounts = [ bind "/data"; bind "/dev/pts2" ] } in
+  assert (
+    Container_runtime.incompatibilities loaded image mounted
+    = [ "Unexpected bind mount" ]);
+  let configured =
+    with_volumes
+      "mounts.volumes=[{source='/srv',target='/data/'},\n\
+      \  {target='/dev/pts2',type='devpts'}]"
+  in
+  let compared =
+    {
+      mounted with
+      labels =
+        mounted.labels
+        @ [ (Create_settings.label, Create_settings.of_loaded configured) ];
+    }
+  in
+  assert (Container_runtime.incompatibilities configured image compared = []);
+  assert (
+    Container_runtime.incompatibilities configured image
+      { compared with mounts = compared.mounts @ [ bind "/other" ] }
+    = [ "Unexpected bind mount" ]);
   (* In a shared PID namespace Podman cannot add its init, so the container
      must run without it; a private one still requires it. *)
   let with_pid pid =

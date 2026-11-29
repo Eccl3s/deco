@@ -49,8 +49,24 @@ let incompatibilities ?(selinux_enabled = true) (loaded : Config_loader.t)
         "User namespace mapping differs or cannot be verified");
   (match (expected.mounts.workspace, loaded.host_paths.workspace_source) with
   | None, None ->
+      (* Configured mounts are compared through the create-settings digest;
+         Podman reports devpts mounts as bind mounts too. *)
+      let rec trim s =
+        let n = String.length s in
+        if n > 1 && s.[n - 1] = '/' then trim (String.sub s 0 (n - 1)) else s
+      in
+      let configured =
+        List.map
+          (fun (v : Config.Effective.volume) -> trim v.target)
+          expected.mounts.volumes
+      in
       check
-        (not (List.exists (fun (m : Podman.mount) -> m.kind = "bind") c.mounts))
+        (not
+           (List.exists
+              (fun (m : Podman.mount) ->
+                m.kind = "bind"
+                && not (List.mem (trim m.destination) configured))
+              c.mounts))
         "Unexpected bind mount"
   | Some w, Some source -> (
       let matches =

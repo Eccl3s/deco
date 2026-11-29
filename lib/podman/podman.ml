@@ -117,7 +117,9 @@ let mount json =
     kind = string (field "Type" json);
     source = string (field "Source" json);
     destination = string (field "Destination" json);
-    options = List.map string (list (field "Options" json));
+    (* Podman reports image mounts with "Options": null. *)
+    options =
+      optional "Options" [] (fun value -> List.map string (list value)) json;
   }
 
 let container json =
