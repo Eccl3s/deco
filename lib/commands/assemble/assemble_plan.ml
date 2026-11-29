@@ -170,8 +170,9 @@ let unprotected_git (loaded : Config_loader.t) =
         (Terminal_text.escape (Filename.concat loaded.project.root ".git")
         ^ " is not a directory, so the Git directory it names is not mounted \
            read-only and code in the container can change it if the workspace \
-           contains it. Set mounts.workspace.protect_git = false to accept \
-           this.")
+           contains it. If it does, protect it with a read-only bind entry in \
+           [[mounts.volumes]] whose source is that directory, or set \
+           mounts.workspace.protect_git = false to accept this.")
   | Protected | Disabled | Not_applicable -> None
 
 let make (loaded : Config_loader.t) =

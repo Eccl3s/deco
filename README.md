@@ -37,8 +37,9 @@ below describe the planned workflow.
 Validate an existing project with `deco validate` or select one explicitly with
 `deco --project-dir PATH validate` (the option also works after the command).
 Use `deco --help` for details and `deco --version` for the development version.
-Validation checks configuration, defaults, host paths and identity without Podman
-(unless the project is selected with `--project`; see below). Runtime
+Validation checks configuration, defaults, host paths and identity without Podman,
+unless the project is selected with `--project` (see below) or
+[resource limits](#container-resources) are configured. Runtime
 compatibility, namespace feasibility, and image account/executable checks remain
 deferred; this is not full v1 validation conformance. Errors go to stderr with
 exit code 2; success identifies the config path on stdout with exit code 0.
@@ -227,7 +228,8 @@ settings, build argument names, the image, the container name, shell, workdir
 and user mode, the container security options (privileged mode, devices,
 added capabilities and security options are flagged; dropped capabilities are
 listed), the configured namespace modes (`host`, `container:<id>` and
-`ns:<path>` are flagged), the environment variable names and env file paths (flagged when a
+`ns:<path>` are flagged), the [resource limits](#container-resources)
+(unflagged), the environment variable names and env file paths (flagged when a
 file is outside the project; values and file contents are never shown), the
 secret names, types and targets (contents are never read), the
 network mode (flagged when it is `host`), DNS servers and published ports
@@ -235,9 +237,9 @@ network mode (flagged when it is `host`), DNS servers and published ports
 the workspace mount (flagged when its source is outside the project), its
 [protection](#workspace-protection) (flagged when `.git` is left writable), and
 the [additional mounts](#additional-mounts) (bind mounts outside the project
-are flagged, noting read-write ones).
-Planned settings that are accepted but not applied yet are listed with their
-values.
+are flagged, noting read-write ones; named volumes are listed by name).
+Settings that are accepted but not applied yet are listed with their values;
+this release has none.
 
 - `-y`/`--yes` approves without asking. Outside a terminal, `deco trust`
   refuses without `--yes` (exit 2), so scripts and CI must approve
@@ -696,11 +698,13 @@ Deco checks `<project root>/.git` only, and never reads Git files. When `.git`
 is a file, as in a linked worktree or a submodule checkout, nothing is mounted
 for it: `assemble` and `refresh` (and their dry runs) warn on stderr each time
 they create the container, and `deco info` and the `deco trust` review report
-it as `unprotected`. Setting `protect_git = false` silences the warning. Unlike
-the specification, the warning does not yet suggest protecting the Git
-directory with a read-only `[[mounts.volumes]]` bind entry, because additional
-mounts are not applied yet; for the same reason, the rule that a volume target
-must not lie inside a protected path is not checked yet.
+it as `unprotected`. When the Git directory the file names is inside the
+workspace, protect it with a read-only bind entry in
+[`[[mounts.volumes]]`](#additional-mounts) whose `source` is that directory and
+whose `target` is its path in the container; the warning suggests this, and
+setting `protect_git = false` silences it. A mount whose target is at or under
+a protected path is refused, since it would replace that path's read-only
+mount.
 
 `deco info` reports the states in its `Mounts` section and the JSON
 `protection` object (`deco` is `protected` or `not-applicable`; `git` is
@@ -1037,24 +1041,22 @@ are rejected.
 Generated configuration explicitly selects keep-id and a workspace at
 `/workspace`; UID/GID keys are omitted. Init performs no host identity lookup,
 build-argument generation, image builds, or Podman operations. Generated
-configuration preserves template settings unchanged. Recognized planned
-settings are accepted and structurally checked but not applied. `deco validate`
-lists ignored key paths without values; other commands do not report them.
-Acceptance is not full v1 validation or implementation of those features.
+configuration preserves template settings unchanged, and every setting the
+templates use is applied (see
+[Planned configuration compatibility](#planned-configuration-compatibility)).
 
 Each built-in template consists of `<name>.toml` and `<name>.Containerfile`
 in `lib/templates`, embedded at build time. Init substitutes `{{project_name}}`,
 `{{image_name}}`, and `{{container_name}}` in the TOML, preserving other text.
 These tokens belong inside quoted TOML values. Containerfiles remain unchanged;
-init never strips planned settings from generated TOML. Missing partners and
+init never strips settings from generated TOML. Missing partners and
 unknown or unterminated placeholders fail the embedding build.
 
 ### Assemble a supported configuration
 
 `deco assemble` builds a missing image, creates a missing container, and starts
 it. Compatible running containers are reused. Configuration must validate first;
-all eight built-in templates are accepted,
-with recognized planned settings ignored as described below.
+all eight built-in templates are accepted unchanged.
 For a minimal supported setup, use `.deco/config.toml`:
 
 ```toml
@@ -1580,16 +1582,8 @@ volume does not exist. In human output each is shown as `exists, owned`,
 ### Planned configuration compatibility
 
 All eight built-in templates can be initialized, validated, and previewed without
-editing their files. `deco validate` prints ignored paths under
-`Ignored planned settings (not applied yet):` on stdout and succeeds;
-`deco info` ends its human report with the same list. Other commands silently
-ignore those settings. Values are not printed, except in the `deco trust`
-review, which shows them so that you can see what you are approving.
-
-Only documented v1 keys are tolerated. Unknown keys, nested typos, wrong types,
-invalid TOML, and errors in implemented fields still fail.
-
-Every [mount type](#additional-mounts), including
+editing their files, and no setting is currently accepted but ignored. Every
+[mount type](#additional-mounts), including
 [named volumes](#named-volumes), is applied, and so are the
 [container security options](#container-security-options), the
 [container namespaces](#container-namespaces), the
@@ -1598,8 +1592,17 @@ Every [mount type](#additional-mounts), including
 [container secrets](#container-secrets) and the
 [network settings](#container-network).
 
-This compatibility policy lasts until each setting is implemented; the v1
-specification continues to describe the behavior expected from future releases.
+Only documented v1 keys are tolerated. Unknown keys, nested typos, wrong types,
+invalid TOML, and errors in implemented fields still fail.
+
+When a later release documents a v1 setting before applying it, that setting
+will be accepted, structurally checked and ignored: `deco validate` will list
+its path under `Ignored planned settings (not applied yet):` on stdout and
+succeed, `deco info` will end its human report with the same list, and other
+commands will ignore it silently. Values are not printed, except in the
+`deco trust` review, which shows them so that you can see what you are
+approving. The v1 specification continues to describe the behaviour expected
+from future releases.
 
 Run the opt-in default-template workflow check with:
 

@@ -7,6 +7,14 @@ releases may change behaviour.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
+Advanced configuration: the settings earlier releases accepted but ignored
+are now applied, covering networking and published ports, additional mounts
+and Deco-owned named volumes, the environment and secrets, security options
+and namespaces, together with new resource limits, and `.deco/` and `.git`
+are mounted read-only in the container by default.
+
 ### Added
 
 - Deco labels the containers it creates with `dev.deco.create-digest`, a hash
@@ -44,7 +52,8 @@ releases may change behaviour.
   mounted read-only over the workspace, so code in the container cannot change
   the approved configuration or plant Git hooks and configuration that run on
   the host. When `.git` is a file (a linked worktree or submodule), `assemble`
-  and `refresh` warn instead. The protection mounts contribute to
+  and `refresh` warn instead, suggesting a read-only `[[mounts.volumes]]` bind
+  of the Git directory. The protection mounts contribute to
   `dev.deco.create-digest`.
 - `deco info` reports workspace protection in its `Mounts` section and a JSON
   `protection` object, and marks protection mounts with `protected`; the
@@ -78,8 +87,7 @@ releases may change behaviour.
   accepted them but did not apply them. Bind sources expand `~`, resolve from
   the project root and must exist; their canonical paths, like every entry,
   contribute to `dev.deco.create-digest`. A mount at or under a protected
-  workspace path is rejected. Named volumes (`type = "volume"`) are validated
-  but still not applied.
+  workspace path is rejected.
 - `assemble` (when creating a container) and `refresh` check that every image
   used by an image mount exists locally, other than the project image, and
   stop with exit code 4 naming the missing ones; Deco never pulls mount
@@ -161,46 +169,41 @@ releases may change behaviour.
   images while installing packages with `apt-get`, and now use Debian trixie.
 - The podman template no longer sets `cap_add`, which its base image's
   `io.containers.capabilities` label made Podman unable to apply.
-- Planned settings written as arrays of tables, such as `[[network.ports]]`,
-  `[[mounts.volumes]]` and `[[container.secrets]]`, are accepted. They were
-  rejected as "Incorrect type for planned setting", so only the inline form
-  worked, and uncommenting a template's example failed validation.
+- Arrays of tables, such as `[[network.ports]]`, `[[mounts.volumes]]` and
+  `[[container.secrets]]`, are accepted. Earlier releases rejected them as
+  "Incorrect type for planned setting", so only the inline form worked, and
+  uncommenting a template's example failed validation.
 
 ### Upgrade notes
 
-- Containers created from the templates, or from any configuration that sets
-  a security option, are now incompatible until `deco refresh` recreates them
-  with the options applied. The same holds for configurations that set
-  `[container.environment]` or `container.env_files`, including those
-  generated from the `python` template.
-- Containers created from the templates, or from any configuration that sets
-  `network.mode` or `network.dns`, are incompatible until `deco refresh`
-  recreates them with the network applied. Podman older than 4.4, such as
-  Ubuntu 22.04's 3.4, cannot use pasta: on such hosts, set
-  `mode = "bridge"` or remove the key from `.deco/config.toml`, then approve
-  the change with `deco trust`.
-- Containers whose configuration sets `[[mounts.volumes]]` entries, including
-  named volumes, are incompatible until `deco refresh` recreates them with the
-  mounts applied. The refresh creates the named volumes empty; Deco refuses a
-  volume of the same name that already exists without its labels, so remove
-  or rename it first.
+- Most settings this release applies are create-time settings, recorded in
+  `dev.deco.create-digest`. A container whose configuration sets one becomes
+  incompatible, and lifecycle commands exit 4, until `deco refresh` recreates
+  it with the setting applied. Any edit under `.deco/` also needs
+  `deco trust` again. In particular:
+  - Every container with a workspace needs a refresh to gain the read-only
+    `.deco/` (and `.git`) mounts. Inside the container, Git commands that
+    write to the repository, such as `git commit`, then fail; run them on the
+    host or set `mounts.workspace.protect_git = false`.
+  - Containers created from the templates need a refresh for their
+    `cap_drop = ["ALL"]` and `network.mode = "pasta"`, and the `python`
+    template's for its environment. Podman older than 4.4, such as Ubuntu
+    22.04's 3.4, cannot use pasta: on such hosts, set `mode = "bridge"` or
+    remove the key from `.deco/config.toml`, then approve the change with
+    `deco trust`.
+  - Configurations that set security options, `[container.environment]` or
+    `container.env_files`, `network.mode` or `network.dns`,
+    `[[network.ports]]`, `[container.namespaces]`, `[[container.secrets]]`,
+    `[[mounts.volumes]]` or `[container.resources]` need a refresh too.
+    Create secrets with `podman secret create` first.
+- Named volumes are created empty by the refresh. Deco refuses a volume of the
+  same name that already exists without its labels, so remove or rename it
+  first.
 - `deco remove` now removes owned named volumes and their contents; use
   `--keep-volumes` to keep them.
-- Adding `[container.resources]` limits makes existing containers
-  incompatible until `deco refresh` recreates them with the limits applied.
-  Rootless hosts often delegate only the `memory` and `pids` controllers, so
-  `cpus` may need `cpu` delegated to your user first.
-- Containers whose configuration sets `[[container.secrets]]` are
-  incompatible until `deco refresh` recreates them with the secrets attached;
-  create the secrets with `podman secret create` first.
-- Containers whose configuration sets a `[container.namespaces]` mode are
-  incompatible until `deco refresh` recreates them with it applied.
-- Containers whose configuration sets `[[network.ports]]` are incompatible
-  until `deco refresh` recreates them with the ports published.
-- Every container with a workspace is now incompatible until `deco refresh`
-  recreates it with the read-only `.deco/` (and `.git`) mounts. Inside the
-  container, Git commands that write to the repository, such as `git commit`,
-  now fail; run them on the host or set `mounts.workspace.protect_git = false`.
+- Rootless hosts often delegate only the `memory` and `pids` cgroup
+  controllers, so a `cpus` limit may need `cpu` delegated to your user first;
+  `assemble`, `refresh` and `validate` refuse it otherwise.
 - Projects generated from earlier templates keep their old files:
   - podman: remove `cap_add` from `.deco/config.toml`, or `assemble` refuses it.
   - go and rust: set `BASE_VARIANT = "trixie"` in `[build.args]`.
@@ -342,7 +345,8 @@ First release: working project-local development containers in Podman.
   ignored, and `deco validate` lists them.
 - Signed source archives and a Linux x86_64 binary for each release.
 
-[Unreleased]: https://github.com/Eccl3s/deco/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Eccl3s/deco/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Eccl3s/deco/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Eccl3s/deco/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Eccl3s/deco/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Eccl3s/deco/releases/tag/v0.1.0
