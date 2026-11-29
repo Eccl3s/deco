@@ -28,6 +28,7 @@ type t = {
   create : argument list;
   steps : step list;
   secrets : string list;
+  image_sources : string list;
   post_create : argument list option;
   post_start : argument list option;
 }
@@ -49,19 +50,25 @@ let render t =
   in
   let steps =
     [
-      (match t.secrets with
-      | [] -> "Check for an existing Deco project environment.\n"
-      | names ->
+      (match (t.secrets, t.image_sources) with
+      | [], [] -> "Check for an existing Deco project environment.\n"
+      | secrets, images ->
           "Check for an existing Deco project environment. If the container is \
-           missing, check that each configured Podman secret exists before \
-           building; a missing secret stops assemble.\n\n"
+           missing, check that each "
+          ^ (match (secrets, images) with
+            | _ :: _, [] -> "configured Podman secret exists"
+            | [], _ -> "image used by an image mount exists locally"
+            | _ ->
+                "configured Podman secret and each image used by an image \
+                 mount exists")
+          ^ " before building; a missing one stops assemble.\n\n"
           ^ String.concat "\n"
               (List.map
-                 (fun name ->
+                 (fun (kind, name) ->
                    "    "
-                   ^ render_command
-                       (literals (Podman_command.exists "secret" name)))
-                 names)
+                   ^ render_command (literals (Podman_command.exists kind name)))
+                 (List.map (fun n -> ("secret", n)) secrets
+                 @ List.map (fun n -> ("image", n)) images))
           ^ "\n");
       "Build image " ^ t.image_name ^ " if missing.\n\n"
       ^ render_multiline (command Build)
@@ -351,6 +358,7 @@ let make (loaded : Config_loader.t) =
                 (List.map
                    (fun (s : Config.Effective.secret) -> s.name)
                    c.container.secrets);
+            image_sources = Container_runtime.image_mount_sources loaded;
             post_create = Hook.command loaded Hook.Post_create;
             post_start = Hook.command loaded Hook.Post_start;
           }

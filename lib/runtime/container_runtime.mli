@@ -32,6 +32,18 @@ val capabilities_label : string
     the label's list out of the bounding set, so a root process silently lacks
     them and a non-root process fails to start. *)
 
+val image_mount_sources : Config_loader.t -> string list
+(** The sources of the applied image mounts, sorted and without duplicates,
+    leaving out the project image, which [assemble] and [refresh] build when it
+    is missing. The project image is matched as written, with or without a
+    [localhost/] prefix, and without its tag when the tag is [latest]. *)
+
+val check_image_sources :
+  ?run:Podman.runner -> Config_loader.t -> (unit, error) result
+(** Check with {!Podman.image_exists} that every {!image_mount_sources} entry
+    exists locally. No command runs when there is none. Missing images are one
+    [Conflict] naming them, escaped. *)
+
 val check_secrets :
   ?run:Podman.runner -> Config_loader.t -> (unit, error) result
 (** Check with {!Podman.secret_exists} that every configured

@@ -87,9 +87,10 @@ let run ?execute ?read_many ?probe ?hook ?warn
               --keep-image")
     | Absent | Present _ -> Ok ()
   in
-  (* The replacement needs every secret; check before building or removing
-     anything. *)
+  (* The replacement needs every secret and image mount source; check before
+     building or removing anything. *)
   let* () = owned (Container_runtime.check_secrets ~run:capture loaded) in
+  let* () = owned (Container_runtime.check_image_sources ~run:capture loaded) in
   (* Build first: the old container keeps running, and a failed build leaves
      it unchanged. [image] becomes the image the replacement will use. *)
   let* image =

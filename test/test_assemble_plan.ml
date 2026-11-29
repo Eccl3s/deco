@@ -1032,7 +1032,7 @@ let () =
     not
       (contains
          "If the container is missing, check that each configured Podman \
-          secret exists before building; a missing secret stops assemble.\n\n\
+          secret exists before building; a missing one stops assemble.\n\n\
          \    podman --remote=false secret exists -- github-token\n\
          \    podman --remote=false secret exists -- npmrc\n")
   then failwith preview;
@@ -1120,6 +1120,12 @@ let () =
       "--mount \
        type=bind,source=/home/user/.ssh,destination=/home/dev/.ssh,ro=true \\\n");
   assert (not (contains "/cache"));
+  (* The image mount's source is checked before building. *)
+  assert (
+    contains
+      "check that each image used by an image mount exists locally before \
+       building; a missing one stops assemble.\n\n\
+      \    podman --remote=false image exists -- alpine\n");
   (* No volumes adds nothing after the protection mounts. *)
   assert (List.length (mounts (create (loaded ""))) = 2);
   (* A canonical source may contain a comma the configured one did not. *)

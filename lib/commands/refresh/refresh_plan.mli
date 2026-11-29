@@ -10,6 +10,9 @@ type t = private {
   secrets : string list;
       (** Configured secret names, checked with [podman secret exists] before
           anything is built or removed. *)
+  image_sources : string list;
+      (** Images used by image mounts, checked with [podman image exists] at the
+          same point. *)
   pre_stop : string option;
       (** The rendered [pre_stop] step from {!Remove_plan}; [None] when unset.
       *)

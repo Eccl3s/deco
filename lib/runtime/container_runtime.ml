@@ -315,6 +315,51 @@ let check_secrets ?run (loaded : Config_loader.t) =
            ^ String.concat ", " (List.map Terminal_text.escape names)
            ^ " do not exist; create them with podman secret create"))
 
+let image_mount_sources (loaded : Config_loader.t) =
+  let e = loaded.effective in
+  let reference = Config.Effective.image_reference e.image in
+  (* The project image, however it is written, is built when missing. *)
+  let project =
+    [ reference; "localhost/" ^ reference ]
+    @
+    if e.image.tag = "latest" then [ e.image.name; "localhost/" ^ e.image.name ]
+    else []
+  in
+  List.sort_uniq String.compare
+    (List.filter_map
+       (fun (v : Config.Effective.volume) ->
+         match (v.kind, v.source) with
+         | Config.Image_mount, Some source when not (List.mem source project) ->
+             Some source
+         | _ -> None)
+       e.mounts.volumes)
+
+let check_image_sources ?run (loaded : Config_loader.t) =
+  let rec missing acc = function
+    | [] -> Ok (List.rev acc)
+    | name :: rest -> (
+        match Podman.image_exists ?run name with
+        | Error e -> Error (Podman e)
+        | Ok true -> missing acc rest
+        | Ok false -> missing (name :: acc) rest)
+  in
+  match missing [] (image_mount_sources loaded) with
+  | Error e -> Error e
+  | Ok [] -> Ok ()
+  | Ok [ name ] ->
+      Error
+        (Conflict
+           ("Image " ^ Terminal_text.escape name
+          ^ " does not exist locally; pull or build it, since Deco does not \
+             pull mount sources"))
+  | Ok names ->
+      Error
+        (Conflict
+           ("Images "
+           ^ String.concat ", " (List.map Terminal_text.escape names)
+           ^ " do not exist locally; pull or build them, since Deco does not \
+              pull mount sources"))
+
 let verify_ownership (loaded : Config_loader.t) resource labels =
   match
     Ownership.verify ~project:loaded.effective.project.name

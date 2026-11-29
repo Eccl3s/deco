@@ -642,3 +642,67 @@ let () =
            loaded ~keep_image);
       assert (List.mem "create" w.mutations))
     [ false; true ]
+
+(* A missing image mount source stops refresh before building or removing
+   anything, so the old container keeps running. *)
+let () =
+  let source =
+    Result.get_ok
+      (Config.Decode.from_string
+         "[project]\n\
+          name='example'\n\
+          [[mounts.volumes]]\n\
+          source='alpine'\n\
+          target='/opt/alpine'\n\
+          type='image'\n")
+  in
+  let effective = Result.get_ok (Config.Resolve.apply source) in
+  let loaded : Config_loader.t =
+    {
+      ignored_paths = [];
+      contents = "";
+      source;
+      effective;
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          volume_sources = [ None ];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+        };
+      identity = User_identity.Image;
+    }
+  in
+  let missing_alpine w output argv =
+    match argv with
+    | [ "podman"; "--remote=false"; "image"; "exists"; "--"; "alpine" ] ->
+        exit 1
+    | _ -> execute w output argv
+  in
+  List.iter
+    (fun keep_image ->
+      let w =
+        world
+          ~image:{ id = "old"; owned = Owned }
+          ~container:
+            { cid = "oldc"; state = "running"; image_id = "old"; owner = Owned }
+          ()
+      in
+      (match
+         Refresh.run ~execute:(missing_alpine w)
+           ~probe:(fun () -> Some false)
+           loaded ~keep_image
+       with
+      | Error { cause = Conflict message; completed = [] } ->
+          assert (
+            String.starts_with ~prefix:"Image alpine does not exist" message)
+      | _ -> assert false);
+      assert (w.mutations = []);
+      assert ((Option.get w.container).state = "running"))
+    [ false; true ]

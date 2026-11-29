@@ -1511,3 +1511,77 @@ let () =
   match run [ "npmrc" ] with
   | Error { cause = Runtime _; _ }, [ "build" ] -> ()
   | _ -> assert false
+
+(* A missing image mount source stops assemble before any mutation; the
+   project image is never checked, since assemble builds it. *)
+let () =
+  let loaded text : Config_loader.t =
+    let source =
+      Result.get_ok
+        (Config.Decode.from_string ("project.name='example'\n" ^ text))
+    in
+    let effective = Result.get_ok (Config.Resolve.apply source) in
+    {
+      ignored_paths = [];
+      contents = "";
+      source;
+      effective;
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          volume_sources = List.map (fun _ -> None) effective.mounts.volumes;
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+        };
+      identity = Image;
+    }
+  in
+  let run text =
+    let mutated = ref [] and asked = ref [] in
+    let execute _ argv =
+      let status n =
+        Ok { Process.status = Unix.WEXITED n; stdout = ""; stderr = "" }
+      in
+      match argv with
+      | [ "podman"; "--remote=false"; "version" ] -> status 0
+      | [
+       "podman"; "--remote=false"; ("image" | "container"); "inspect"; "--"; _;
+      ] ->
+          status 125
+      | [ "podman"; "--remote=false"; "container"; "exists"; "--"; _ ] ->
+          status 1
+      | [ "podman"; "--remote=false"; "image"; "exists"; "--"; name ] ->
+          asked := name :: !asked;
+          status 1
+      | "podman" :: "--remote=false" :: verb :: _ ->
+          mutated := verb :: !mutated;
+          Error { Process.operation = verb; message = "reached" }
+      | _ -> failwith ("Unexpected command: " ^ String.concat " " argv)
+    in
+    let result = Assemble.run ~execute (loaded text) in
+    (result, List.rev !asked, List.rev !mutated)
+  in
+  (match
+     run "mounts.volumes=[{source='alpine',target='/opt/alpine',type='image'}]"
+   with
+  | Error { cause = Conflict message; completed = [] }, asked, [] ->
+      assert (
+        message
+        = "Image alpine does not exist locally; pull or build it, since Deco \
+           does not pull mount sources");
+      (* The configured image is inspected first, then alpine is checked. *)
+      assert (List.mem "alpine" asked)
+  | _ -> assert false);
+  match
+    run
+      "mounts.volumes=[{source='example-dev-image',target='/self',type='image'}]"
+  with
+  | Error { cause = Runtime _; _ }, asked, [ "build" ] ->
+      assert (not (List.mem "example-dev-image" asked))
+  | _ -> assert false

@@ -63,6 +63,10 @@ val inspect_image : ?run:runner -> string -> (image presence, error) result
 val inspect_container :
   ?run:runner -> string -> (container presence, error) result
 
+val image_exists : ?run:runner -> string -> (bool, error) result
+(** Whether a local image with this reference exists, from
+    [podman image exists], mapped like {!secret_exists}. Nothing is pulled. *)
+
 val secret_exists : ?run:runner -> string -> (bool, error) result
 (** Whether a Podman secret with this name exists, from [podman secret exists]:
     exit [0] is [true] and [1] is [false]; any other result is [Runtime], and a

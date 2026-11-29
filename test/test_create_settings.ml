@@ -455,3 +455,67 @@ let () =
       ]
   in
   assert (List.length (List.sort_uniq compare all) = List.length all)
+
+(* Image mount sources leave out the project image, however it is written,
+   and each missing one is named; nothing runs without image mounts. *)
+let () =
+  let sources text =
+    Container_runtime.image_mount_sources (load ("project.name='x'\n" ^ text))
+  in
+  assert (sources "mounts.volumes=[{target='/t',type='tmpfs'}]" = []);
+  assert (
+    sources
+      "mounts.volumes=[{source='b',target='/1',type='image'},\n\
+      \  {source='x-dev-image:latest',target='/2',type='image'},\n\
+      \  {source='localhost/x-dev-image:latest',target='/3',type='image'},\n\
+      \  {source='x-dev-image',target='/4',type='image'},\n\
+      \  {source='localhost/x-dev-image',target='/5',type='image'},\n\
+      \  {source='a',target='/6',type='image'},\n\
+      \  {source='b',target='/7',type='image',subpath='/etc'},\n\
+      \  {source='b',target='/8',type='volume'}]"
+    = [ "a"; "b" ]);
+  (* With another tag, the untagged name is a different image. *)
+  assert (
+    sources
+      "image.tag='dev'\n\
+       mounts.volumes=[{source='x-dev-image',target='/1',type='image'},\n\
+      \  {source='x-dev-image:dev',target='/2',type='image'}]"
+    = [ "x-dev-image" ]);
+  let check ~existing text =
+    let asked = ref [] in
+    let run = function
+      | [ "podman"; "--remote=false"; "image"; "exists"; "--"; name ] ->
+          asked := name :: !asked;
+          Ok
+            {
+              Process.status =
+                Unix.WEXITED (if List.mem name existing then 0 else 1);
+              stdout = "";
+              stderr = "";
+            }
+      | argv -> failwith (String.concat " " argv)
+    in
+    let result =
+      Container_runtime.check_image_sources ~run
+        (load ("project.name='x'\n" ^ text))
+    in
+    (result, List.rev !asked)
+  in
+  let two =
+    "mounts.volumes=[{source='b',target='/1',type='image'},\n\
+    \  {source='a',target='/2',type='image'}]"
+  in
+  assert (check ~existing:[] "" = (Ok (), []));
+  assert (check ~existing:[ "a"; "b" ] two = (Ok (), [ "a"; "b" ]));
+  assert (
+    fst (check ~existing:[ "a" ] two)
+    = Error
+        (Container_runtime.Conflict
+           "Image b does not exist locally; pull or build it, since Deco does \
+            not pull mount sources"));
+  assert (
+    fst (check ~existing:[] two)
+    = Error
+        (Container_runtime.Conflict
+           "Images a, b do not exist locally; pull or build them, since Deco \
+            does not pull mount sources"))
