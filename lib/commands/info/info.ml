@@ -38,6 +38,7 @@ type security = {
   security_options : string list;
 }
 
+type namespaces = Config.Effective.namespaces
 type environment = { variables : string list; env_files : string list }
 type protection = { deco : string; git : string }
 type network = { mode : string option; dns : string list }
@@ -68,6 +69,7 @@ type report = {
   container : container;
   runtime : runtime;
   security : security;
+  namespaces : namespaces;
   environment : environment;
   protection : protection;
   mounts : mount list;
@@ -271,6 +273,7 @@ let build ~trust (loaded : Config_loader.t) observed =
         cap_drop = e.container.cap_drop;
         security_options = e.container.security_options;
       };
+    namespaces = e.container.namespaces;
     environment =
       {
         variables =
@@ -408,6 +411,16 @@ let render_json r =
               ("cap_drop", strings r.security.cap_drop);
               ("security_options", strings r.security.security_options);
             ] );
+        ( "namespaces",
+          let n = r.namespaces in
+          `Assoc
+            [
+              ("pid", opt str n.pid);
+              ("ipc", opt str n.ipc);
+              ("uts", opt str n.uts);
+              ("cgroup", opt str n.cgroup);
+              ("user", opt str n.user);
+            ] );
         ( "environment",
           `Assoc
             [
@@ -536,6 +549,12 @@ let render_human ~now ~ignored r =
   field "Cap add" (list r.security.cap_add);
   field "Cap drop" (list r.security.cap_drop);
   field "Options" (list r.security.security_options);
+  section false "Namespaces";
+  field "PID" (text r.namespaces.pid);
+  field "IPC" (text r.namespaces.ipc);
+  field "UTS" (text r.namespaces.uts);
+  field "Cgroup" (text r.namespaces.cgroup);
+  field "User" (text r.namespaces.user);
   section false "Environment";
   field "Variables" (list r.environment.variables);
   field "Env files" (list r.environment.env_files);

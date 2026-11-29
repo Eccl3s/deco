@@ -59,6 +59,14 @@ let () =
           cap_drop = [ "ALL" ];
           security_options = [ "label=disable\x1b[2J" ];
         };
+      namespaces =
+        {
+          pid = Some "host";
+          ipc = None;
+          uts = Some "container:other\x1b[2J";
+          cgroup = None;
+          user = Some "nomap";
+        };
       environment =
         {
           variables = [ "NODE_ENV"; "TOKEN\x1b[2J" ];
@@ -148,6 +156,13 @@ Security
   Cap drop:    ALL
   Options:     label=disable\x1b[2J
 
+Namespaces
+  PID:         host
+  IPC:         -
+  UTS:         container:other\x1b[2J
+  Cgroup:      -
+  User:        nomap
+
 Environment
   Variables:   NODE_ENV, TOKEN\x1b[2J
   Env files:   /project/.env, /host/shared.env
@@ -208,6 +223,8 @@ Actions
           cap_drop = [];
           security_options = [];
         };
+      namespaces =
+        { pid = None; ipc = None; uts = None; cgroup = None; user = None };
       environment = { variables = []; env_files = [] };
       protection = { deco = "not-applicable"; git = "disabled" };
       mounts = [];
@@ -264,6 +281,13 @@ Security
   Cap add:     none
   Cap drop:    none
   Options:     none
+
+Namespaces
+  PID:         -
+  IPC:         -
+  UTS:         -
+  Cgroup:      -
+  User:        -
 
 Environment
   Variables:   none
