@@ -233,4 +233,75 @@ let () =
       assert (
         protection config = ([ (deco, "/w/.deco") ], H.Protected, H.Unprotected));
       Unix.unlink git;
+      (* Bind sources resolve like env files but may be files or directories;
+         other mount types have none. Errors name the configured entry,
+         counting named volumes, which are not applied. *)
+      let with_volumes text =
+        match
+          Config.Decode.from_string
+            ("project.name='demo'\nmounts.workspace.target='/w'\n" ^ text)
+        with
+        | Error _ -> assert false
+        | Ok c -> (
+            match Config.Resolve.apply c with
+            | Ok c -> c
+            | Error _ -> assert false)
+      in
+      assert ((ok config).volume_sources = []);
+      assert (
+        (ok
+           (with_volumes
+              "mounts.volumes=[{source='~/.env',target='/a'},\n\
+              \  {source='cache',target='/b',type='volume'},\n\
+              \  {source='external_dir',target='/c'},\n\
+              \  {target='/d',type='tmpfs'},\n\
+              \  {source='alpine',target='/e',type='image'},\n\
+              \  {source='env-link',target='/f',readonly=true}]"))
+          .volume_sources
+        = [ Some env; Some external_dir; None; None; Some env ]);
+      let es =
+        bad
+          (with_volumes
+             "mounts.volumes=[{source='cache',target='/a',type='volume'},\n\
+             \  {source='missing',target='/b'},\n\
+             \  {source='/dev/null',target='/c'},\n\
+             \  {source='~other',target='/d'}]")
+      in
+      assert (
+        List.map (fun (e : Config.Diagnostic.t) -> e.path) es
+        = [
+            [ "mounts"; "volumes[1]"; "source" ];
+            [ "mounts"; "volumes[2]"; "source" ];
+            [ "mounts"; "volumes[3]"; "source" ];
+          ]);
+      assert (
+        List.exists
+          (fun (e : Config.Diagnostic.t) ->
+            e.message = "Expected an existing file or directory")
+          es);
+      (* A mount at or under a protected path would cover its read-only
+         mount; a sibling that only shares a prefix is fine. *)
+      Unix.mkdir git 0o700;
+      let target_errors text =
+        match H.resolve ~home_dir:root ~project (with_volumes text) with
+        | Ok _ -> []
+        | Error es ->
+            List.map (fun (e : Config.Diagnostic.t) -> (e.path, e.message)) es
+      in
+      assert (
+        target_errors
+          "mounts.volumes=[{target='/w/.decoy',type='tmpfs'},\n\
+          \  {target='/w/src',type='tmpfs'}]"
+        = []);
+      assert (
+        target_errors
+          "mounts.volumes=[{target='/w/.deco',type='tmpfs'},\n\
+          \  {target='/w//.git/hooks/',type='tmpfs'}]"
+        = [
+            ( [ "mounts"; "volumes[0]"; "target" ],
+              "Would replace the read-only protection of /w/.deco" );
+            ( [ "mounts"; "volumes[1]"; "target" ],
+              "Would replace the read-only protection of /w/.git" );
+          ]);
+      Unix.rmdir git;
       assert (Sys.getcwd () = cwd))

@@ -70,6 +70,7 @@ type network = {
 }
 
 type volume = {
+  index : int;
   source : string option;
   target : string;
   kind : Config_types.mount_type;

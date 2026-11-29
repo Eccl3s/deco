@@ -27,6 +27,7 @@ let () =
            protected = [];
            deco_protection = Not_applicable;
            git_protection = Not_applicable;
+           volume_sources = [];
          };
        identity = User_identity.Image;
      }
@@ -669,6 +670,7 @@ let () =
             ];
           deco_protection = Protected;
           git_protection = Protected;
+          volume_sources = [];
         };
     }
   in

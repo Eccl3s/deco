@@ -22,6 +22,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = Image;
     }
@@ -545,6 +546,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = Image;
     }
@@ -977,6 +979,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = Image;
     }
@@ -1110,6 +1113,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = Image;
     }
@@ -1231,6 +1235,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = Image;
     }
@@ -1291,6 +1296,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Unprotected;
+          volume_sources = [];
         };
       identity = Image;
     }
@@ -1354,6 +1360,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = Image;
     }
@@ -1418,6 +1425,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = Image;
     }

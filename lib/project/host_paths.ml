@@ -6,6 +6,7 @@ type t = {
   containerfile : string;
   workspace_source : string option;
   env_files : string list;
+  volume_sources : string option list;
   protected : protected_path list;
   deco_protection : protection;
   git_protection : protection;
@@ -123,7 +124,7 @@ let resolve ?home_dir ~(project : Project.t) (config : Config.Effective.t) =
           (Filename.concat directory
              (String.sub value 2 (String.length value - 2)))
   in
-  let resolve_path path ~base ~kind value =
+  let resolve_path ?(kinds = []) path ~base ~kind value =
     try
       Option.bind (expand path value) (fun value ->
           let absolute =
@@ -131,10 +132,12 @@ let resolve ?home_dir ~(project : Project.t) (config : Config.Effective.t) =
             else value
           in
           let canonical = Unix.realpath absolute in
-          if (Unix.stat canonical).st_kind = kind then Some canonical
+          let actual = (Unix.stat canonical).st_kind in
+          if actual = kind || List.mem actual kinds then Some canonical
           else (
             error path
-              (if kind = Unix.S_DIR then "Expected an existing directory"
+              (if kinds <> [] then "Expected an existing file or directory"
+               else if kind = Unix.S_DIR then "Expected an existing directory"
                else "Expected a regular file");
             None))
     with
@@ -182,18 +185,56 @@ let resolve ?home_dir ~(project : Project.t) (config : Config.Effective.t) =
                 ~base:project.root ~kind:Unix.S_REG value))
          config.container.env_files)
   in
+  (* Bind sources: aligned with the applied volumes, [None] for other types. *)
+  let volume_sources =
+    List.map
+      (fun (v : Config.Effective.volume) ->
+        match (v.kind, v.source) with
+        | Config.Bind_mount, Some source ->
+            resolve_path ~kinds:[ Unix.S_REG ]
+              [ "mounts"; Printf.sprintf "volumes[%d]" v.index; "source" ]
+              ~base:project.root ~kind:Unix.S_DIR source
+        | _ -> None)
+      config.mounts.volumes
+  in
+  let protected, deco_protection, git_protection =
+    protection ~project ~workspace:config.mounts.workspace
+      ~source:workspace_source
+  in
+  (* A mount at or under a protected path would cover its read-only mount,
+     since volumes are mounted after it. *)
+  let components path =
+    List.filter (fun part -> part <> "") (String.split_on_char '/' path)
+  in
+  let rec prefix a b =
+    match (a, b) with
+    | [], _ -> true
+    | x :: a, y :: b -> x = y && prefix a b
+    | _ :: _, [] -> false
+  in
+  List.iter
+    (fun (v : Config.Effective.volume) ->
+      match
+        List.find_opt
+          (fun (p : protected_path) ->
+            prefix (components p.target) (components v.target))
+          protected
+      with
+      | Some p ->
+          error
+            [ "mounts"; Printf.sprintf "volumes[%d]" v.index; "target" ]
+            ("Would replace the read-only protection of " ^ p.target)
+      | None -> ())
+    config.mounts.volumes;
   match (!errors, build_context, containerfile) with
   | [], Some build_context, Some containerfile ->
-      let protected, deco_protection, git_protection =
-        protection ~project ~workspace:config.mounts.workspace
-          ~source:workspace_source
-      in
       Ok
         {
           build_context;
           containerfile;
           workspace_source;
           env_files;
+          volume_sources;
           protected;
           deco_protection;
           git_protection;

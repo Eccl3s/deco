@@ -84,6 +84,9 @@ type network = {
 }
 
 type volume = {
+  index : int;
+      (** Position in the configured [[[mounts.volumes]]] array, counting named
+          volume entries, for diagnostics such as [mounts.volumes[2].source]. *)
   source : string option;
       (** As configured; bind sources are resolved later by [Host_paths]. *)
   target : string;

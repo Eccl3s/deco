@@ -24,6 +24,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -290,6 +291,7 @@ let () =
            protected = [];
            deco_protection = Not_applicable;
            git_protection = Not_applicable;
+           volume_sources = [];
          };
        identity = User_identity.Image;
      }
@@ -357,6 +359,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -407,6 +410,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -523,6 +527,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -636,6 +641,7 @@ let () =
             ];
           deco_protection = Protected;
           git_protection = Protected;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -692,6 +698,7 @@ let () =
           h with
           protected = [ List.hd h.protected ];
           git_protection = Unprotected;
+          volume_sources = [];
         })
   in
   (match Assemble_plan.unprotected_git unprotected with
@@ -731,6 +738,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -860,6 +868,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
@@ -957,6 +966,7 @@ let () =
           protected = [];
           deco_protection = Not_applicable;
           git_protection = Not_applicable;
+          volume_sources = [];
         };
       identity = User_identity.Image;
     }
