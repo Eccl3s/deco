@@ -346,6 +346,79 @@ let () =
   assert (
     contains secrets_human
       "\nSecrets\n  npmrc (mount, /home/dev/.npmrc)\n  TOKEN (env)\n\n");
+  (* Applied mounts follow the workspace mounts in configured order: a bind
+     reports its canonical source, an image its reference, the others "-";
+     named volumes are not applied yet and are left out. *)
+  let run, _ = fake (ok (container "running")) in
+  let with_mounts =
+    let loaded =
+      load
+        "[project]\n\
+         name = 'example'\n\
+         [[mounts.volumes]]\n\
+         source = '~/.ssh'\n\
+         target = '/home/dev/.ssh'\n\
+         readonly = true\n\
+         relabel = 'private'\n\
+         [[mounts.volumes]]\n\
+         source = 'cache'\n\
+         target = '/cache'\n\
+         type = 'volume'\n\
+         [[mounts.volumes]]\n\
+         source = 'alpine'\n\
+         target = '/opt/alpine'\n\
+         type = 'image'\n\
+         [[mounts.volumes]]\n\
+         target = '/tmp/build'\n\
+         type = 'tmpfs'\n"
+    in
+    {
+      loaded with
+      host_paths =
+        {
+          loaded.host_paths with
+          volume_sources = [ Some "/home/user/.ssh"; None; None ];
+        };
+    }
+  in
+  let reported = collect ~loaded:with_mounts run in
+  assert (
+    reported.mounts
+    = [
+        {
+          source = "/home/user/.ssh";
+          target = "/home/dev/.ssh";
+          kind = "bind";
+          readonly = true;
+          relabel = "private";
+          protected = false;
+        };
+        {
+          source = "alpine";
+          target = "/opt/alpine";
+          kind = "image";
+          readonly = true;
+          relabel = "none";
+          protected = false;
+        };
+        {
+          source = "-";
+          target = "/tmp/build";
+          kind = "tmpfs";
+          readonly = false;
+          relabel = "none";
+          protected = false;
+        };
+      ]);
+  let mounts_human = Info.render_human ~now:0. ~ignored:[] reported in
+  assert (
+    contains mounts_human
+      "  /home/user/.ssh -> /home/dev/.ssh (bind, read-only, relabel private)\n\
+      \  alpine -> /opt/alpine (image, read-only, relabel none)\n\
+      \  - -> /tmp/build (tmpfs, read-write, relabel none)\n");
+  let mounts_json = Info.render_json reported in
+  assert (contains mounts_json {|"source": "-",|});
+  assert (not (contains mounts_json "/cache"));
   (* Published ports keep configured order with defaults applied; JSON
      reports the bind address without brackets. *)
   let run, _ = fake (ok (container "running")) in
