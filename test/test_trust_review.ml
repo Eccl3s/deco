@@ -135,7 +135,7 @@ let () =
             container.cap_add=['SYS_ADMIN','MKNOD']\n\
             container.cap_drop=['ALL']\n\
             container.security_options=[\"label=disable\\u001b[2J\"]\n\
-            container.namespaces.pid='host'\n\
+            container.secrets=[{name='token'}]\n\
             network.mode='host'\n\
             hooks.post_create='curl example | sh'\n\
             hooks.pre_stop=\"echo \\u001b[2J\"\n\
@@ -188,7 +188,7 @@ let () =
           ^ " -> /workspace (read-write)  [outside the project]\n";
           "\n\
            Planned settings (accepted, not applied by this version)\n\
-          \  container.namespaces.pid = \"host\"\n";
+          \  container.secrets[0].name = \"token\"\n";
           "\n\
            Hooks\n\
           \  post_create = curl example | sh\n\

@@ -23,6 +23,14 @@ type user = {
   gid : Config_types.id_source option;
 }
 
+type namespaces = Config_types.namespaces = {
+  pid : string option;
+  ipc : string option;
+  uts : string option;
+  cgroup : string option;
+  user : string option;
+}
+
 type container = {
   name : string;
   workdir : string option;
@@ -38,6 +46,7 @@ type container = {
           root. *)
   environment : (string * string) list;
       (** Variables in configured order; values are literal and never shown. *)
+  namespaces : namespaces;  (** Every mode [None] when omitted. *)
 }
 
 type workspace = {
@@ -91,6 +100,10 @@ val image_reference : image -> string
 (** The configured image as Podman references it when building, inspecting and
     removing it: [name:tag]. The parts are joined as configured, with no
     normalisation; validation has already checked their syntax. *)
+
+val configured_namespaces : namespaces -> (string * string) list
+(** The configured namespace modes as [(key, mode)] pairs in the fixed order
+    [pid], [ipc], [uts], [cgroup], [user], omitting unset ones. *)
 
 val network_mode_name : Config_types.network_mode -> string
 (** The TOML spelling of a network mode, which is also the value Podman takes

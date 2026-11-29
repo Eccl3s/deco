@@ -329,3 +329,29 @@ let () =
       assert (
         e.message = "Duplicates network.ports[0]: same bind, host and protocol")
   | _ -> assert false
+
+(* Namespace modes are passed literally but must not be blank or contain NUL;
+   a user namespace is rejected in keep-id mode, which sets its own. *)
+let () =
+  List.iter
+    (fun suffix -> valid (config suffix))
+    [
+      "container.namespaces={pid='host',ipc='host',uts='host',cgroup='host'}";
+      "container.namespaces={pid='container:other',ipc='ns:/proc/1/ns/ipc'}";
+      "container.namespaces.user='nomap'";
+      "user.mode='image'\ncontainer.namespaces.user='auto'";
+      "user={mode='keep-id',name='dev'}\ncontainer.namespaces.pid='host'";
+    ];
+  List.iter
+    (fun (suffix, path) ->
+      match Config.Validate.check (config suffix) with
+      | Error [ e ] ->
+          if e.path <> [ "container"; "namespaces"; path ] then failwith suffix
+      | _ -> failwith suffix)
+    [
+      ("container.namespaces.pid=''", "pid");
+      ("container.namespaces.uts='  '", "uts");
+      ("container.namespaces.ipc=\"a\\u0000b\"", "ipc");
+      ( "user={mode='keep-id',name='dev'}\ncontainer.namespaces.user='host'",
+        "user" );
+    ]

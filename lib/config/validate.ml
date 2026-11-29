@@ -157,7 +157,23 @@ let check (config : Config_types.t) =
               "Expected an environment variable name matching \
                [A-Za-z_][A-Za-z0-9_]*"
           else ignore (no_nul path value))
-        (Option.value ~default:[] container.environment))
+        (Option.value ~default:[] container.environment);
+      Option.iter
+        (fun (namespaces : namespaces) ->
+          List.iter
+            (fun (key, value) ->
+              let path = [ "container"; "namespaces"; key ] in
+              if nonblank path value then ignore (no_nul path value))
+            (Effective.configured_namespaces namespaces);
+          let keep_id =
+            Option.bind config.user (fun (user : user) -> user.mode)
+            = Some Keep_id
+          in
+          if keep_id && Option.is_some namespaces.user then
+            error
+              [ "container"; "namespaces"; "user" ]
+              "Must be omitted in keep-id mode, which sets the user namespace")
+        container.namespaces)
     config.container;
   Option.iter
     (fun (network : network) ->

@@ -199,6 +199,7 @@ let from_string_with_ignored input =
         "security_options";
         "env_files";
         "environment";
+        "namespaces";
       ] (fun p f ->
         {
           name = field p f "name" string;
@@ -211,6 +212,16 @@ let from_string_with_ignored input =
           security_options = field p f "security_options" strings;
           env_files = field p f "env_files" strings;
           environment = field p f "environment" args;
+          namespaces =
+            field p f "namespaces"
+              (record [ "pid"; "ipc"; "uts"; "cgroup"; "user" ] (fun p f ->
+                   {
+                     pid = field p f "pid" string;
+                     ipc = field p f "ipc" string;
+                     uts = field p f "uts" string;
+                     cgroup = field p f "cgroup" string;
+                     user = field p f "user" string;
+                   }));
         })
   in
   let workspace =

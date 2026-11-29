@@ -228,3 +228,17 @@ let () =
   assert (
     List.map Config.Effective.publish_value ports
     = [ "127.0.0.1:3000:80/tcp"; "[::1]:5353:53/udp"; "0.0.0.0:8080:8080/tcp" ])
+
+(* Namespaces default to unset and are listed in a fixed order. *)
+let () =
+  let n = (resolve (decode "")).container.namespaces in
+  assert (Config.Effective.configured_namespaces n = []);
+  let n =
+    (resolve (decode "container.namespaces={user='nomap',pid='host'}"))
+      .container
+      .namespaces
+  in
+  assert (n.pid = Some "host" && n.user = Some "nomap" && n.ipc = None);
+  assert (
+    Config.Effective.configured_namespaces n
+    = [ ("pid", "host"); ("user", "nomap") ])
