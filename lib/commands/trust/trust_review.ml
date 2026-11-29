@@ -78,6 +78,29 @@ let render ~now (status : Trust.status) (loaded : Config_loader.t) =
     | [] -> "none"
     | values -> String.concat ", " (List.map safe values));
   field "Options" (list "changes confinement" container.security_options);
+  (* host, container:<id> and ns:<path> join a namespace outside the
+     container; other modes, such as private or nomap, do not. *)
+  section false "Namespaces";
+  (match Config.Effective.configured_namespaces container.namespaces with
+  | [] -> line "  none"
+  | modes ->
+      List.iter
+        (fun (key, mode) ->
+          let label =
+            match key with
+            | "pid" -> "PID"
+            | "ipc" -> "IPC"
+            | "uts" -> "UTS"
+            | "cgroup" -> "Cgroup"
+            | _ -> "User"
+          in
+          field label
+            (flag
+               (mode = "host"
+               || String.starts_with ~prefix:"container:" mode
+               || String.starts_with ~prefix:"ns:" mode)
+               "joins a namespace outside the container" (safe mode)))
+        modes);
   (* Names and paths only: values may be secrets, and env file contents are
      not part of the trust digest. *)
   section false "Environment";
