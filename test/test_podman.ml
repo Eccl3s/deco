@@ -284,6 +284,57 @@ let () =
   assert (c.userns = "keep-id:uid=1000,gid=1000");
   assert (List.mem "Z" (List.hd c.mounts).options)
 
+(* Podman 6 reports the relabel option in neither the mount nor the binds, so
+   it is recovered from the recorded create command. *)
+let () =
+  let decode create =
+    Podman.decode_container
+      (Printf.sprintf
+         {|[{"Id":"cid","Image":"iid","Config":{"Labels":{}%s},"State":{"Status":"running"},"HostConfig":{"Init":true,"UsernsMode":"","Binds":["/tmp/test:/workspace:rprivate,rbind"]},"Mounts":[{"Type":"bind","Source":"/tmp/test","Destination":"/workspace","Options":["rbind"]}]}]|}
+         create)
+  in
+  let options create =
+    (List.hd (Result.get_ok (decode create)).mounts).options
+  in
+  let command args =
+    Printf.sprintf {|,"CreateCommand":[%s]|}
+      (String.concat "," (List.map (Printf.sprintf "%S") args))
+  in
+  let create args =
+    command
+      ([ "podman"; "--remote=false"; "create"; "--name"; "c" ]
+      @ args @ [ "--"; "iid" ])
+  in
+  assert (
+    options (create [ "--volume"; "/tmp/test:/workspace:Z" ]) = [ "rbind"; "Z" ]);
+  assert (options (create [ "-v"; "/tmp/test:/workspace:z" ]) = [ "rbind"; "z" ]);
+  assert (
+    options (create [ "--volume=/tmp/test:/workspace:Z,ro" ]) = [ "rbind"; "Z" ]);
+  assert (options (create [ "--volume"; "/tmp/test:/workspace" ]) = [ "rbind" ]);
+  (* Other mounts and a missing or null command contribute nothing. *)
+  assert (
+    options (create [ "--volume"; "/tmp/other:/workspace:Z" ]) = [ "rbind" ]);
+  assert (options "" = [ "rbind" ]);
+  assert (options {|,"CreateCommand":null|} = [ "rbind" ]);
+  (* Arguments after [--] belong to the image and command. *)
+  assert (
+    options
+      (command
+         [
+           "podman"; "create"; "--"; "iid"; "--volume"; "/tmp/test:/workspace:Z";
+         ])
+    = [ "rbind" ]);
+  assert (
+    Result.is_error
+      (decode
+         (create
+            [
+              "--volume";
+              "/tmp/test:/workspace:Z";
+              "--volume";
+              "/tmp/test:/workspace:z";
+            ])))
+
 (* Creation times are kept exactly as reported, and are optional. *)
 let () =
   let image text = Result.get_ok (Podman.decode_image text) in

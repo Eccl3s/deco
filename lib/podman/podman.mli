@@ -30,6 +30,10 @@ type mount = {
   source : string;
   destination : string;
   options : string list;
+      (** [Mounts[].Options] as reported. For a bind mount, a [z] or [Z] relabel
+          option missing there is recovered from [HostConfig.Binds], or failing
+          that from the [--volume] arguments of [Config.CreateCommand], since
+          Podman 6 reports it in neither. *)
 }
 
 type container = {

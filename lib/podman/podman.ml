@@ -163,8 +163,34 @@ let mount json =
       optional "Options" [] (fun value -> List.map string (list value)) json;
   }
 
+let relabels = List.filter (fun x -> x = "z" || x = "Z")
+
+(* The [--volume] values of a recorded create command, up to the [--] that
+   precedes the image. *)
+let create_volumes argv =
+  let rec loop acc = function
+    | [] | "--" :: _ -> List.rev acc
+    | ("--volume" | "-v") :: value :: rest -> loop (value :: acc) rest
+    | arg :: rest -> (
+        match String.index_opt arg '=' with
+        | Some i
+          when let flag = String.sub arg 0 i in
+               flag = "--volume" || flag = "-v" ->
+            loop
+              (String.sub arg (i + 1) (String.length arg - i - 1) :: acc)
+              rest
+        | _ -> loop acc rest)
+  in
+  loop [] argv
+
 let container json =
   let config = field "Config" json and host = field "HostConfig" json in
+  (* Podman 6 reports relabel options in neither the mount nor the binds; the
+     recorded create command is then the only place they remain. *)
+  let volumes =
+    create_volumes
+      (optional "CreateCommand" [] (fun v -> List.map string (list v)) config)
+  in
   {
     id = string (field "Id" json);
     created = optional "Created" None (fun v -> Some (string v)) json;
@@ -207,15 +233,30 @@ let container json =
                 | _ -> None)
               binds
           in
-          match policies with
-          | [ options ] ->
-              {
-                m with
-                options =
-                  m.options @ List.filter (fun x -> x = "z" || x = "Z") options;
-              }
-          | [] -> m
-          | _ -> failwith "Ambiguous bind metadata")
+          let m =
+            match policies with
+            | [ options ] -> { m with options = m.options @ relabels options }
+            | [] -> m
+            | _ -> failwith "Ambiguous bind metadata"
+          in
+          if m.kind <> "bind" || relabels m.options <> [] then m
+          else
+            match
+              List.filter_map
+                (fun volume ->
+                  match String.split_on_char ':' volume with
+                  | [ source; target ]
+                    when source = m.source && target = m.destination ->
+                      Some []
+                  | [ source; target; options ]
+                    when source = m.source && target = m.destination ->
+                      Some (String.split_on_char ',' options)
+                  | _ -> None)
+                volumes
+            with
+            | [ options ] -> { m with options = m.options @ relabels options }
+            | [] -> m
+            | _ -> failwith "Ambiguous create command metadata")
         (list (field "Mounts" json));
   }
 
