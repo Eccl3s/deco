@@ -232,8 +232,11 @@ let make_selinux_resolver ?(run = fun argv -> Process.run argv)
 let check_compatibility ~selinux loaded image container =
   let strict = compatibility loaded image container in
   let relaxed = compatibility ~selinux_enabled:false loaded image container in
+  (* SELinux is resolved whenever it changes the outcome, including when the
+     container is incompatible anyway: it decides whether the relabel mismatch
+     belongs in the reported list. *)
   let result =
-    if strict = relaxed || Result.is_error relaxed then Ok strict
+    if strict = relaxed then Ok strict
     else
       match selinux () with
       | Error e -> Error (Podman e)

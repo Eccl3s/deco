@@ -172,4 +172,71 @@ let () =
       ([], Some true, 1, 0, false);
       ([], None, 1, 1, true);
       ([ "z" ], Some false, 0, 0, false);
-    ]
+    ];
+  (* A container incompatible for another reason still resolves SELinux, so
+     the relabel mismatch is reported only where it applies. *)
+  let container ~init options =
+    Result.get_ok
+      (Podman.decode_container
+         (Yojson.Basic.to_string
+            (`List
+               [
+                 `Assoc
+                   [
+                     ("Id", `String "cid");
+                     ("Image", `String "iid");
+                     ("State", `Assoc [ ("Status", `String "running") ]);
+                     ( "Config",
+                       `Assoc
+                         [ ("Labels", labels); ("WorkingDir", `String "/") ] );
+                     ( "HostConfig",
+                       `Assoc
+                         [ ("UsernsMode", `String ""); ("Init", `Bool init) ] );
+                     ( "Mounts",
+                       `List
+                         [
+                           `Assoc
+                             [
+                               ("Type", `String "bind");
+                               ("Source", `String "/project");
+                               ("Destination", `String "/workspace");
+                               ( "Options",
+                                 `List (List.map (fun x -> `String x) options)
+                               );
+                             ];
+                         ] );
+                   ];
+               ])))
+  in
+  let image = Result.get_ok (Podman.decode_image image) in
+  let check ~init options enabled =
+    let asked = ref 0 in
+    let selinux () =
+      incr asked;
+      Ok enabled
+    in
+    let result =
+      Container_runtime.check_compatibility ~selinux loaded image
+        (container ~init options)
+    in
+    (result, !asked)
+  in
+  let relabel = "Mount relabel policy differs or cannot be verified" in
+  let init = "Container init is disabled" in
+  assert (
+    check ~init:false [] false = (Error (Container_runtime.Conflict init), 1));
+  assert (
+    check ~init:false [] true
+    = (Error (Container_runtime.Conflict (init ^ "; " ^ relabel)), 1));
+  (* Labelled correctly for SELinux: no probe is needed either way. *)
+  assert (
+    check ~init:false [ "Z" ] false
+    = (Error (Container_runtime.Conflict init), 0));
+  (* A failed probe is Podman's error, not a guess. *)
+  match
+    Container_runtime.check_compatibility
+      ~selinux:(fun () -> Error (Podman.Unavailable "gone"))
+      loaded image (container ~init:false [])
+  with
+  | Error (Container_runtime.Podman (Podman.Unavailable "gone")) -> ()
+  | _ -> assert false
