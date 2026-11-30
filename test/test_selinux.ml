@@ -197,7 +197,8 @@ let () =
       (None, [], Some true, 1, 0, false);
       (None, [], None, 1, 1, true);
       (None, [ "z" ], Some false, 0, 0, false);
-      (* Podman 6 reports the relabel option only in the create command. *)
+      (* A started container on Podman 6.2 keeps the relabel option only in
+         the create command. *)
       (Some "/project:/workspace:Z", [ "rbind" ], Some true, 0, 0, true);
       (Some "/project:/workspace:z", [ "rbind" ], Some true, 0, 0, false);
       (Some "/project:/workspace", [ "rbind" ], Some true, 1, 0, false);

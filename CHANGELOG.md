@@ -9,11 +9,12 @@ releases may change behaviour.
 
 ### Fixed
 
-- On SELinux hosts with Podman 6, `assemble` and the other lifecycle
-  commands no longer reject a newly created container with "Mount relabel
-  policy differs or cannot be verified". Podman 6 omits the workspace's `z` or
-  `Z` relabel option from container inspection, so Deco now reads it from the
-  container's recorded create command when inspection leaves it out.
+- On SELinux hosts with Podman 6.2, `assemble` and the other lifecycle
+  commands no longer reject a container with "Mount relabel policy differs or
+  cannot be verified". Once a container has been started, Podman 6.2 omits the
+  workspace's `z` or `Z` relabel option from container inspection, so Deco now
+  reads it from the container's recorded create command when inspection leaves
+  it out.
 
 ## [0.4.0] - 2026-11-29
 

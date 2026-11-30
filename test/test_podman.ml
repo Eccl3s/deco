@@ -284,8 +284,9 @@ let () =
   assert (c.userns = "keep-id:uid=1000,gid=1000");
   assert (List.mem "Z" (List.hd c.mounts).options)
 
-(* Podman 6 reports the relabel option in neither the mount nor the binds, so
-   it is recovered from the recorded create command. *)
+(* Once a container has been started, Podman 6.2 reports the relabel option in
+   neither the mount nor the binds, so it is recovered from the recorded create
+   command. *)
 let () =
   let decode create =
     Podman.decode_container

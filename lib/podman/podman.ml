@@ -165,8 +165,30 @@ let mount json =
 
 let relabels = List.filter (fun x -> x = "z" || x = "Z")
 
+(* The options of the one entry in [entries], each [source:target] or
+   [source:target:options], that describes mount [m]; [[]] when none does. *)
+let entry_options ~ambiguous (m : mount) entries =
+  match
+    List.filter_map
+      (fun entry ->
+        match String.split_on_char ':' entry with
+        | [ source; target ] when source = m.source && target = m.destination ->
+            Some []
+        | [ source; target; options ]
+          when source = m.source && target = m.destination ->
+            Some (String.split_on_char ',' options)
+        | _ -> None)
+      entries
+  with
+  | [ options ] -> options
+  | [] -> []
+  | _ -> failwith ambiguous
+
 (* The [--volume] values of a recorded create command, up to the [--] that
-   precedes the image. *)
+   precedes the image. Only [--volume] is read: Deco creates the workspace,
+   the one mount whose relabel option is compared through inspection, with
+   [--volume]. Its other bind mounts use [--mount] and are compared through the
+   create-settings digest instead. *)
 let create_volumes argv =
   let rec loop acc = function
     | [] | "--" :: _ -> List.rev acc
@@ -185,8 +207,10 @@ let create_volumes argv =
 
 let container json =
   let config = field "Config" json and host = field "HostConfig" json in
-  (* Podman 6 reports relabel options in neither the mount nor the binds; the
-     recorded create command is then the only place they remain. *)
+  let binds = optional "Binds" [] (fun v -> List.map string (list v)) host in
+  (* Once a container has been started, Podman 6.2 reports relabel options in
+     neither the mount nor the binds; the recorded create command is then the
+     only place they remain. *)
   let volumes =
     create_volumes
       (optional "CreateCommand" [] (fun v -> List.map string (list v)) config)
@@ -219,44 +243,18 @@ let container json =
     mounts =
       List.map
         (fun raw ->
-          let m = mount raw in
-          let binds =
-            optional "Binds" [] (fun v -> List.map string (list v)) host
-          in
-          let policies =
-            List.filter_map
-              (fun bind ->
-                match String.split_on_char ':' bind with
-                | [ source; target; options ]
-                  when source = m.source && target = m.destination ->
-                    Some (String.split_on_char ',' options)
-                | _ -> None)
-              binds
+          let recover ~ambiguous entries (m : mount) =
+            {
+              m with
+              options =
+                m.options @ relabels (entry_options ~ambiguous m entries);
+            }
           in
           let m =
-            match policies with
-            | [ options ] -> { m with options = m.options @ relabels options }
-            | [] -> m
-            | _ -> failwith "Ambiguous bind metadata"
+            recover ~ambiguous:"Ambiguous bind metadata" binds (mount raw)
           in
           if m.kind <> "bind" || relabels m.options <> [] then m
-          else
-            match
-              List.filter_map
-                (fun volume ->
-                  match String.split_on_char ':' volume with
-                  | [ source; target ]
-                    when source = m.source && target = m.destination ->
-                      Some []
-                  | [ source; target; options ]
-                    when source = m.source && target = m.destination ->
-                      Some (String.split_on_char ',' options)
-                  | _ -> None)
-                volumes
-            with
-            | [ options ] -> { m with options = m.options @ relabels options }
-            | [] -> m
-            | _ -> failwith "Ambiguous create command metadata")
+          else recover ~ambiguous:"Ambiguous create command metadata" volumes m)
         (list (field "Mounts" json));
   }
 
