@@ -1,0 +1,55 @@
+FROM registry.opensuse.org/opensuse/tumbleweed:latest
+
+# REQUIRED: The toolchain Deco is built and tested with: a C toolchain and the
+# tools opam needs to build OCaml from source, Git, and Python 3 for the PTY
+# and release suites.
+ARG ADDITIONAL_PACKAGES=""
+RUN zypper --non-interactive install --no-recommends \
+        bash \
+        tar gzip bzip2 xz unzip patch diffutils which m4 make gcc \
+        curl ca-certificates git-core \
+        opam \
+        python3 \
+        shadow \
+        ${ADDITIONAL_PACKAGES} \
+    && zypper clean --all
+
+# REQUIRED for `[user].mode = "keep-id"`: the configured non-root user, created
+# with the host IDs that Deco passes as build arguments.
+ARG USER_NAME=dev
+ARG USER_UID=1000
+ARG USER_GID=1000
+RUN set -eux; \
+    groupadd --gid "${USER_GID}" "${USER_NAME}"; \
+    useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home --shell /bin/bash "${USER_NAME}"
+
+USER ${USER_NAME}
+ENV HOME=/home/${USER_NAME} \
+    OPAMROOT=/home/${USER_NAME}/.opam \
+    OPAMYES=1 \
+    LANG=C.UTF-8
+
+# The OCaml switch and Deco's dependencies (deco.opam's depends, which the
+# build context cannot see), plus the pinned ocamlformat. Run the deps action
+# after changing deco.opam.
+ARG OCAML_VERSION=5.5.2
+ARG OCAMLFORMAT_VERSION=0.29.0
+RUN set -eux; \
+    opam init --bare --disable-sandboxing --no-setup; \
+    opam switch create default "ocaml-base-compiler.${OCAML_VERSION}"; \
+    opam install dune otoml cmdliner yojson printbox printbox-text \
+        "ocamlformat.${OCAMLFORMAT_VERSION}"; \
+    opam clean --all-switches --download-cache --logs; \
+    mkdir -p "${HOME}/.cache/dune"
+
+# Actions and hooks run in a non-login shell, so put the switch on the image's
+# environment rather than relying on `opam env` in a profile.
+ENV OPAM_SWITCH_PREFIX=/home/${USER_NAME}/.opam/default \
+    PATH=/home/${USER_NAME}/.opam/default/bin:/usr/local/bin:/usr/bin:/bin \
+    CAML_LD_LIBRARY_PATH=/home/${USER_NAME}/.opam/default/lib/stublibs:/home/${USER_NAME}/.opam/default/lib/ocaml/stublibs:/home/${USER_NAME}/.opam/default/lib/ocaml
+
+# REQUIRED: Keep aligned with [container].workdir in .deco/config.toml.
+WORKDIR /workspace
+
+# REQUIRED: Keeps the container running so Deco can run actions and shells.
+CMD ["sleep", "infinity"]
