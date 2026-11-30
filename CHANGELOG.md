@@ -7,6 +7,12 @@ releases may change behaviour.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-30
+
+SELinux fixes: Deco now accepts correctly relabelled workspaces on SELinux
+hosts running Podman 6.2, and no longer reports a relabel mismatch on hosts
+without SELinux.
+
 ### Fixed
 
 - On SELinux hosts with Podman 6.2, `assemble` and the other lifecycle
@@ -15,6 +21,10 @@ releases may change behaviour.
   workspace's `z` or `Z` relabel option from container inspection, so Deco now
   reads it from the container's recorded create command when inspection leaves
   it out.
+- When a container is incompatible for another reason, lifecycle commands no
+  longer also list "Mount relabel policy differs or cannot be verified" on
+  hosts without SELinux, where the relabel option has no effect. Deco now
+  checks whether SELinux is enabled before including that mismatch.
 
 ## [0.4.0] - 2026-11-29
 
@@ -354,7 +364,8 @@ First release: working project-local development containers in Podman.
   ignored, and `deco validate` lists them.
 - Signed source archives and a Linux x86_64 binary for each release.
 
-[Unreleased]: https://github.com/Eccl3s/deco/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Eccl3s/deco/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/Eccl3s/deco/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Eccl3s/deco/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Eccl3s/deco/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Eccl3s/deco/compare/v0.1.0...v0.2.0
