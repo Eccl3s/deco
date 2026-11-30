@@ -89,7 +89,7 @@ let () =
     }
   in
   List.iter
-    (fun (options, detected, expected_probes, expected_info, success) ->
+    (fun (create, options, detected, expected_probes, expected_info, success) ->
       let probes = ref 0 and infos = ref 0 and started = ref false in
       let probe () =
         incr probes;
@@ -129,7 +129,32 @@ let () =
                                              options) );
                                     ];
                                 ] )
-                           :: List.remove_assoc "Mounts" fields);
+                           :: ( "Config",
+                                `Assoc
+                                  ([
+                                     ("Labels", labels);
+                                     ("WorkingDir", `String "/");
+                                   ]
+                                  @
+                                  match create with
+                                  | None -> []
+                                  | Some volume ->
+                                      [
+                                        ( "CreateCommand",
+                                          `List
+                                            (List.map
+                                               (fun x -> `String x)
+                                               [
+                                                 "podman";
+                                                 "create";
+                                                 "--volume";
+                                                 volume;
+                                                 "--";
+                                                 "iid";
+                                               ]) );
+                                      ]) )
+                           :: List.remove_assoc "Config"
+                                (List.remove_assoc "Mounts" fields));
                        ])
               | _ -> assert false)
           | [ "podman"; "--remote=false"; "start"; "--"; "cid" ] ->
@@ -167,11 +192,16 @@ let () =
       assert (Result.is_ok assembled = success);
       assert (!probes = expected_probes && !infos = expected_info))
     [
-      ([ "Z" ], Some true, 0, 0, true);
-      ([], Some false, 1, 0, true);
-      ([], Some true, 1, 0, false);
-      ([], None, 1, 1, true);
-      ([ "z" ], Some false, 0, 0, false);
+      (None, [ "Z" ], Some true, 0, 0, true);
+      (None, [], Some false, 1, 0, true);
+      (None, [], Some true, 1, 0, false);
+      (None, [], None, 1, 1, true);
+      (None, [ "z" ], Some false, 0, 0, false);
+      (* A started container on Podman 6.2 keeps the relabel option only in
+         the create command. *)
+      (Some "/project:/workspace:Z", [ "rbind" ], Some true, 0, 0, true);
+      (Some "/project:/workspace:z", [ "rbind" ], Some true, 0, 0, false);
+      (Some "/project:/workspace", [ "rbind" ], Some true, 1, 0, false);
     ];
   (* A container incompatible for another reason still resolves SELinux, so
      the relabel mismatch is reported only where it applies. *)

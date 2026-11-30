@@ -1115,6 +1115,9 @@ whether a relabel mismatch belongs among the reported incompatibilities. It chec
 local sysfs first and falls back to Podman info when the result is unknown.
 Permissive SELinux is treated as enabled. Detection is reused within one command
 invocation; ownership and compatibility checks still run on every invocation.
+The workspace's relabel option is read from the inspected mount options, or,
+when Podman omits it there, as Podman 6.2 does once a container has been
+started, from the container's recorded create command.
 
 Successful resource inspections avoid separate existence checks. Assemble and
 exec inspect the configured image and container concurrently before ownership
