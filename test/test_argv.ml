@@ -111,6 +111,57 @@ let cases =
     ( [ "exec"; "--project-dir"; "--"; "--"; "x" ],
       [ "exec"; "--project-dir"; "--" ],
       Some [ "x" ] );
+    (* Completion requests: a command being completed moves before the global
+       options, like a complete one. *)
+    ( [ "--__complete"; "--__complete=" ],
+      [ "--__complete"; "--__complete=" ],
+      None );
+    ( [ "--__complete"; "-p"; "zeta"; "--__complete=" ],
+      [ "--__complete"; "--__complete="; "-p"; "zeta" ],
+      None );
+    ( [ "--__complete"; "--project-dir=/r"; "--__complete=st" ],
+      [ "--__complete"; "--__complete=st"; "--project-dir=/r" ],
+      None );
+    ( [ "--__complete"; "-p"; "zeta"; "run"; "--__complete=" ],
+      [ "--__complete"; "run"; "-p"; "zeta"; "--__complete=" ],
+      None );
+    ( [ "--__complete"; "--format"; "json"; "--__complete=li" ],
+      [ "--__complete"; "--__complete=li"; "--format"; "json" ],
+      None );
+    (* Words after the cursor are kept. *)
+    ( [ "--__complete"; "--__complete=ex"; "--"; "ls" ],
+      [ "--__complete"; "--__complete=ex"; "--"; "ls" ],
+      None );
+    ( [ "--__complete"; "-p"; "--__complete=ze"; "stop" ],
+      [ "--__complete"; "stop"; "-p"; "--__complete=ze" ],
+      None );
+    ( [ "--__complete"; "exec"; "-p"; "--__complete=ze"; "--"; "ls" ],
+      [ "--__complete"; "exec"; "-p"; "--__complete=ze"; "--"; "ls" ],
+      None );
+    (* An option or option value being completed stays in place. *)
+    ( [ "--__complete"; "-p"; "zeta"; "--__complete=-" ],
+      [ "--__complete"; "-p"; "zeta"; "--__complete=-" ],
+      None );
+    ( [ "--__complete"; "-p"; "--__complete=ze" ],
+      [ "--__complete"; "-p"; "--__complete=ze" ],
+      None );
+    ( [ "--__complete"; "-p"; "zeta"; "--__complete=--pro" ],
+      [ "--__complete"; "-p"; "zeta"; "--__complete=--pro" ],
+      None );
+    ( [ "--__complete"; "run"; "-p"; "--__complete=" ],
+      [ "--__complete"; "run"; "-p"; "--__complete=" ],
+      None );
+    (* The word being completed is kept after exec's separator. *)
+    ( [ "--__complete"; "-p"; "zeta"; "exec"; "--"; "ls"; "--__complete=" ],
+      [ "--__complete"; "exec"; "-p"; "zeta"; "--"; "ls"; "--__complete=" ],
+      None );
+    (* --__complete is only special as the first argument. *)
+    ( [ "exec"; "--"; "--__complete"; "--__complete=x" ],
+      [ "exec" ],
+      Some [ "--__complete"; "--__complete=x" ] );
+    ( [ "-p"; "zeta"; "--__complete=st" ],
+      [ "-p"; "zeta"; "--__complete=st" ],
+      None );
   ]
 
 let show = function

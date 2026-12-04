@@ -1,5 +1,15 @@
 (** Shared terms, exit codes and helpers for the Cmdliner subcommands. *)
 
+val completed_string :
+  ?context:'context Cmdliner.Term.t ->
+  ('context option -> string list) ->
+  string Cmdliner.Arg.Conv.t
+(** [Arg.string], with shell completion from a list of names. Any string is
+    still accepted. The function is called only to complete the argument, and
+    the names that start with the typed text are offered. It receives the value
+    of [context], a term of the same command, or [None] without one or when it
+    does not parse. *)
+
 (** How a project command selects its project. *)
 type selection =
   | Discover  (** Search the current directory and its parents. *)
@@ -25,6 +35,10 @@ val load_project : selection -> (Deco.Config_loader.t, int) result
     [3], other Podman failures are [1], and an unmatched, ambiguous, unusable or
     mismatched project is [2]. The returned configuration is always validated;
     callers still verify resource ownership before any mutation. *)
+
+val load_project_quietly : selection -> Deco.Config_loader.t option
+(** {!load_project} for shell completion: any failure is [None], and nothing is
+    printed. *)
 
 val load_trusted_project :
   ?no_hooks:bool ->
