@@ -64,6 +64,7 @@
   test_project_cli
   test_actions_cli
   test_run_cli
+  test_completion_cli
   test_init
   init_test_support
   test_embed_templates
@@ -243,6 +244,14 @@
  (name test_run_cli)
  (modules test_run_cli)
  (libraries unix yojson str)
+ (deps ../bin/deco.exe)
+ (action
+  (run %{test} %{exe:../bin/deco.exe})))
+
+(test
+ (name test_completion_cli)
+ (modules test_completion_cli)
+ (libraries unix)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))

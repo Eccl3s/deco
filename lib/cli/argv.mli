@@ -39,7 +39,8 @@ val options : option_spec list
 type t = {
   argv : string array;
       (** Arguments for Cmdliner, with the executable name at index 0. For
-          [exec], everything from the [--] separator onward is removed. *)
+          [exec], everything from the [--] separator onward is removed, except
+          in completion requests; see {!preprocess}. *)
   exec_command : string list option;
       (** For [exec], the arguments after the first [--]; [None] when the
           separator is absent or the command is not [exec]. *)
@@ -47,4 +48,11 @@ type t = {
 
 val preprocess : string array -> t
 (** [preprocess argv] rewrites a full argument vector, including the executable
-    name. *)
+    name.
+
+    When the first argument is [--__complete], this is a Cmdliner completion
+    request, in which [--__complete=WORD] stands for the word being completed.
+    The flag stays first and the rest is rewritten as usual, with two
+    differences: a [WORD] in the command's position that is not an option is
+    moved before the global options, so that Cmdliner offers command names, and
+    [exec_command] is always [None], with the [--] of [exec] kept in [argv]. *)

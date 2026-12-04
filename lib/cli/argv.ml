@@ -36,14 +36,33 @@ let global_prefix token =
 
 let is_command token = token <> "" && token.[0] <> '-'
 
+(* Cmdliner's completion protocol: [--__complete] comes first, and the word
+   being completed is passed as [--__complete=WORD]. *)
+let completion_flag = "--__complete"
+
+let completes_command token =
+  let prefix = completion_flag ^ "=" in
+  String.starts_with ~prefix token
+  && not (String.starts_with ~prefix:(prefix ^ "-") token)
+
 let preprocess argv =
   match Array.to_list argv with
   | [] -> { argv; exec_command = None }
   | executable :: args ->
+      (* [leading] is kept in front of the rewritten arguments. *)
+      let leading, completing, args =
+        match args with
+        | flag :: args when flag = completion_flag ->
+            ([ executable; flag ], true, args)
+        | args -> ([ executable ], false, args)
+      in
       (* Arguments after the command (or after an unrecognised option): expand
-         aliases, keep option values intact, and stop at the first [--]. *)
+         aliases, keep option values intact, and stop at the first [--]. A
+         completion request keeps what follows [exec --], which may hold the
+         word being completed. *)
       let rec after command acc = function
-        | "--" :: rest when command = Some "exec" -> (List.rev acc, Some rest)
+        | "--" :: rest when command = Some "exec" && not completing ->
+            (List.rev acc, Some rest)
         | "--" :: rest -> (List.rev_append acc ("--" :: rest), None)
         | token :: value :: rest when takes_value ~command token ->
             after command (value :: token :: acc) rest
@@ -60,7 +79,9 @@ let preprocess argv =
             before (token :: collected) rest
         | (("-h" | "--help" | "-V" | "--version") as token) :: rest ->
             before (alias token :: collected) rest
-        | command :: rest when is_command command ->
+        | command :: rest
+          when is_command command || (completing && completes_command command)
+          ->
             let tail, exec_command = after (Some command) [] rest in
             ((command :: List.rev collected) @ tail, exec_command)
         | rest ->
@@ -68,4 +89,4 @@ let preprocess argv =
             (List.rev_append collected tail, exec_command)
       in
       let args, exec_command = before [] args in
-      { argv = Array.of_list (executable :: args); exec_command }
+      { argv = Array.of_list (leading @ args); exec_command }
