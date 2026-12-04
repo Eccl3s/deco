@@ -6,7 +6,7 @@
 _deco_unquote() {
   local rest=$1 quote='' char
   REPLY=
-  if [[ $rest == '~/'* ]]; then
+  if [[ $rest == \~/* ]]; then
     REPLY=$HOME/
     rest=${rest:2}
   fi
