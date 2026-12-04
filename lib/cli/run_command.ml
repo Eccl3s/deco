@@ -45,10 +45,19 @@ let command =
             "Preview the action without invoking Podman, except to locate a \
              $(b,--project).")
   in
+  let action_name =
+    (* Like deco actions, this reads configuration only and needs no trust. *)
+    Cli_common.completed_string ~context:Cli_common.project (fun selection ->
+        match Option.bind selection Cli_common.load_project_quietly with
+        | None -> []
+        | Some loaded ->
+            List.map fst
+              loaded.Deco.Config_loader.effective.Config.Effective.actions)
+  in
   let action =
     Arg.(
       required
-      & pos 0 (some string) None
+      & pos 0 (some action_name) None
       & info [] ~docv:"ACTION"
           ~doc:"The configured action to run; see $(b,deco actions).")
   in

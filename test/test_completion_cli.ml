@@ -104,11 +104,12 @@ let () =
       let script_path = temp ^ "/deco.bash" in
       write script_path script;
       (* Fake Podman: lists $DECO_TEST_LISTING, or fails with a message when it
-         is unset. Only the listing is expected. *)
+         is unset. Selecting a project by name also checks the version. *)
       let podman = temp ^ "/podman" in
       write podman
         {|#!/bin/sh
 case "$*" in
+  *version) exit 0 ;;
   *'container ls'*) ;;
   *) echo "unexpected: $*" >&2; exit 99 ;;
 esac
@@ -210,6 +211,82 @@ printf '%s' "$DECO_TEST_LISTING"
           in
           assert (response = (Unix.WEXITED 0, "1\n")))
         [ "/nonexistent"; temp ];
+      (* Action names, from the project that deco run would use. The project is
+         not trusted, and Podman is needed only for -p. *)
+      let project name config =
+        let root = temp ^ "/" ^ name in
+        List.iter
+          (fun p -> Unix.mkdir p 0o700)
+          [ root; root ^ "/.deco"; root ^ "/.deco/build"; root ^ "/sub" ];
+        write (root ^ "/.deco/build/Containerfile") "FROM scratch\n";
+        write (root ^ "/.deco/config.toml") config;
+        root
+      in
+      let here =
+        project "here"
+          "[project]\n\
+           name='here'\n\
+           [actions]\n\
+           test='make test'\n\
+           build='make'\n\
+           bench='make bench'\n"
+      in
+      let other =
+        project "my other"
+          "[project]\n\
+           name='other'\n\
+           [actions]\n\
+           deploy='make deploy'\n\
+           backup='make backup'\n"
+      in
+      let invalid =
+        project "invalid"
+          "[project]\nname='invalid'\nunknown=1\n[actions]\nbuild='make'\n"
+      in
+      let listing =
+        Printf.sprintf
+          {|[{"Id":"c1","Names":["c1"],"State":"exited","Image":"","ImageID":"","Labels":{"dev.deco.managed":"true","dev.deco.project":"other","dev.deco.project-root":"%s"}}]|}
+          other
+      in
+      List.iter
+        (fun directory ->
+          Unix.chdir directory;
+          complete [ "run"; "" ] [ "bench"; "build"; "test" ];
+          complete [ "run"; "b" ] [ "bench"; "build" ];
+          complete [ "run"; "-d"; "t" ] [ "test" ];
+          complete [ "run"; "build"; "" ] [];
+          complete
+            [ "run"; "--project-dir"; {|"|} ^ other ^ {|"|}; "" ]
+            [ "backup"; "deploy" ];
+          complete
+            [ "--project-dir"; "="; "../my\\ other"; "run"; "" ]
+            (if directory = here then [ "backup"; "deploy" ] else []);
+          complete ~listing [ "-p"; "other"; "run"; "" ] [ "backup"; "deploy" ];
+          complete ~listing [ "run"; "-p"; "other"; "d" ] [ "deploy" ])
+        [ here; here ^ "/sub" ];
+      Unix.chdir temp;
+      (* No project, an invalid one, conflicting options, an unknown name and an
+         unusable Podman all give nothing. The requests are made directly, so
+         errors would be seen. *)
+      List.iter
+        (fun (path, args) ->
+          let env =
+            [| "PATH=" ^ path; "HOME=" ^ temp; "DECO_TEST_LISTING=" ^ listing |]
+          in
+          let response =
+            run ~env binary (("--__complete" :: args) @ [ "--__complete=b" ])
+          in
+          if response <> (Unix.WEXITED 0, "1\n") then
+            failwith (String.concat " " args ^ ": " ^ snd response))
+        [
+          ("/nonexistent", [ "run" ]);
+          ("/nonexistent", [ "run"; "--project-dir"; temp ]);
+          ("/nonexistent", [ "run"; "--project-dir"; invalid ]);
+          ("/nonexistent", [ "run"; "--project-dir"; temp ^ "/missing" ]);
+          ("/nonexistent", [ "run"; "-p"; "other" ]);
+          (temp, [ "run"; "-p"; "unknown" ]);
+          (temp, [ "run"; "-p"; "other"; "--project-dir"; here ]);
+        ];
       (* Combined flags cannot be extended, and must not be replaced. *)
       complete [ "stop"; "-dp" ] [];
       (* The container command and redirections complete filenames. *)

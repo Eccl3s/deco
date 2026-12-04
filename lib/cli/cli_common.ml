@@ -11,6 +11,16 @@ let exits =
     Cmd.Exit.info 5 ~doc:"Project configuration is not trusted.";
   ]
 
+let completed_string ?context names =
+  let complete context ~token =
+    names context
+    |> List.filter (String.starts_with ~prefix:token)
+    |> List.map (fun name -> Arg.Completion.string name)
+    |> Result.ok
+  in
+  Arg.Conv.of_conv Arg.string
+    ~completion:(Arg.Completion.make ?context complete)
+
 type selection = Discover | Directory of string | Named of string
 
 let project =
@@ -25,13 +35,7 @@ let project =
              combined with $(b,--project).")
   in
   let project_name =
-    let complete _ ~token =
-      Deco.Completion.project_names ()
-      |> List.filter (String.starts_with ~prefix:token)
-      |> List.map (fun name -> Arg.Completion.string name)
-      |> Result.ok
-    in
-    Arg.Conv.of_conv ~completion:(Arg.Completion.make complete) Arg.string
+    completed_string (fun _ -> Deco.Completion.project_names ())
   in
   let project =
     Arg.(
@@ -96,6 +100,19 @@ let load_project = function
   | Discover -> load_selected (Deco.Project.discover ~start_dir:(Sys.getcwd ()))
   | Directory directory -> load_selected (Deco.Project.select ~directory)
   | Named name -> load_named name
+
+let load_project_quietly selection =
+  let load project =
+    Option.bind (Result.to_option project) (fun project ->
+        Result.to_option (Deco.Config_loader.load project))
+  in
+  match selection with
+  | Discover -> (
+      match Sys.getcwd () with
+      | start_dir -> load (Deco.Project.discover ~start_dir)
+      | exception Sys_error _ -> None)
+  | Directory directory -> load (Deco.Project.select ~directory)
+  | Named name -> Result.to_option (Deco.Named_project.load ~name ())
 
 let load_trusted_project ?(no_hooks = false) ~command ~dry_run selection =
   match load_project selection with
