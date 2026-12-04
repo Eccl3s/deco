@@ -7,6 +7,18 @@ releases may change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- `deco completion bash` prints a completion script for Bash 4 or later; enable
+  it with `source <(deco completion bash)`. It completes commands, options,
+  project names after `-p`/`--project`, action names after `deco run`, template
+  names, and directories.
+
+### Changed
+
+- Building Deco requires Cmdliner 2.1.1 or later.
+- `deco init --help` describes `--template`.
+
 ## [0.4.1] - 2026-11-30
 
 SELinux fixes: Deco now accepts correctly relabelled workspaces on SELinux

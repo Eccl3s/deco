@@ -31,7 +31,7 @@ See [specs/](specs/) for the full CLI and configuration specifications.
 
 ## Getting Started
 
-Deco currently implements `init`, `validate`, `trust`, `assemble`, `refresh`, `exec`, `shell`, `start`, `stop`, `remove`, `info`, `list`, `actions`, `run`, help, and version output. Other commands
+Deco currently implements `init`, `validate`, `trust`, `assemble`, `refresh`, `exec`, `shell`, `start`, `stop`, `remove`, `info`, `list`, `actions`, `run`, `completion`, help, and version output. Other commands
 below describe the planned workflow.
 
 Validate an existing project with `deco validate` or select one explicitly with
@@ -62,7 +62,8 @@ Project commands (`validate`, `trust`, `assemble`, `refresh`, `exec`, `shell`,
   ```
 
 Both options may appear before or after the command, but not after the `--` of
-`deco exec`. They are mutually exclusive, and `init` and `list` accept neither.
+`deco exec`. They are mutually exclusive, and `init`, `list` and
+`completion` accept neither.
 
 `--project` finds the managed containers labelled with that project name and
 uses their recorded project root. The root must still contain a
@@ -1213,6 +1214,38 @@ An unknown name is a usage error (exit 2) that points to `deco actions`.
 Use `deco run --dry-run NAME` (or `-d`) to preview the start, hooks, and
 action without invoking Podman, and `deco run NAME -p my-project` to run an
 action of a listed project from anywhere.
+
+### Shell completion
+
+Deco can complete its commands and arguments in Bash 4 or later. Add this line
+to `~/.bashrc`:
+
+```sh
+source <(deco completion bash)
+```
+
+Or, if the `bash-completion` package is installed, save the script where it is
+loaded on first use, and repeat this after upgrading Deco:
+
+```sh
+mkdir -p ~/.local/share/bash-completion/completions
+deco completion bash > ~/.local/share/bash-completion/completions/deco
+```
+
+Besides commands, options and fixed values such as those of `--format`, it
+completes:
+
+- project names after `-p` and `--project`, from the containers Deco manages
+- action names after `deco run`, from the project that `deco run` would use,
+  including one selected with `-p` or `--project-dir`
+- template names after `deco init --template`
+- directories after `--project-dir` and `deco init`
+- filenames on the host after `--`, as in `deco exec -- cat src/`
+
+Options are offered once you type `-`. Project names need Podman, and action
+names need a valid configuration, but not trust. When either is unavailable,
+nothing is offered and no error is shown. After an argument that contains `:`,
+which Bash splits into separate words, completion may offer nothing.
 
 ### Start the development container
 

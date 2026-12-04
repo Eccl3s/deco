@@ -935,15 +935,26 @@ deco completion bash
 ```
 
 Prints a Bash completion script to stdout. The command does not discover a
-project, parse configuration, or inspect Podman.
+project, parse configuration, or inspect Podman. The script requires Bash 4 or
+later. A missing or unsupported shell name is a usage error.
 
 The generated Bash completion must dynamically complete project names after
 `-p` and `--project` from Deco-managed Podman containers. It must
 also dynamically complete `deco run` action names by reading the current
-project's `[actions]` table at completion time. Missing projects, an
+project's `[actions]` table at completion time. The current project is the one
+`deco run` would select, so `--project` and `--project-dir` apply. Completion
+does not require trust. Missing projects, an
 unavailable Podman, and invalid configuration must produce no dynamic
 completions and
 must not print errors into the shell completion stream.
+
+Project names are offered only from containers that also have an absolute
+`dev.deco.project-root` label. Labels that are not valid project names must not
+be offered, because any container can carry arbitrary label text.
+
+The script also completes built-in template names after `init --template`,
+directories for `--project-dir` and the `PATH` of `init`, and host filenames
+after `--`. It must not evaluate the words on the command line.
 
 ## 6. Hook and failure behavior
 
