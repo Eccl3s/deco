@@ -51,6 +51,7 @@ let command exec_arguments =
       Actions_command.command;
       Run_command.command;
       Trust_command.command;
+      Completion_command.command;
     ]
 
 let run () =

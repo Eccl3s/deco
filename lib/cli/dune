@@ -15,6 +15,8 @@
   stop_command
   remove_command
   list_command
+  completion_command
+  completion_script
   trust_command)
  (libraries deco cmdliner unix)
  (flags
@@ -30,3 +32,14 @@
     %{exe:../../tools/gen_version/gen_version.exe}
     %{version:deco}
     build_version.txt))))
+
+(rule
+ (target completion_script.ml)
+ (deps completion.bash)
+ (action
+  (with-stdout-to
+   %{target}
+   (progn
+    (echo "let bash = {bash|")
+    (cat %{deps})
+    (echo "|bash}\n")))))

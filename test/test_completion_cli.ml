@@ -1,4 +1,5 @@
-(* CLI tests for shell completion. Requests use Cmdliner's completion protocol
+(* CLI tests for shell completion: the candidates the binary reports, and the
+   Bash script that asks for them. Requests use Cmdliner's completion protocol
    against the real binary, so a Cmdliner release that changes it fails here. *)
 
 let binary = Unix.realpath Sys.argv.(1)
@@ -35,3 +36,169 @@ let () =
   check [ "list"; "--format"; "--__complete=" ] [ "human"; "json" ];
   (* The container command of exec has no candidates, and is not an error. *)
   check [ "exec"; "--"; "ls"; "--__complete=" ] []
+
+let write p s = Out_channel.with_open_bin p (fun c -> output_string c s)
+
+let rec cleanup p =
+  if (Unix.lstat p).st_kind = Unix.S_DIR then (
+    Array.iter (fun n -> cleanup (Filename.concat p n)) (Sys.readdir p);
+    Unix.rmdir p)
+  else Unix.unlink p
+
+(* Exit status and combined output of a command. *)
+let run ?env program args =
+  let read, write = Unix.pipe ~cloexec:true () in
+  let argv = Array.of_list (program :: args) in
+  let pid =
+    match env with
+    | None -> Unix.create_process program argv Unix.stdin write write
+    | Some env ->
+        Unix.create_process_env program argv env Unix.stdin write write
+  in
+  Unix.close write;
+  let output = In_channel.input_all (Unix.in_channel_of_descr read) in
+  Unix.close read;
+  let _, status = Unix.waitpid [] pid in
+  (status, output)
+
+(* Calls the completion function as Bash would, with the cursor at the end of
+   the last word. The words are given as Bash splits them. compopt only works
+   during a real completion, so it is replaced by one that reports its
+   arguments. *)
+let driver =
+  {|source "$1"
+COMP_WORDBREAKS=$2
+shift 2
+compopt() { printf 'compopt %s\n' "$*"; }
+COMP_WORDS=("$@")
+COMP_CWORD=$(($# - 1))
+cur=${COMP_WORDS[COMP_CWORD]}
+if [[ $cur == = ]]; then cur=; fi
+_deco "$1" "$cur" "${COMP_WORDS[COMP_CWORD - 1]}"
+for reply in "${COMPREPLY[@]}"; do printf '%s\n' "$reply"; done
+|}
+
+let () =
+  let temp = Filename.temp_file "deco-completion-cli" "" in
+  Unix.unlink temp;
+  Unix.mkdir temp 0o700;
+  Fun.protect
+    ~finally:(fun () -> cleanup temp)
+    (fun () ->
+      (* No project in any parent, and no Podman on PATH. *)
+      Unix.chdir temp;
+      let env = [| "PATH=/nonexistent"; "HOME=" ^ temp |] in
+      let completion args = run ~env binary ("completion" :: args) in
+      let status, script = completion [ "bash" ] in
+      assert (status = Unix.WEXITED 0);
+      assert (String.ends_with ~suffix:"\ncomplete -F _deco deco\n" script);
+      List.iter
+        (fun args -> assert (fst (completion args) = Unix.WEXITED 2))
+        [
+          [];
+          [ "zsh" ];
+          [ "bash"; "bash" ];
+          [ "bash"; "-p"; "zeta" ];
+          [ "bash"; "--project-dir"; temp ];
+        ];
+      let script_path = temp ^ "/deco.bash" in
+      write script_path script;
+      let complete ?(deco = binary) ?(breaks = " \t\n\"'><=;|&(:") words
+          expected =
+        let status, output =
+          run "bash"
+            ([ "--norc"; "--noprofile"; "-c"; driver; "bash" ]
+            @ [ script_path; breaks; deco ]
+            @ words)
+        in
+        let actual =
+          String.split_on_char '\n' output
+          |> List.filter (( <> ) "")
+          |> List.sort String.compare
+        in
+        if status <> Unix.WEXITED 0 || actual <> expected then
+          failwith
+            (Printf.sprintf "deco %s: expected [%s], got:\n%s"
+               (String.concat " " words)
+               (String.concat "; " expected)
+               output)
+      in
+      complete [ "st" ] [ "start"; "stop" ];
+      complete [ "-p"; "zeta"; "st" ] [ "start"; "stop" ];
+      complete [ "completion"; "" ] [ "bash" ];
+      complete [ "unknown"; "x" ] [];
+      (* Options are offered only after a dash. *)
+      complete [ "validate"; "" ] [];
+      complete [ "validate"; "--pro" ] [ "--project"; "--project-dir" ];
+      (* Option values, separate and joined. Bash replaces only the part after
+         "=" when that is a word break, and the whole word otherwise. *)
+      complete [ "list"; "--format"; "" ] [ "human"; "json" ];
+      complete [ "list"; "--format"; "=" ] [ "human"; "json" ];
+      complete [ "list"; "--format"; "="; "j" ] [ "json" ];
+      complete ~breaks:" \t\n" [ "list"; "--format=j" ] [ "--format=json" ];
+      complete [ "--format"; "="; "json"; "li" ] [ "list" ];
+      (* Directories, including in the arguments of the real commands. *)
+      let dirs = [ "compopt -o dirnames" ] in
+      complete [ "init"; "src" ] dirs;
+      complete [ "init"; "" ] dirs;
+      complete [ "--project-dir"; "src" ] dirs;
+      complete [ "validate"; "--project-dir"; "src" ] dirs;
+      complete [ "validate"; "--project-dir"; "=" ] dirs;
+      complete [ "validate"; "--project-dir"; "="; "src" ] dirs;
+      (* Combined flags cannot be extended, and must not be replaced. *)
+      complete [ "stop"; "-dp" ] [];
+      (* The container command and redirections complete filenames. *)
+      complete [ "exec"; "--"; "cat"; "sr" ] [ "compopt -o default" ];
+      complete [ "list"; ">"; "ou" ] [ "compopt -o default" ];
+      (* Typed words are never evaluated. *)
+      complete [ "-p"; "$(touch evaluated)"; "st" ] [ "start"; "stop" ];
+      complete [ "`touch evaluated`" ] [];
+      assert (not (Sys.file_exists (temp ^ "/evaluated")));
+      (* Fake deco programs: directives, glued short options, errors and other
+         protocol versions. *)
+      let fake body =
+        let path = temp ^ "/fake" in
+        write path ("#!/bin/sh\n" ^ body);
+        Unix.chmod path 0o700;
+        path
+      in
+      let deco = fake "printf '1\\ndirs\\nfiles\\n'\n" in
+      complete ~deco [ "init"; "" ]
+        [ "compopt -o default"; "compopt -o dirnames" ];
+      let deco =
+        fake
+          "printf '1\\nmessage\\nitem\\nno\\nmessage-end\\n'\n\
+           printf 'group\\nValues\\nitem\\nzeta\\nitem\\nitem-end\\n'\n"
+      in
+      complete ~deco [ "stop"; "-pze" ] [ "-pzeta" ];
+      complete ~deco [ "stop"; "-p"; "ze" ] [ "zeta" ];
+      (* Quotes are removed from words before they are passed on. *)
+      let arguments = temp ^ "/arguments" in
+      let deco =
+        fake (Printf.sprintf "printf '%%s\\n' \"$@\" > '%s'\n" arguments)
+      in
+      List.iter
+        (fun (words, expected) ->
+          complete ~deco words [];
+          let actual =
+            In_channel.with_open_bin arguments In_channel.input_lines
+          in
+          if actual <> "--__complete" :: expected then
+            failwith
+              (String.concat " " words ^ ": got " ^ String.concat "; " actual))
+        [
+          ( [ "--project-dir"; {|"my dir"|}; "run"; "" ],
+            [ "--project-dir"; "my dir"; "run"; "--__complete=" ] );
+          ( [ "--project-dir"; "="; {|'my dir'|}; "run"; "b" ],
+            [ "--project-dir=my dir"; "run"; "--__complete=b" ] );
+          ( [ {|my\ dir|}; {|"a\"b\c"|}; {|'a\b'"'"|}; "" ],
+            [ "my dir"; {|a"b\c|}; {|a\b'|}; "--__complete=" ] );
+          ( [ "~/src"; {|"~/src"|}; "$HOME"; {|"ze|} ],
+            [ Sys.getenv "HOME" ^ "/src"; "~/src"; "$HOME"; "--__complete=ze" ]
+          );
+        ];
+      let deco = fake "echo broken >&2\nexit 1\n" in
+      complete ~deco [ "" ] [];
+      let deco = fake "printf '2\\nitem\\nzeta\\nitem-end\\n'\n" in
+      complete ~deco [ "" ] [];
+      complete ~deco:(temp ^ "/missing") [ "" ] [])

@@ -18,7 +18,7 @@ let project =
   let project_dir =
     Arg.(
       value
-      & opt (some string) None
+      & opt (some dirpath) None
       & info Argv.project_dir.Argv.names ~docv:"PATH"
           ~doc:
             "Select a project directory without parent fallback. Cannot be \

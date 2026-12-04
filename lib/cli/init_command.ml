@@ -96,7 +96,7 @@ let initialize path template replace dry_run list_templates =
               | Deco.Init.Invalid _ | Deco.Init.Conflict _ -> 2))
 
 let command =
-  let path = Arg.(value & pos 0 (some string) None & info [] ~docv:"PATH") in
+  let path = Arg.(value & pos 0 (some dirpath) None & info [] ~docv:"PATH") in
   let template =
     Arg.(
       value
