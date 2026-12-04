@@ -170,6 +170,11 @@ printf '%s' "$DECO_TEST_LISTING"
       complete [ "validate"; "--project-dir"; "src" ] dirs;
       complete [ "validate"; "--project-dir"; "=" ] dirs;
       complete [ "validate"; "--project-dir"; "="; "src" ] dirs;
+      (* Built-in templates. test_cli checks the full list. *)
+      complete [ "init"; "-t"; "p" ] [ "podman"; "python" ];
+      complete [ "init"; "--template"; "="; "de" ] [ "debian" ];
+      complete [ "init"; "-tru" ] [ "-trust" ];
+      complete [ "init"; "-t"; "go"; "src" ] dirs;
       (* Project names, before and after the command, from the labels of managed
          containers. Labels that are not project names are not offered, nor are
          projects without an absolute root. *)

@@ -97,11 +97,20 @@ let initialize path template replace dry_run list_templates =
 
 let command =
   let path = Arg.(value & pos 0 (some dirpath) None & info [] ~docv:"PATH") in
+  let template_name =
+    Cli_common.completed_string (fun _ ->
+        List.map
+          (fun (t : Deco.Template.t) -> t.Deco.Template.name)
+          Deco.Template.all)
+  in
   let template =
     Arg.(
       value
-      & opt (some string) None
-      & info Argv.template.Argv.names ~docv:"NAME")
+      & opt (some template_name) None
+      & info Argv.template.Argv.names ~docv:"NAME"
+          ~doc:
+            "Use the built-in template $(docv) instead of $(b,debian); see \
+             $(b,--list-templates).")
   in
   let replace =
     Arg.(
