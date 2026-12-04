@@ -103,10 +103,34 @@ let () =
         ];
       let script_path = temp ^ "/deco.bash" in
       write script_path script;
-      let complete ?(deco = binary) ?(breaks = " \t\n\"'><=;|&(:") words
-          expected =
+      (* Fake Podman: lists $DECO_TEST_LISTING, or fails with a message when it
+         is unset. Only the listing is expected. *)
+      let podman = temp ^ "/podman" in
+      write podman
+        {|#!/bin/sh
+case "$*" in
+  *'container ls'*) ;;
+  *) echo "unexpected: $*" >&2; exit 99 ;;
+esac
+if [ -z "$DECO_TEST_LISTING" ]; then echo broken; echo broken >&2; exit 125; fi
+printf '%s' "$DECO_TEST_LISTING"
+|};
+      Unix.chmod podman 0o700;
+      let inherited =
+        List.filter
+          (fun entry -> not (String.starts_with ~prefix:"PATH=" entry))
+          (Array.to_list (Unix.environment ()))
+      in
+      let complete ?(deco = binary) ?(breaks = " \t\n\"'><=;|&(:")
+          ?(listing = "") words expected =
+        let env =
+          Array.of_list
+            (("PATH=" ^ temp ^ ":" ^ Sys.getenv "PATH")
+            :: ("DECO_TEST_LISTING=" ^ listing)
+            :: inherited)
+        in
         let status, output =
-          run "bash"
+          run ~env "bash"
             ([ "--norc"; "--noprofile"; "-c"; driver; "bash" ]
             @ [ script_path; breaks; deco ]
             @ words)
@@ -145,6 +169,47 @@ let () =
       complete [ "validate"; "--project-dir"; "src" ] dirs;
       complete [ "validate"; "--project-dir"; "=" ] dirs;
       complete [ "validate"; "--project-dir"; "="; "src" ] dirs;
+      (* Project names, before and after the command, from the labels of managed
+         containers. Labels that are not project names are not offered, nor are
+         projects without an absolute root. *)
+      let listing =
+        let container (id, project, root) =
+          Printf.sprintf
+            {|{"Id":"%s","Names":["%s"],"State":"exited","Image":"","ImageID":"","Labels":{"dev.deco.managed":"true","dev.deco.project":"%s"%s}}|}
+            id id project
+            (match root with
+            | None -> ""
+            | Some root -> Printf.sprintf {|,"dev.deco.project-root":"%s"|} root)
+        in
+        [
+          ("c1", "zeta", Some "/src/zeta");
+          ("c2", "alpha", Some "/src/alpha");
+          ("c3", "zeal", Some "/src/zeal");
+          ("c4", "ze $(id)", Some "/src/ze");
+          ("c5", "zero", None);
+          ("c6", "zest", Some "src/zest");
+        ]
+        |> List.map container |> String.concat "," |> Printf.sprintf "[%s]"
+      in
+      complete ~listing [ "-p"; "" ] [ "alpha"; "zeal"; "zeta" ];
+      complete ~listing [ "-p"; "ze" ] [ "zeal"; "zeta" ];
+      complete ~listing [ "--project"; "a" ] [ "alpha" ];
+      complete ~listing [ "stop"; "-p"; "ze" ] [ "zeal"; "zeta" ];
+      complete ~listing [ "stop"; "-pze" ] [ "-pzeal"; "-pzeta" ];
+      complete ~listing [ "stop"; "--project"; "=" ] [ "alpha"; "zeal"; "zeta" ];
+      complete ~listing [ "--project"; "="; "a" ] [ "alpha" ];
+      complete ~listing [ "list"; "-p"; "" ] [];
+      (* A failing Podman gives nothing, and neither does a missing one. The
+         request is made directly, so errors would be seen. *)
+      complete [ "-p"; "" ] [];
+      List.iter
+        (fun path ->
+          let env = [| "PATH=" ^ path; "HOME=" ^ temp |] in
+          let response =
+            run ~env binary [ "--__complete"; "-p"; "--__complete=" ]
+          in
+          assert (response = (Unix.WEXITED 0, "1\n")))
+        [ "/nonexistent"; temp ];
       (* Combined flags cannot be extended, and must not be replaced. *)
       complete [ "stop"; "-dp" ] [];
       (* The container command and redirections complete filenames. *)

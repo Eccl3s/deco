@@ -13,6 +13,11 @@ val valid_id : int -> bool
 (** Check numeric bounds 0-4294967294 only. Inputs must already fit an OCaml
     int. Does not check account existence or namespace mapping feasibility. *)
 
+val valid_name : string -> bool
+(** Whether a string is 1-128 ASCII letters, digits, [.], [_] or [-], starting
+    with a letter or digit. This is the rule for [project.name] and for
+    container names, both configured and derived from the project name. *)
+
 val check : Config_types.t -> (unit, error list) result
 (** Collect independent core-rule errors, sorted by path and message. An error
     result is always nonempty. *)

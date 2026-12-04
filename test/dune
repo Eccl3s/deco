@@ -45,7 +45,8 @@
   test_trust_review
   test_trust_cmd
   test_hook
-  test_actions)
+  test_actions
+  test_completion)
  (modules
   :standard
   \

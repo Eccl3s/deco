@@ -10,6 +10,7 @@ let name_char c = ascii_letter c || digit c || List.mem c [ '.'; '_'; '-' ]
 let volume_name s =
   s <> "" && (ascii_letter s.[0] || digit s.[0]) && String.for_all name_char s
 
+let valid_name value = volume_name value && String.length value <= 128
 let error_to_string = Diagnostic.to_string
 let valid_id n = n >= 0 && Int64.of_int n <= 4294967294L
 
@@ -55,12 +56,6 @@ let check (config : Config_types.t) =
       error path "Must not be blank";
       false)
     else true
-  in
-  let valid_name value =
-    let n = String.length value in
-    n >= 1 && n <= 128
-    && (ascii_letter value.[0] || digit value.[0])
-    && String.for_all name_char value
   in
   let name path value =
     if not (valid_name value) then

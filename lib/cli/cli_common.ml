@@ -24,10 +24,19 @@ let project =
             "Select a project directory without parent fallback. Cannot be \
              combined with $(b,--project).")
   in
+  let project_name =
+    let complete _ ~token =
+      Deco.Completion.project_names ()
+      |> List.filter (String.starts_with ~prefix:token)
+      |> List.map (fun name -> Arg.Completion.string name)
+      |> Result.ok
+    in
+    Arg.Conv.of_conv ~completion:(Arg.Completion.make complete) Arg.string
+  in
   let project =
     Arg.(
       value
-      & opt (some string) None
+      & opt (some project_name) None
       & info Argv.project.Argv.names ~docv:"NAME"
           ~doc:
             "Select an assembled project by its configured name, from any \
