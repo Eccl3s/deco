@@ -171,10 +171,10 @@ If the table is omitted, `mode` defaults to `"image"`.
 
 | Key | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `name` | string | for `keep-id` and `host-user` | none | User account name created by the generated image and selected at runtime. |
-| `mode` | string enum | no | `"image"` | User identity strategy: `keep-id`, `host-user`, `root`, or `image`. |
-| `uid` | string `"host"` or integer | for `keep-id` and `host-user` | `"host"` | UID used for generated `USER_UID` build argument and runtime identity. |
-| `gid` | string `"host"` or integer | for `keep-id` and `host-user` | `"host"` | GID used for generated `USER_GID` build argument and runtime identity. |
+| `name` | string | for `keep-id` | none | User account name created by the generated image and selected at runtime. |
+| `mode` | string enum | no | `"image"` | User identity strategy: `keep-id`, `root`, or `image`. |
+| `uid` | string `"host"` or integer | for `keep-id` | `"host"` | UID used for generated `USER_UID` build argument and runtime identity. |
+| `gid` | string `"host"` or integer | for `keep-id` | `"host"` | GID used for generated `USER_GID` build argument and runtime identity. |
 
 Mode behavior:
 
@@ -182,10 +182,6 @@ Mode behavior:
   Deco builds the image with `USER_NAME`, `USER_UID`, and `USER_GID`, then
   creates Podman containers with `--userns=keep-id:uid=<uid>,gid=<gid>` and
   `--user <name>`.
-- `host-user`: `user.name` is required. Deco builds the image with
-  `USER_NAME`, `USER_UID`, and `USER_GID`, then creates containers with
-  `--user <uid>:<gid>`. This mode is the Docker-compatible host identity
-  strategy.
 - `root`: processes run with UID and GID `0`. `user.name` must not be set.
 - `image`: processes run as the user configured by the image. If the image
   does not configure a user, this is root. `user.name` must not be set.

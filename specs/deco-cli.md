@@ -135,7 +135,7 @@ these labels:
 | `dev.deco.managed` | `"true"` |
 | `dev.deco.project` | `project.name` |
 | `dev.deco.project-root` | Canonical absolute project-root path |
-| `dev.deco.user-identity` | `uid:<resolved uid>,gid:<resolved gid>` when `[user]` uses `keep-id` or `host-user` |
+| `dev.deco.user-identity` | `uid:<resolved uid>,gid:<resolved gid>` when `[user]` uses `keep-id` |
 
 Named volumes created by Deco receive the `dev.deco.managed`,
 `dev.deco.project`, and `dev.deco.project-root` labels. They do not receive
@@ -147,7 +147,7 @@ Deco identifies the current project's resources by configured name and
 ownership labels. A resource with the configured name but different or
 missing ownership labels is a conflict and must not be changed automatically.
 
-The `dev.deco.user-identity` label is applied to containers using `keep-id` or `host-user` and records the host and container identities used when the container was created.
+The `dev.deco.user-identity` label is applied to containers using `keep-id` and records the host and container identities used when the container was created.
 
 Deco uses this label to detect changes to user identity configuration. When the configured mapping differs from an existing container's mapping, Deco must require container recreation.
 
