@@ -13,9 +13,6 @@ let incompatibilities ?(selinux_enabled = true) (loaded : Config_loader.t)
   check
     (c.workdir = Option.value ~default:image.workdir expected.container.workdir)
     "Working directory differs";
-  let expected_label = User_identity.labelled_ids loaded.identity in
-  (* The checks are split around the shared label check to keep the reported
-     order: user, identity label, then the keep-id namespace mapping. *)
   (match loaded.identity with
   | User_identity.Image ->
       (* A configured user namespace is passed literally, and inspect reports
@@ -26,14 +23,8 @@ let incompatibilities ?(selinux_enabled = true) (loaded : Config_loader.t)
         && (Option.is_some expected.container.namespaces.user
            || c.userns = "" || c.userns = "private" || c.userns = "host"))
         "Image user strategy differs"
-  | Keep_id { name; _ } -> check (c.user = name) "Container user differs");
-  check
-    (Ownership.identity c.labels = Ok expected_label)
-    (if Option.is_none expected_label then "Unexpected identity label"
-     else "Identity label differs");
-  (match loaded.identity with
-  | User_identity.Image -> ()
-  | Keep_id { container; _ } ->
+  | Keep_id { name; container; _ } ->
+      check (c.user = name) "Container user differs";
       let prefix = "keep-id:" in
       let actual =
         if String.starts_with ~prefix c.userns then
@@ -51,6 +42,11 @@ let incompatibilities ?(selinux_enabled = true) (loaded : Config_loader.t)
       in
       check (actual = wanted)
         "User namespace mapping differs or cannot be verified");
+  let expected_label = User_identity.labelled_ids loaded.identity in
+  check
+    (Ownership.identity c.labels = Ok expected_label)
+    (if Option.is_none expected_label then "Unexpected identity label"
+     else "Identity label differs");
   (match (expected.mounts.workspace, loaded.host_paths.workspace_source) with
   | None, None ->
       (* Configured mounts are compared through the create-settings digest;
