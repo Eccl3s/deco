@@ -73,7 +73,7 @@ signature with `cosign verify-blob`; the release notes give the exact command.
 git clone https://github.com/Eccl3s/deco.git
 cd deco
 opam install . --deps-only
-dune build
+dune build --pkg=disabled
 install -Dm755 _build/default/bin/deco.exe "$HOME/.local/bin/deco"
 ```
 
