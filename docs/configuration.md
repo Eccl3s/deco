@@ -375,7 +375,7 @@ container read and write the workspace. Without SELinux it has no effect.
 This protection isn't a sandbox: the rest of the workspace is writable, and
 files there that the host later runs, such as a `Makefile` or `package.json`
 scripts, can still be changed from the container. See
-[Trust and security](trust-and-security.md).
+[Trust and security](trust-and-security.md#what-trust-doesnt-protect-against).
 
 The workspace and its protection mounts are *create-time*.
 
