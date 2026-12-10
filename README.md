@@ -50,6 +50,19 @@ deco shell
 
 Run `deco --help` to see every command.
 
+## Documentation
+
+The [documentation](docs/index.md) covers:
+
+- [Installation](docs/installation.md) and the [quick start](docs/quick-start.md)
+- [Concepts](docs/concepts.md): project selection, output formats, exit codes
+  and resource ownership
+- [Commands](docs/commands/index.md), one page each
+- [Configuration](docs/configuration.md): every `.deco/config.toml` table
+- [Trust and security](docs/trust-and-security.md)
+- [Shell completion](docs/shell-completion.md) and
+  [troubleshooting](docs/troubleshooting.md)
+
 ## Installation
 
 ### Release Binary
@@ -64,8 +77,10 @@ tar -xzf deco-VERSION-linux-x86_64.tar.gz
 install -Dm755 deco-VERSION-linux-x86_64/deco "$HOME/.local/bin/deco"
 ```
 
-Each release file also has a `.sigstore.json` bundle for verifying its
-signature with `cosign verify-blob`; the release notes give the exact command.
+The binary needs glibc 2.35 or newer. Each release file also has a
+`.sigstore.json` bundle for verifying its signature with `cosign verify-blob`;
+the release notes give the exact command. See
+[Installation](docs/installation.md) for details.
 
 ### From Source
 
@@ -141,6 +156,16 @@ deco run ci
 ```
 
 `deco actions` lists the other actions.
+
+### Contributing
+
+Changes land through pull requests. Commit messages follow
+[Conventional Commits](https://www.conventionalcommits.org/), scoped to the
+command or area they change, such as `feat(assemble): …` or `docs(spec): …`.
+
+The [specifications](#specifications) define Deco's behaviour. When a change
+affects behaviour, update the relevant spec, the pages in [`docs/`](docs/),
+and the `[Unreleased]` section of [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Specifications
 
