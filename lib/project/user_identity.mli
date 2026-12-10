@@ -8,6 +8,10 @@ val exec_user : t -> string option
 (** The [--user] value for commands Deco runs in the container: the account name
     for keep-id, [None] (the container's user) for image mode. *)
 
+val labelled_ids : t -> ids option
+(** The container identity recorded in the [dev.deco.user-identity] label: the
+    resolved container IDs for keep-id, [None] (no label) for image mode. *)
+
 val resolve :
   ?host_ids:(unit -> (ids, string) result) ->
   Config.Effective.user ->

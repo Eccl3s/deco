@@ -198,3 +198,11 @@ let () =
     \    podman volume rm cache\n\
     \  Otherwise, set the [[mounts.volumes]] source in .deco/config.toml to \
      use a different name."
+
+(* The identity label round-trips through its parser. *)
+let () =
+  let ids = Ownership.{ uid = 1000; gid = 4294967294 } in
+  assert (
+    Ownership.identity_label ids
+    = ("dev.deco.user-identity", "uid:1000,gid:4294967294"));
+  assert (Ownership.identity [ Ownership.identity_label ids ] = Ok (Some ids))

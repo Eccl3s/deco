@@ -184,9 +184,9 @@ let make (loaded : Config_loader.t) =
   let labels =
     Ownership.labels ~project:c.project.name ~project_root:loaded.project.root
   in
-  let user_build, user_create, identity =
+  let user_build, user_create =
     match loaded.identity with
-    | User_identity.Image -> ([], [], [])
+    | User_identity.Image -> ([], [])
     | Keep_id { name; container; _ } ->
         ( [
             ("USER_NAME", name);
@@ -198,11 +198,12 @@ let make (loaded : Config_loader.t) =
               container.gid;
             "--user";
             name;
-          ],
-          [
-            ( "dev.deco.user-identity",
-              Printf.sprintf "uid:%d,gid:%d" container.uid container.gid );
           ] )
+  in
+  let identity =
+    User_identity.labelled_ids loaded.identity
+    |> Option.map Ownership.identity_label
+    |> Option.to_list
   in
   let build =
     [

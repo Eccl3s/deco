@@ -15,9 +15,12 @@ let () =
     }
   in
   (match U.resolve ~host_ids:provider user with
-  | Ok (U.Keep_id { host; container; _ }) ->
-      assert (host.uid = 1000 && container.uid = 1000 && container.gid = 42)
+  | Ok (U.Keep_id { host; container; _ } as identity) ->
+      assert (host.uid = 1000 && container.uid = 1000 && container.gid = 42);
+      (* The label records the container IDs, not the host's. *)
+      assert (U.labelled_ids identity = Some U.{ uid = 1000; gid = 42 })
   | _ -> assert false);
+  assert (U.labelled_ids U.Image = None);
   assert (!calls = 1);
   assert (
     U.resolve ~host_ids:provider

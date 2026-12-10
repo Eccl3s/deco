@@ -77,7 +77,12 @@ let describe ~kind ~reference conflicts =
   String.concat "\n"
     (((noun ^ " " ^ text reference ^ " " ^ summary) :: details) @ hints)
 
-type identity = { uid : int; gid : int }
+type identity = User_identity.ids = { uid : int; gid : int }
+
+let identity_key = "dev.deco.user-identity"
+
+let identity_label { uid; gid } =
+  (identity_key, Printf.sprintf "uid:%d,gid:%d" uid gid)
 
 let identity labels =
   let parse prefix s =
@@ -97,7 +102,7 @@ let identity labels =
   in
   match
     List.filter_map
-      (fun (k, v) -> if k = "dev.deco.user-identity" then Some v else None)
+      (fun (k, v) -> if k = identity_key then Some v else None)
       labels
   with
   | [] -> Ok None
