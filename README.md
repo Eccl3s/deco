@@ -143,6 +143,7 @@ dune runtest
 dune build @test-shell-pty
 opam lint deco.opam
 shellcheck lib/cli/completion.bash
+lychee --offline --include-fragments README.md 'docs/**/*.md'
 ```
 
 The repository's own `.deco/` describes an environment for working on Deco,
