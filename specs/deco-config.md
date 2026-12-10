@@ -180,7 +180,9 @@ Mode behavior:
   Deco builds the image with `USER_NAME`, `USER_UID`, and `USER_GID`, then
   creates Podman containers with `--userns=keep-id:uid=<uid>,gid=<gid>` and
   `--user <name>`.
-- `root`: processes run with UID and GID `0`. `user.name` must not be set.
+- `root`: processes run with UID and GID `0`. Deco creates containers with
+  `--user 0:0` and passes no user build arguments. `user.name`, `user.uid`,
+  and `user.gid` must not be set.
 - `image`: processes run as the user configured by the image. If the image
   does not configure a user, this is root. `user.name` must not be set.
 

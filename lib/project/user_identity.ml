@@ -1,10 +1,19 @@
 type ids = { uid : int; gid : int }
-type t = Image | Keep_id of { name : string; host : ids; container : ids }
 
-let exec_user = function Image -> None | Keep_id { name; _ } -> Some name
+type t =
+  | Image
+  | Root
+  | Keep_id of { name : string; host : ids; container : ids }
+
+let root_user = "0:0"
+
+let exec_user = function
+  | Image -> None
+  | Root -> Some root_user
+  | Keep_id { name; _ } -> Some name
 
 let labelled_ids = function
-  | Image -> None
+  | Image | Root -> None
   | Keep_id { container; _ } -> Some container
 
 let default_host_ids () =
@@ -40,6 +49,16 @@ let resolve ?(host_ids = default_host_ids) (user : Config.Effective.user) =
                specification)")
           user.gid;
         Some Image
+    | Config.Root ->
+        List.iter
+          (fun (key, set) ->
+            if set then error [ "user"; key ] "Must be omitted in root mode")
+          [
+            ("name", Option.is_some user.name);
+            ("uid", Option.is_some user.uid);
+            ("gid", Option.is_some user.gid);
+          ];
+        Some Root
     | Config.Keep_id -> (
         (match user.name with
         | None -> error [ "user"; "name" ] "Required for keep-id mode"

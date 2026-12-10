@@ -375,7 +375,7 @@ let () =
         !last_errors
         = header
           ^ "  user.mode  Unsupported value \"host-user\" (expected one of: \
-             \"keep-id\", \"image\")\n");
+             \"keep-id\", \"image\", \"root\")\n");
       write file "project = ";
       ignore (run root [ "validate" ] 2);
       assert (contains !last_errors "  Line 1, column");

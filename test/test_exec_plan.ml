@@ -78,6 +78,23 @@ let () =
           @ [ "--user"; "dev"; "--workdir"; "/workspace"; "--"; "cid"; "true" ]))
     [ false; true ];
   assert (Result.is_error (Exec_plan.make loaded ~tty:false []));
+  (* Root mode runs commands as 0:0. *)
+  let root =
+    get (Exec_plan.make { loaded with identity = Root } ~tty:false [ "id" ])
+  in
+  assert (
+    Command_plan.resolve ~image_id:"unused" ~container_id:"cid" root.exec
+    = [
+        "podman";
+        "--remote=false";
+        "exec";
+        "--interactive";
+        "--user";
+        "0:0";
+        "--";
+        "cid";
+        "id";
+      ]);
   (* The post_start hook is listed after the start and before the command. *)
   let render loaded =
     Exec_plan.render (get (Exec_plan.make loaded ~tty:false [ "true" ]))

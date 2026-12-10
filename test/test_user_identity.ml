@@ -21,11 +21,44 @@ let () =
       assert (U.labelled_ids identity = Some U.{ uid = 1000; gid = 42 })
   | _ -> assert false);
   assert (U.labelled_ids U.Image = None);
+  assert (U.labelled_ids U.Root = None);
+  assert (U.exec_user U.Image = None);
+  assert (U.exec_user U.Root = Some "0:0");
   assert (!calls = 1);
   assert (
     U.resolve ~host_ids:provider
       { name = None; mode = Config.Image; uid = None; gid = None }
     = Ok U.Image);
+  assert (
+    U.resolve ~host_ids:provider
+      { name = None; mode = Config.Root; uid = None; gid = None }
+    = Ok U.Root);
+  assert (!calls = 1);
+  (* Root mode forbids an account and IDs, with the same errors as
+     validation. *)
+  List.iter
+    (fun (text, (user : Config.Effective.user)) ->
+      let source =
+        match Config.Decode.from_string ("project.name='demo'\n" ^ text) with
+        | Ok c -> c
+        | Error _ -> assert false
+      in
+      match
+        (U.resolve ~host_ids:provider user, Config.Validate.check source)
+      with
+      | Error actual, Error expected -> assert (actual = expected)
+      | _ -> failwith ("Expected matching root-mode errors for " ^ text))
+    [
+      ( "user={mode='root',name='dev'}",
+        { name = Some "dev"; mode = Config.Root; uid = None; gid = None } );
+      ( "user={mode='root',uid=0,gid='host'}",
+        {
+          name = None;
+          mode = Config.Root;
+          uid = Some (Config.Id 0);
+          gid = Some Config.Host;
+        } );
+    ];
   assert (!calls = 1);
   assert (
     Result.is_error (U.resolve ~host_ids:(fun () -> Error "lookup failed") user));

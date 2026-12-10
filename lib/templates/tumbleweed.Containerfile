@@ -7,7 +7,7 @@ RUN zypper --non-interactive install \
         ${ADDITIONAL_PACKAGES} \
     && zypper clean --all
 
-# REQUIRED when `[user].mode` is `keep-id` or `host-user`: Create the configured non-root user
+# REQUIRED when `[user].mode` is `keep-id`: Create the configured non-root user
 # for improved security.
 ARG USER_NAME=dev
 ARG USER_UID=1000

@@ -23,6 +23,7 @@ let incompatibilities ?(selinux_enabled = true) (loaded : Config_loader.t)
         && (Option.is_some expected.container.namespaces.user
            || c.userns = "" || c.userns = "private" || c.userns = "host"))
         "Image user strategy differs"
+  | Root -> check (c.user = User_identity.root_user) "Container user differs"
   | Keep_id { name; container; _ } ->
       check (c.user = name) "Container user differs";
       let prefix = "keep-id:" in
@@ -153,6 +154,7 @@ let hook_incompatibilities (loaded : Config_loader.t) (c : Podman.container) =
   let check b message = if not b then failures := message :: !failures in
   (match loaded.identity with
   | User_identity.Image -> ()
+  | Root -> check (c.user = User_identity.root_user) "Container user differs"
   | Keep_id { name; _ } -> check (c.user = name) "Container user differs");
   Option.iter
     (fun ids ->

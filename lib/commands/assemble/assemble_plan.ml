@@ -187,6 +187,7 @@ let make (loaded : Config_loader.t) =
   let user_build, user_create =
     match loaded.identity with
     | User_identity.Image -> ([], [])
+    | Root -> ([], [ "--user"; User_identity.root_user ])
     | Keep_id { name; container; _ } ->
         ( [
             ("USER_NAME", name);

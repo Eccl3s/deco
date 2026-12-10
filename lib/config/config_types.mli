@@ -20,15 +20,16 @@
     Tables from the v1 specification that the current commands do not need are
     intentionally not modelled yet: named-volume behaviour for
     [[mounts.volumes]] entries of type ["volume"], which are decoded but not
-    applied. User modes ["host-user"] and ["root"] are also deferred. Future
-    parsing must reject deferred features rather than silently ignore them.
-    Generated templates will explicitly select ["keep-id"] with account ["dev"];
-    omitted user configuration retains the v1 ["image"] default. *)
+    applied. Future parsing must reject deferred features rather than silently
+    ignore them. Generated templates will explicitly select ["keep-id"] with
+    account ["dev"]; omitted user configuration retains the v1 ["image"]
+    default. *)
 
 (** User identity strategy from [[user.mode]]. *)
 type user_mode =
   | Keep_id  (** TOML ["keep-id"]: map host UID/GID into the container. *)
   | Image  (** TOML ["image"]: use the user configured by the image. *)
+  | Root  (** TOML ["root"]: run as UID and GID 0. *)
 
 (** A UID or GID value from [[user]]: the literal ["host"] or an integer. *)
 type id_source =

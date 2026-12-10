@@ -17,6 +17,10 @@ releases may change behaviour.
   a quick start, concepts, a page per command, the configuration reference,
   trust and security, shell completion and troubleshooting. CI checks the links
   between pages.
+- `[user].mode = "root"` runs the container, hooks, actions, `deco exec`,
+  `deco shell` and `deco run` as UID and GID 0, whatever user the image sets.
+  `user.name`, `user.uid` and `user.gid` must be omitted. Changing to or from
+  root mode makes an existing container incompatible until `deco refresh`.
 
 ### Changed
 

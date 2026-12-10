@@ -42,7 +42,7 @@ let () =
       "project=[]";
       "project={name=1}";
       "project={name='x',extra=true}";
-      "project.name='x'\nuser.mode='root'";
+      "project.name='x'\nuser.mode='host-user'";
       "project.name='x'\nnetwork.mdoe='host'";
       "project.name='x'\nmounts.workspace={}";
       "project.name='x'\nbuild.args.X=1";
@@ -92,6 +92,9 @@ let () =
   assert (
     (Option.get (ok "project.name='x'\nuser.mode='image'").user).mode
     = Some Config.Image);
+  assert (
+    (Option.get (ok "project.name='x'\nuser.mode='root'").user).mode
+    = Some Config.Root);
   ignore (bad "project.name='x'\n[[build]]\npull=true");
   ignore (bad "project.name='x'\nuser.uid='1000'");
   ignore (bad "project.name='x'\nuser.uid=1.0");
@@ -132,12 +135,12 @@ let () =
     error_to_string (Schema_error { path = []; message = "problem" })
     = "problem");
   let enum_error =
-    bad "project.name='x'\nuser.mode='root'" |> List.hd |> error_to_string
+    bad "project.name='x'\nuser.mode='host-user'" |> List.hd |> error_to_string
   in
   assert (
     enum_error
-    = "user.mode: Unsupported value \"root\" (expected one of: \"keep-id\", \
-       \"image\")");
+    = "user.mode: Unsupported value \"host-user\" (expected one of: \
+       \"keep-id\", \"image\", \"root\")");
   List.iter
     (fun (input, path) ->
       match bad input with

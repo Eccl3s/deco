@@ -1,4 +1,4 @@
-type user_mode = Keep_id | Image
+type user_mode = Keep_id | Image | Root
 type id_source = Host | Id of int
 type relabel = Shared | Private | No_relabel
 type network_mode = Bridge | Host_network | Pasta

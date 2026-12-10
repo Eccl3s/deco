@@ -360,6 +360,17 @@ let () =
     Container_runtime.incompatibilities loaded image
       { auto_container with labels = current.labels }
     = [ "Image user strategy differs" ]);
+  (* Root mode requires the 0:0 user; switching between image and root mode in
+     either direction makes the container incompatible. *)
+  let root = { loaded with identity = User_identity.Root } in
+  let as_root = { current with user = "0:0" } in
+  assert (Container_runtime.incompatibilities root image as_root = []);
+  assert (
+    Container_runtime.incompatibilities root image current
+    = [ "Container user differs" ]);
+  assert (
+    Container_runtime.incompatibilities loaded image as_root
+    = [ "Image user strategy differs" ]);
   (* Reported after the field-by-field checks. *)
   assert (
     Container_runtime.incompatibilities loaded image

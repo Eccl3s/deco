@@ -59,7 +59,8 @@ let render ~now (status : Trust.status) (loaded : Config_loader.t) =
   field "User mode"
     (match effective.user.mode with
     | Config.Keep_id -> "keep-id"
-    | Config.Image -> "image");
+    | Config.Image -> "image"
+    | Config.Root -> "root");
   (* Everything here except dropped capabilities can weaken isolation, so it is
      flagged whenever it is set. *)
   let container = effective.container in

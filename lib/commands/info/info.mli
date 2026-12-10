@@ -45,7 +45,7 @@ type container = {
 }
 
 type runtime = {
-  user_mode : string;  (** [image] or [keep-id]. *)
+  user_mode : string;  (** [image], [root] or [keep-id]. *)
   workdir : string option;
       (** The configured workdir, else the inspected image's, else [None]. *)
   shell : string;
