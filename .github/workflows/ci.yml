@@ -70,6 +70,22 @@ jobs:
           shellcheck --version
           shellcheck lib/cli/completion.bash
 
+  docs-links:
+    name: Documentation links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check links between documentation pages
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --offline
+            --include-fragments
+            --no-progress
+            README.md
+            'docs/**/*.md'
+          fail: true
+
   opam-validation:
     name: Validate opam metadata
     runs-on: ubuntu-latest

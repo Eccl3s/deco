@@ -13,9 +13,14 @@ releases may change behaviour.
   it with `source <(deco completion bash)`. It completes commands, options,
   project names after `-p`/`--project`, action names after `deco run`, template
   names, and directories.
+- User documentation in `docs/`, for publishing with GitHub Pages: installation,
+  a quick start, concepts, a page per command, the configuration reference,
+  trust and security, shell completion and troubleshooting. CI checks the links
+  between pages.
 
 ### Changed
 
+- The README is now a short overview that links to the documentation.
 - Building Deco requires Cmdliner 2.1.1 or later.
 - `deco init --help` describes `--template`.
 

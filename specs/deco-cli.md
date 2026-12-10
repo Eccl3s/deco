@@ -257,7 +257,7 @@ lock files, or any file outside `.deco/`.
 
 | Option | Description |
 | --- | --- |
-| `-t, --template <NAME>` | Select one built-in Deco template. |
+| `-t, --template <NAME>` | Select one built-in Deco template. Defaults to `debian`. |
 | `--list-templates` | List built-in template names and descriptions, then exit. |
 | `-R, --replace` | Replace existing Deco target files. |
 | `-d, --dry-run` | Print the files that would be created or replaced without writing anything. |
