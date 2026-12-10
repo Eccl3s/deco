@@ -6,7 +6,7 @@ RUN if test -n "${ADDITIONAL_PACKAGES}"; then \
         dnf -y install ${ADDITIONAL_PACKAGES} && dnf clean all; \
     fi
 
-# REQUIRED when `[user].mode` is `keep-id` or `host-user`: Adapt the upstream
+# REQUIRED when `[user].mode` is `keep-id`: Adapt the upstream
 # `podman` account to Deco's configured non-root user and host identity.
 ARG USER_NAME=podman
 ARG USER_UID=1000

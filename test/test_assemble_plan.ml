@@ -62,6 +62,23 @@ let () =
           };
     }
   in
+  let root = get (Assemble_plan.make { loaded with identity = Root }) in
+  assert (
+    not
+      (List.exists
+         (fun arg -> String.starts_with ~prefix:"USER_" arg)
+         root.build));
+  assert (
+    List.mem (Assemble_plan.Literal "0:0") root.create
+    && List.mem (Assemble_plan.Literal "--user") root.create);
+  assert (
+    not
+      (List.exists
+         (function
+           | Assemble_plan.Literal arg ->
+               String.starts_with ~prefix:"--userns" arg
+           | _ -> false)
+         root.create));
   let plan = get (Assemble_plan.make loaded) in
   assert (List.mem "USER_UID=1000" plan.build);
   assert (

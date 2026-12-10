@@ -29,7 +29,11 @@ val describe :
     escaped with {!Terminal_text.escape}. Lines are separated by ["\n"] with no
     trailing newline. *)
 
-type identity = { uid : int; gid : int }
+type identity = User_identity.ids = { uid : int; gid : int }
+
+val identity_label : identity -> string * string
+(** The [dev.deco.user-identity] label recording [identity], in the
+    [uid:<uid>,gid:<gid>] form {!identity} parses. *)
 
 val identity : Podman.labels -> (identity option, string) result
 (** Missing identity is [Ok None]; malformed or duplicate identity labels fail.

@@ -856,6 +856,10 @@ let () =
   in
   let run, _ = fake ~image_result:missing missing in
   assert ((collect ~loaded:keep run).runtime.user_mode = "keep-id");
+  let run, _ = fake ~image_result:missing missing in
+  assert (
+    (collect ~loaded:{ loaded with identity = User_identity.Root } run).runtime
+      .user_mode = "root");
   (* The workspace mount with each relabel policy. *)
   List.iter
     (fun (toml, relabel) ->

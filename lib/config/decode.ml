@@ -188,7 +188,8 @@ let from_string_with_ignored input =
         {
           name = field p f "name" string;
           mode =
-            field p f "mode" (enum [ ("keep-id", Keep_id); ("image", Image) ]);
+            field p f "mode"
+              (enum [ ("keep-id", Keep_id); ("image", Image); ("root", Root) ]);
           uid = field p f "uid" id;
           gid = field p f "gid" id;
         })

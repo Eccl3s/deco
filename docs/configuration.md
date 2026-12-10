@@ -88,8 +88,8 @@ mode = "keep-id"
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `mode` | `image` | `keep-id` or `image`. |
-| `name` | none | The account name. Required with `keep-id`; not allowed with `image`. |
+| `mode` | `image` | `keep-id`, `root` or `image`. |
+| `name` | none | The account name. Required with `keep-id`; not allowed otherwise. |
 | `uid` | `"host"` | `keep-id` only: the UID, or `"host"` for your own. |
 | `gid` | `"host"` | `keep-id` only: the GID, or `"host"` for your own. |
 
@@ -98,6 +98,14 @@ mode = "keep-id"
   the host. Deco passes `USER_NAME`, `USER_UID` and `USER_GID` as build
   arguments so the Containerfile can create the account, and creates the
   container with Podman's `--userns=keep-id`.
+- **`root`** runs as UID and GID 0 in the container, whatever user the image
+  sets. Deco creates the container with `--user 0:0` and passes no user build
+  arguments. By default, with rootless Podman, container root is your own user
+  on the host, so files it creates in the workspace still belong to you.
+  Most templates set `cap_drop = ["ALL"]`, which leaves root without
+  capabilities: `chown` fails, and `apt-get update` fails with
+  `Failed to setgroups … Operation not permitted`. Remove `cap_drop`, or add
+  back the capabilities you need with `cap_add`.
 - **`image`** runs as whatever user the image sets, which is root if it sets
   none. It is the default when `[user]` is omitted.
 

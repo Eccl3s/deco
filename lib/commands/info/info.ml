@@ -305,6 +305,7 @@ let build ~trust (loaded : Config_loader.t) observed =
         user_mode =
           (match loaded.identity with
           | User_identity.Image -> "image"
+          | Root -> "root"
           | Keep_id _ -> "keep-id");
         workdir =
           (match e.container.workdir with

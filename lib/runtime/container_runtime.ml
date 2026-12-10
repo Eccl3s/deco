@@ -22,14 +22,10 @@ let incompatibilities ?(selinux_enabled = true) (loaded : Config_loader.t)
         (c.user = image.user
         && (Option.is_some expected.container.namespaces.user
            || c.userns = "" || c.userns = "private" || c.userns = "host"))
-        "Image user strategy differs";
-      check (Ownership.identity c.labels = Ok None) "Unexpected identity label"
+        "Image user strategy differs"
+  | Root -> check (c.user = User_identity.root_user) "Container user differs"
   | Keep_id { name; container; _ } ->
       check (c.user = name) "Container user differs";
-      check
-        (Ownership.identity c.labels
-        = Ok (Some { Ownership.uid = container.uid; gid = container.gid }))
-        "Identity label differs";
       let prefix = "keep-id:" in
       let actual =
         if String.starts_with ~prefix c.userns then
@@ -47,6 +43,11 @@ let incompatibilities ?(selinux_enabled = true) (loaded : Config_loader.t)
       in
       check (actual = wanted)
         "User namespace mapping differs or cannot be verified");
+  let expected_label = User_identity.labelled_ids loaded.identity in
+  check
+    (Ownership.identity c.labels = Ok expected_label)
+    (if Option.is_none expected_label then "Unexpected identity label"
+     else "Identity label differs");
   (match (expected.mounts.workspace, loaded.host_paths.workspace_source) with
   | None, None ->
       (* Configured mounts are compared through the create-settings digest;
@@ -153,12 +154,14 @@ let hook_incompatibilities (loaded : Config_loader.t) (c : Podman.container) =
   let check b message = if not b then failures := message :: !failures in
   (match loaded.identity with
   | User_identity.Image -> ()
-  | Keep_id { name; container; _ } ->
-      check (c.user = name) "Container user differs";
+  | Root -> check (c.user = User_identity.root_user) "Container user differs"
+  | Keep_id { name; _ } -> check (c.user = name) "Container user differs");
+  Option.iter
+    (fun ids ->
       check
-        (Ownership.identity c.labels
-        = Ok (Some { Ownership.uid = container.uid; gid = container.gid }))
-        "Identity label differs");
+        (Ownership.identity c.labels = Ok (Some ids))
+        "Identity label differs")
+    (User_identity.labelled_ids loaded.identity);
   Option.iter
     (fun workdir -> check (c.workdir = workdir) "Working directory differs")
     loaded.effective.container.workdir;

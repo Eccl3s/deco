@@ -51,6 +51,13 @@ let () =
   Fun.protect
     ~finally:(fun () -> cleanup temp)
     (fun () ->
+      (* Root mode is reported, unflagged. *)
+      let root = Filename.concat temp "root-mode" in
+      let loaded, status =
+        project root "project.name='root-mode'\nuser.mode='root'\n"
+      in
+      let review = Deco.Trust_review.render ~now:0. status loaded in
+      if not (contains review "  User mode:      root\n") then failwith review;
       (* Defaults: nothing flagged, no changes section, no planned settings. *)
       let root = Filename.concat temp "plain" in
       let loaded, status = project root "project.name='plain'\n" in

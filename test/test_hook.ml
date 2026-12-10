@@ -71,6 +71,26 @@ let () =
          (Hook.render_step ~condition:"If" Hook.Post_start
             (Option.get (Hook.command escaped Hook.Post_start)))
          '\027'));
+  (* Root mode runs hooks as 0:0. *)
+  let root =
+    load ~identity:User_identity.Root
+      "project.name='example'\nuser.mode='root'\nhooks.post_start='id'\n"
+  in
+  assert (
+    Option.get (Hook.command root Hook.Post_start)
+    = Command_plan.
+        [
+          Literal "podman";
+          Literal "--remote=false";
+          Literal "exec";
+          Literal "--user";
+          Literal "0:0";
+          Literal "--";
+          Container_id;
+          Literal "sh";
+          Literal "-c";
+          Literal "id";
+        ]);
   (* keep-id with a workdir and a custom shell. *)
   let configured =
     load ~identity:keep_id
@@ -201,6 +221,12 @@ let () =
   assert (check (container ~user:"root" ()) = [ "Container user differs" ]);
   assert (check (container ~identity:None ()) = [ "Identity label differs" ]);
   assert (check (container ~workdir:"/" ()) = [ "Working directory differs" ]);
+  (* Root mode needs the 0:0 user and no identity label. *)
+  let root_check = Container_runtime.hook_incompatibilities root in
+  assert (root_check (container ~user:"0:0" ~workdir:"/" ~identity:None ()) = []);
+  assert (
+    root_check (container ~workdir:"/" ~identity:None ())
+    = [ "Container user differs" ]);
   (* Image mode with no configured workdir never refuses. *)
   assert (
     Container_runtime.hook_incompatibilities plain

@@ -13,11 +13,9 @@ root. The project root is the directory containing `.deco/`. A `config.toml`
 stored elsewhere, including directly in the project root, is not discovered
 automatically.
 
-Deco supports Podman and Docker. Configuration has the same observable
-behavior with either engine. If the selected engine cannot implement a
+Deco uses Podman as its only container engine. If Podman cannot implement a
 configured feature, Deco must report a validation error instead of silently
-changing or omitting the feature, except for Podman secret references as
-described under `[[container.secrets]]`.
+changing or omitting the feature.
 
 ## 2. Parsing and validation
 
@@ -74,7 +72,7 @@ Describes the Deco project.
 | `name` | string | yes | none | Stable project identifier used to derive engine resource names. |
 | `description` | string | no | none | Human-readable project description shown by informational commands. |
 
-`project.name` must be a valid Podman and Docker name component: 1-128
+`project.name` must be a valid Podman name component: 1-128
 characters containing only ASCII letters, digits, `.`, `_`, or `-`; it must
 start with an ASCII letter or digit.
 
@@ -97,7 +95,7 @@ Controls the name assigned to the locally built image.
 | `name` | string | no | `<project.name>-dev-image` | Local image repository name. |
 | `tag` | string | no | `"latest"` | Local image tag. |
 
-Both values must be valid for Podman and Docker. `image.name` must not contain
+Both values must be valid for Podman. `image.name` must not contain
 a tag or digest; `image.tag` supplies the tag separately. Deco refers to the
 result as `<image.name>:<image.tag>`.
 
@@ -171,10 +169,10 @@ If the table is omitted, `mode` defaults to `"image"`.
 
 | Key | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `name` | string | for `keep-id` and `host-user` | none | User account name created by the generated image and selected at runtime. |
-| `mode` | string enum | no | `"image"` | User identity strategy: `keep-id`, `host-user`, `root`, or `image`. |
-| `uid` | string `"host"` or integer | for `keep-id` and `host-user` | `"host"` | UID used for generated `USER_UID` build argument and runtime identity. |
-| `gid` | string `"host"` or integer | for `keep-id` and `host-user` | `"host"` | GID used for generated `USER_GID` build argument and runtime identity. |
+| `name` | string | for `keep-id` | none | User account name created by the generated image and selected at runtime. |
+| `mode` | string enum | no | `"image"` | User identity strategy: `keep-id`, `root`, or `image`. |
+| `uid` | string `"host"` or integer | for `keep-id` | `"host"` | UID used for generated `USER_UID` build argument and runtime identity. |
+| `gid` | string `"host"` or integer | for `keep-id` | `"host"` | GID used for generated `USER_GID` build argument and runtime identity. |
 
 Mode behavior:
 
@@ -182,11 +180,9 @@ Mode behavior:
   Deco builds the image with `USER_NAME`, `USER_UID`, and `USER_GID`, then
   creates Podman containers with `--userns=keep-id:uid=<uid>,gid=<gid>` and
   `--user <name>`.
-- `host-user`: `user.name` is required. Deco builds the image with
-  `USER_NAME`, `USER_UID`, and `USER_GID`, then creates containers with
-  `--user <uid>:<gid>`. This mode is the Docker-compatible host identity
-  strategy.
-- `root`: processes run with UID and GID `0`. `user.name` must not be set.
+- `root`: processes run with UID and GID `0`. Deco creates containers with
+  `--user 0:0` and passes no user build arguments. `user.name`, `user.uid`,
+  and `user.gid` must not be set.
 - `image`: processes run as the user configured by the image. If the image
   does not configure a user, this is root. `user.name` must not be set.
 
@@ -195,7 +191,7 @@ Unix process user before building or creating containers. On platforms where
 host UID/GID resolution is unavailable, commands that require `"host"` must
 fail with a configuration error.
 
-For `keep-id`, Deco must fail container creation when the selected engine
+For `keep-id`, Deco must fail container creation when Podman
 cannot map the requested UID and GID without changing the specified behavior.
 
 Example:
@@ -246,8 +242,8 @@ source them itself, for example `. ~/.profile && make test`.
 Deco containers persist until removed with the Deco removal workflow. There
 is no automatic removal option in v1.
 
-Advanced create-time options map directly to supported Podman and Docker
-container-create flags:
+Advanced create-time options map directly to Podman container-create
+flags:
 
 | Key | Engine flag |
 | --- | --- |
@@ -286,9 +282,7 @@ is optional and empty by default. Deco never stores, creates, updates,
 removes, inspects, or prints secret contents; users manage secret values with
 `podman secret`.
 
-When Podman is selected, each entry maps to a repeated `--secret` create flag.
-When Docker is selected, Deco validates the configuration but omits these
-flags, writes a warning before starting the container, and continues.
+Each entry maps to a repeated `--secret` create flag.
 
 | Key | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -426,9 +420,9 @@ pids = 1024
 - `host` shares the host network namespace. `network.ports` must be absent or
   empty because port publishing has no meaning in this mode.
 - `pasta` uses Podman's pasta networking and permits entries in
-  `network.ports` where the selected Podman version supports publishing.
-  `pasta` is Podman-only; when Docker is selected, Deco must fail instead of
-  falling back to bridge networking.
+  `network.ports` where the installed Podman version supports publishing.
+  When pasta is unavailable, Deco must fail instead of falling back to bridge
+  networking.
 - `dns` entries must be literal IPv4 or IPv6 addresses. Hostnames are not
   accepted. Entry order is preserved.
 
@@ -586,13 +580,13 @@ Mount targets must be unique across the workspace and all volume entries.
 
 Per-type rules:
 
-| Type | Support | Required keys | Optional keys | Rejected keys |
-| --- | --- | --- | --- | --- |
-| `bind` | Docker, Podman | `source`, `target` | `readonly`, `relabel` | `subpath`, `size`, `mode`, `uid`, `gid`, `max`, `chown` |
-| `volume` | Docker, Podman | `source`, `target` | `readonly` | `relabel`, `subpath`, `size`, `mode`, `uid`, `gid`, `max`, `chown` |
-| `image` | Podman only | `source`, `target` | `readonly`, `subpath` | `relabel`, `size`, `mode`, `uid`, `gid`, `max`, `chown` |
-| `tmpfs` | Docker, Podman | `target` | `readonly`, `size`, `mode`, `chown` | `source`, `relabel`, `subpath`, `uid`, `gid`, `max` |
-| `devpts` | Podman only | `target` | `uid`, `gid`, `mode`, `max` | `source`, `readonly`, `relabel`, `subpath`, `size`, `chown` |
+| Type | Required keys | Optional keys | Rejected keys |
+| --- | --- | --- | --- |
+| `bind` | `source`, `target` | `readonly`, `relabel` | `subpath`, `size`, `mode`, `uid`, `gid`, `max`, `chown` |
+| `volume` | `source`, `target` | `readonly` | `relabel`, `subpath`, `size`, `mode`, `uid`, `gid`, `max`, `chown` |
+| `image` | `source`, `target` | `readonly`, `subpath` | `relabel`, `size`, `mode`, `uid`, `gid`, `max`, `chown` |
+| `tmpfs` | `target` | `readonly`, `size`, `mode`, `chown` | `source`, `relabel`, `subpath`, `uid`, `gid`, `max` |
+| `devpts` | `target` | `uid`, `gid`, `mode`, `max` | `source`, `readonly`, `relabel`, `subpath`, `size`, `chown` |
 
 For a bind mount, `source` must exist and may be either a file or directory.
 For an image mount, `subpath` must be absolute and must not contain `.` or
@@ -614,9 +608,6 @@ before mutating engine resources. `deco remove` removes configured owned named
 volumes by default, `deco remove --keep-volumes` preserves them, and
 `deco refresh --volumes` removes and recreates them before creating the
 replacement container.
-
-When Docker is selected, Podman-only mount types must fail validation before
-Deco builds, creates, starts, stops, or removes engine resources.
 
 Relabel modes map to container-engine behavior as follows:
 
