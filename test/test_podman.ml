@@ -713,15 +713,30 @@ let () =
     = Ok (Podman.Present { Podman.name = "cache"; labels = [] }));
   assert (Podman.inspect_volume ~run "gone" = Ok Podman.Absent)
 
-(* Volume users decode like the container listing. *)
+(* Volume users decode like the container listing; missing or null labels
+   are empty. *)
 let () =
   let run argv =
     assert (argv = Podman_command.list_volume_users "cache");
-    Ok (ok' {|[{"Id":"c1","ImageID":"i1","Names":["dev"]}]|})
+    Ok
+      (ok'
+         {|[{"Id":"c1","ImageID":"i1","Names":["dev"]},
+            {"Id":"c2","ImageID":"i1","Names":[],"Labels":null},
+            {"Id":"c3","ImageID":"i1","Names":[],"Labels":{"dev.deco.managed":"true"}}]|})
   in
   assert (
     Podman.volume_users ~run "cache"
-    = Ok [ { Podman.id = "c1"; image_id = "i1"; names = [ "dev" ] } ])
+    = Ok
+        [
+          { Podman.id = "c1"; image_id = "i1"; names = [ "dev" ]; labels = [] };
+          { id = "c2"; image_id = "i1"; names = []; labels = [] };
+          {
+            id = "c3";
+            image_id = "i1";
+            names = [];
+            labels = [ ("dev.deco.managed", "true") ];
+          };
+        ])
 
 (* The resource-limit facts of [podman info]; anything missing or of another
    type is unknown. *)

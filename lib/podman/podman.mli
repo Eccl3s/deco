@@ -107,7 +107,12 @@ val decode_volume : string -> (volume, string) result
 val info : ?run:runner -> unit -> (string, error) result
 (** Check availability and return the raw Podman info response. *)
 
-type container_summary = { id : string; image_id : string; names : string list }
+type container_summary = {
+  id : string;
+  image_id : string;
+  names : string list;
+  labels : labels;  (** Empty when Podman reports none. *)
+}
 
 val list_containers :
   ?run:runner -> unit -> (container_summary list, error) result
