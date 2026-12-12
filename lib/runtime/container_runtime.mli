@@ -194,6 +194,43 @@ val inspect_owned_volumes :
     unowned volume is a [Conflict] from {!verify_ownership} that names it. No
     command runs when no named volume is configured. Nothing is changed. *)
 
+type 'a removable = {
+  resource : 'a;
+  moved_from : string option;
+      (** [Some old_root] for a resource left by a moved copy of the project
+          whose old root is gone ({!Ownership.moved}); [None] when owned. *)
+}
+
+val inspect_removable_container :
+  ?run:Podman.runner ->
+  ?container_id:string ->
+  ?root_gone:(string -> bool) ->
+  Config_loader.t ->
+  (Podman.container removable Podman.presence, error) result
+(** {!inspect_owned_container}, except that with [root_gone] (normally
+    {!Ownership.root_gone}) a container left by a moved copy of the project is
+    accepted when [root_gone] confirms its old root is gone
+    ([specs/deco-cli.md], Resources left by a moved project). When it does not,
+    the [Conflict] adds that the old root is not confirmed gone. Without
+    [root_gone] it behaves exactly like {!inspect_owned_container}. *)
+
+val inspect_removable_image :
+  ?run:Podman.runner ->
+  ?image_id:string ->
+  ?root_gone:(string -> bool) ->
+  Config_loader.t ->
+  (Podman.image removable Podman.presence, error) result
+(** {!inspect_owned_image}, accepting a moved image like
+    {!inspect_removable_container}. *)
+
+val inspect_removable_volumes :
+  ?run:Podman.runner ->
+  ?root_gone:(string -> bool) ->
+  Config_loader.t ->
+  ((string * Podman.volume removable Podman.presence) list, error) result
+(** {!inspect_owned_volumes}, accepting moved volumes like
+    {!inspect_removable_container}. *)
+
 val check_volume_users :
   ?run:Podman.runner ->
   except:string list ->

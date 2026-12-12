@@ -23,6 +23,27 @@ let verify ~project ~project_root found =
   in
   match conflicts with [] -> Ok () | xs -> Error xs
 
+(* The one definition of a moved resource, shared by [moved] and the hint in
+   [describe]. A NUL byte cannot occur in a real path, and [lstat] would report
+   such a path missing, so it never names an old root. *)
+let old_root = function
+  | [ { label = "dev.deco.project-root"; actual = [ root ]; _ } ]
+    when (not (Filename.is_relative root)) && not (String.contains root '\000')
+    ->
+      Some root
+  | _ -> None
+
+let moved ~project ~project_root found =
+  match verify ~project ~project_root found with
+  | Ok () -> None
+  | Error conflicts -> old_root conflicts
+
+let root_gone path =
+  match Unix.lstat path with
+  | _ -> false
+  | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> true
+  | exception Unix.Unix_error _ -> false
+
 let describe ~kind ~reference conflicts =
   let text = Terminal_text.escape in
   let quoted s = "\"" ^ text s ^ "\"" in
@@ -64,15 +85,15 @@ let describe ~kind ~reference conflicts =
     "set " ^ key ^ " in .deco/config.toml to use a different name."
   in
   let hints =
-    match conflicts with
-    | [ { label = "dev.deco.project-root"; actual = [ old_root ]; _ } ] ->
+    match old_root conflicts with
+    | Some old_root ->
         [
           "  If the project was moved from " ^ text old_root
           ^ " and that copy no longer exists, remove the old " ^ noun ^ " with:";
           "    " ^ remove ^ " " ^ text reference;
           "  Otherwise, " ^ rename;
         ]
-    | _ -> [ "  To keep it, " ^ rename ]
+    | None -> [ "  To keep it, " ^ rename ]
   in
   String.concat "\n"
     (((noun ^ " " ^ text reference ^ " " ^ summary) :: details) @ hints)

@@ -14,6 +14,20 @@ val verify :
   (unit, conflict list) result
 (** Pure resource ownership checks. [project_root] must already be canonical. *)
 
+val moved :
+  project:string -> project_root:string -> Podman.labels -> string option
+(** [Some old_root] when the labels describe a resource left by a moved copy of
+    this project ([specs/deco-cli.md], Resources left by a moved project): they
+    differ from this project's only in [dev.deco.project-root], which has
+    exactly one value, an absolute path without a NUL byte. Otherwise [None],
+    including for owned resources. {!describe} uses the same test for its
+    moved-project hint. *)
+
+val root_gone : string -> bool
+(** Whether [path] is confirmed not to exist: [lstat] fails with [ENOENT] or
+    [ENOTDIR]. An existing path, or any other error such as [EACCES], is
+    [false]. The only check here that reads the host filesystem. *)
+
 val describe :
   kind:[ `Image | `Container | `Volume ] ->
   reference:string ->
