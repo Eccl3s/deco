@@ -109,7 +109,7 @@ Before building, creating, or replacing anything, `assemble` (when it will creat
 
 The same commands check, at the same point, that every `type = "image"` entry in `[[mounts.volumes]]` names an image that exists locally, because Deco never pulls mount sources and Podman would otherwise create the container and fail only when starting it. The configured project image counts as present, since the same operation builds it when it is missing. A missing image exits with code `4` and names the image.
 
-At the same point, `assemble` (whether or not it will create a container), `refresh`, and `remove` inspect every named volume configured by a `type = "volume"` entry in `[[mounts.volumes]]`. A configured volume that exists without this project's ownership labels is a resource conflict: Deco exits with code `4`, names the volume, and changes nothing. Before removing a named volume, `remove` (unless `--keep-volumes` is set) and `refresh --volumes` list the containers that use it; a volume used by any container other than the project container is refused with exit code `4`, naming the containers, before anything is changed. `--force` does not apply to volumes.
+At the same point, `assemble` (whether or not it will create a container), `refresh`, and `remove` inspect every named volume configured by a `type = "volume"` entry in `[[mounts.volumes]]`. A configured volume that exists without this project's ownership labels is a resource conflict: Deco exits with code `4`, names the volume, and changes nothing. The only exception is a volume left by a moved project, which `remove --force` accepts as defined in [Resources left by a moved project](#resources-left-by-a-moved-project). Before removing a named volume, `remove` (unless `--keep-volumes` is set) and `refresh --volumes` list the containers that use it; a volume used by any container other than the project container is refused with exit code `4`, naming the containers, before anything is changed. `--force` never overrides this check, for owned and moved volumes alike.
 
 ### Configuration trust
 
@@ -146,6 +146,37 @@ would otherwise create it without ownership labels.
 Deco identifies the current project's resources by configured name and
 ownership labels. A resource with the configured name but different or
 missing ownership labels is a conflict and must not be changed automatically.
+The one exception is `remove --force` for resources left by a moved copy of
+the project, defined below.
+
+#### Resources left by a moved project
+
+Moving or renaming the project directory changes its canonical root, so the
+resources created at the old location no longer match the
+`dev.deco.project-root` label. A container, image, or named volume is a
+*moved resource* when its labels differ from the current project's only in
+`dev.deco.project-root`: `dev.deco.managed` is `"true"`,
+`dev.deco.project` equals `project.name`, and `dev.deco.project-root` has
+exactly one value, an absolute path other than the current root. That path
+is the resource's *old root*.
+
+A moved resource may belong to another live copy of the project with the same
+name, so Deco accepts it only when the *old copy is gone*: the old root does
+not exist on the host. Deco checks this with `lstat` on the old root; only
+`ENOENT` or `ENOTDIR` confirms that it is gone. Any other result, including
+an existing path, a permission error, or any other error, leaves the resource
+a conflict. Each moved resource is checked against its own old root, because
+a project moved more than once may leave resources at different roots. Deco
+cannot tell a deleted directory from one on storage that is not mounted, so a
+user whose old copy may be on removable or network storage must mount it
+first.
+
+Only `remove --force` accepts moved resources. Every other command, and
+`remove` without `--force`, treats them as conflicts and fails with exit code
+`4`. The conflict message for a moved resource names its old root and
+suggests `deco remove --force` on condition that the old copy is gone; for a
+named volume it also states that the volume's data would be lost and suggests
+`podman volume export` to save it first.
 
 The `dev.deco.user-identity` label is applied to containers using `keep-id` and records the host and container identities used when the container was created.
 
@@ -440,16 +471,46 @@ confirmation.
 Hooks from other projects are not run while forcibly removing dependent
 containers because their configuration and trust status are unknown.
 
+`--force` also removes the project's resources left by a moved copy of the
+project, as defined in
+[Resources left by a moved project](#resources-left-by-a-moved-project).
+Before anything is changed, Deco inspects the configured container, image,
+and named volumes; each one that is a moved resource must have an old root
+that is gone, or Deco fails with exit code `4` and changes nothing. Deco then
+removes them in the usual order, and checks again that each one's old root is
+gone immediately before changing it:
+
+- A moved container is the project container for this command. If it is
+  running, Deco stops it without running `pre_stop` or any other hook,
+  because it was created from the old copy's configuration, and then removes
+  it.
+- A moved named volume is removed like an owned one, after the container and
+  before the image. The volume-user check applies to it unchanged.
+- A moved image is removed like an owned one, after the dependent-container
+  handling above.
+
+Before changing a moved resource, human output must state its kind, its name,
+its old root, and that the old root no longer exists; for a volume, it must
+also state that the volume's data is lost.
+
+Podman cannot change the labels of an existing volume, so a moved volume
+cannot be kept. With `--force --keep-volumes`, a configured volume that is a
+moved resource fails with exit code `4` before anything is changed; the
+message names the volume, suggests `podman volume export` to save its data,
+and suggests running again without `--keep-volumes`.
+
 `--no-hooks` skips `pre_stop` and lets `remove` run when the configuration is
 not trusted, except in combination with `--force`, as defined by
 [`deco-trust.md`](./deco-trust.md).
 
 `-d, --dry-run` displays the `pre_stop` hook, container stop, and container,
 volume, and image removals in execution order — including, with `--force`, the
-stop and removal steps applied to each dependent container, and any removal
+stop and removal steps applied to each dependent container, the acceptance of
+resources left by a moved project whose old root is gone, and any removal
 that would be refused with exit code `4` — without invoking Podman or running
-hooks. Dependent containers are found only during execution, so the preview
-shows them by a placeholder rather than listing them.
+hooks. Dependent containers and moved resources are found only during
+execution, so the preview shows them by a placeholder or condition rather
+than listing them.
 
 ### `deco start`
 
@@ -1039,4 +1100,10 @@ A conforming implementation must cover at least these scenarios:
     change; `remove` removes owned volumes unless `--keep-volumes` is set;
     `refresh --volumes` recreates them; and removing a volume used by another
     container is refused with exit code `4`.
+14. After the project directory is moved, its container, image, and named
+    volumes are conflicts with exit code `4`, except for `remove --force`,
+    which removes them without running hooks when their old root does not
+    exist. When the old root exists, `remove --force` fails with exit code
+    `4` and changes nothing, and `remove --force --keep-volumes` with a moved
+    volume fails with exit code `4` and changes nothing.
 

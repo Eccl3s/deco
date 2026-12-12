@@ -268,8 +268,12 @@ configuration they do not trust, and stop or remove a container whose
   a warning to stderr stating the trust state and that `pre_stop` was
   skipped, then proceeds.
 - `remove --force` stops and removes dependent containers that Deco may not
-  have created, so it still requires trust. `remove --no-hooks --force` on
-  configuration that is not trusted fails with exit code `5`.
+  have created, and resources left by a moved copy of the project, which
+  carry another root's labels. The configuration decides which names and
+  project name those are, so `remove --force` still requires trust.
+  `remove --no-hooks --force` on configuration that is not trusted fails with
+  exit code `5`. A moved project has no approval at its new root, so it must
+  be approved with `deco trust` before `remove --force` can recover it.
 - `--no-hooks` is accepted only by `stop` and `remove`. Skipping hooks does
   not make an untrusted configuration safe for commands that create, start,
   or run anything from it.
