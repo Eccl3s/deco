@@ -445,9 +445,11 @@ not trusted, except in combination with `--force`, as defined by
 [`deco-trust.md`](./deco-trust.md).
 
 `-d, --dry-run` displays the `pre_stop` hook, container stop, and container,
-volume, and image removals in execution order — including every dependent
-container `--force` would stop and remove, and any removal that would be
-refused with exit code `4` — without invoking Podman or running hooks.
+volume, and image removals in execution order — including, with `--force`, the
+stop and removal steps applied to each dependent container, and any removal
+that would be refused with exit code `4` — without invoking Podman or running
+hooks. Dependent containers are found only during execution, so the preview
+shows them by a placeholder rather than listing them.
 
 ### `deco start`
 
