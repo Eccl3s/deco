@@ -33,12 +33,25 @@ releases may change behaviour.
   A volume left there can't be kept with `--keep-volumes`. The conflict message
   for such a resource now suggests `deco remove --force` instead of Podman
   commands, and warns that named volumes' data is deleted.
+- `install.sh`, published with each release, installs the Linux binary into
+  `~/.local/bin` or another directory without root, and can upgrade, downgrade
+  and uninstall it and install Bash completion. It always checks the SHA-256
+  checksum, and checks the Sigstore signature with cosign, or with the cosign
+  container image through Podman after asking. It replaces the binary only
+  after every check passes, and stops on unsupported systems.
 
 ### Changed
 
 - The README is now a short overview that links to the documentation.
 - Building Deco requires Cmdliner 2.1.1 or later.
 - `deco init --help` describes `--template`.
+- Releases are full releases rather than prereleases, so GitHub's latest
+  release points to them.
+- The Linux binary is published on its own as `deco-VERSION-linux-x86_64`
+  rather than in a `.tar.gz` archive, and without `LICENSE` beside it, which
+  stays in the source archive.
+- Release notes come from this changelog, followed by install and verification
+  instructions.
 
 ## [0.4.1] - 2026-11-30
 

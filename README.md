@@ -65,22 +65,19 @@ The [documentation](docs/index.md) covers:
 
 ## Installation
 
-### Release Binary
+### Install Script
 
-Download `deco-VERSION-linux-x86_64.tar.gz` and its `.sha256` file from the
-[GitHub releases](https://github.com/Eccl3s/deco/releases) page, then verify
-and install the binary:
+On Linux x86_64 with glibc 2.35 or newer, install the latest release into
+`~/.local/bin`:
 
 ```sh
-sha256sum -c deco-VERSION-linux-x86_64.tar.gz.sha256
-tar -xzf deco-VERSION-linux-x86_64.tar.gz
-install -Dm755 deco-VERSION-linux-x86_64/deco "$HOME/.local/bin/deco"
+curl -fsSL https://github.com/Eccl3s/deco/releases/latest/download/install.sh | bash
 ```
 
-The binary needs glibc 2.35 or newer. Each release file also has a
-`.sigstore.json` bundle for verifying its signature with `cosign verify-blob`;
-the release notes give the exact command. See
-[Installation](docs/installation.md) for details.
+The script checks the binary's checksum, and its Sigstore signature when
+cosign or Podman is available, before installing it. Run it again to upgrade.
+See [Installation](docs/installation.md) for its options, verification and
+installing by hand.
 
 ### From Source
 

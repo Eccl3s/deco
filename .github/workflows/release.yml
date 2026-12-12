@@ -1,5 +1,11 @@
 name: Deco release
 
+# To release X.Y.Z: set (version X.Y.Z) in dune-project and build to regenerate
+# deco.opam, rename CHANGELOG.md's [Unreleased] section to
+# "## [X.Y.Z] - YYYY-MM-DD" and add its compare link, merge to main, then push
+# the tag vX.Y.Z. The release notes come from that changelog section, and the
+# verify job fails without it.
+
 on:
   push:
     tags: ['v*']
