@@ -452,6 +452,7 @@ with exit code 4, to use one that exists without them.
 | `deco refresh --volumes` | Removes them, then recreates them empty. |
 | `deco remove` | Removes them. |
 | `deco remove --keep-volumes` | Keeps them and their contents. |
+| `deco remove --force` | Also removes volumes left by this project at a previous location that no longer exists. |
 
 A volume that another container also uses isn't removed: `remove` and
 `refresh --volumes` exit with code 4, naming the container, before changing

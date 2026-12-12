@@ -25,7 +25,14 @@ releases may change behaviour.
   project image, including containers Deco doesn't manage, and then removes the
   image. Each container is named before it changes, without running hooks from
   other projects. It requires trusted configuration even with `--no-hooks`,
-  can't be combined with `--keep-image`, and doesn't apply to named volumes.
+  can't be combined with `--keep-image`, and never removes a named volume that
+  another container uses.
+- `deco remove --force` recovers a moved or renamed project: it also removes
+  the container, image and named volumes left at the old location, if that
+  location no longer exists, without running hooks and naming each one first.
+  A volume left there can't be kept with `--keep-volumes`. The conflict message
+  for such a resource now suggests `deco remove --force` instead of Podman
+  commands, and warns that named volumes' data is deleted.
 
 ### Changed
 
