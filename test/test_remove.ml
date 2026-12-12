@@ -864,7 +864,8 @@ let () =
     ~gone:(fun path ->
       assert (path = "/old/project");
       false)
-    "/old/project is not confirmed gone, so --force does not remove it.";
+    "/old/project still exists or cannot be checked, so deco remove --force \
+     does not remove it.";
   (* Without --force the predicate is never consulted. *)
   refused ~force:false
     ~gone:(fun _ -> failwith "root_gone without --force")
@@ -906,5 +907,6 @@ let () =
         "rm container";
       ] ) ->
       assert (
-        contains message "volume cache: /old/project is not confirmed gone")
+        contains message
+          "volume cache: /old/project still exists or cannot be checked")
   | _ -> assert false

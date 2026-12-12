@@ -28,7 +28,13 @@ val root_gone : string -> bool
     [ENOTDIR]. An existing path, or any other error such as [EACCES], is
     [false]. The only check here that reads the host filesystem. *)
 
+val not_gone : string -> string
+(** The sentence, without indentation or a trailing newline, saying that
+    [remove --force] leaves a moved resource because its old root still exists
+    or cannot be checked. The root is escaped. *)
+
 val describe :
+  ?old_root_present:bool ->
   kind:[ `Image | `Container | `Volume ] ->
   reference:string ->
   conflict list ->
@@ -38,10 +44,15 @@ val describe :
     than Deco, another Deco project, or a project with the same name at another
     root (a moved project looks like this). Then one line per conflicting label
     with its expected and found values, then a recovery hint. Removal is
-    suggested only for a moved project, and only on condition that the old copy
-    is gone, because the resource may belong to a live project. All values are
-    escaped with {!Terminal_text.escape}. Lines are separated by ["\n"] with no
-    trailing newline. *)
+    suggested only for a moved project ({!moved}), with [deco remove --force]
+    and only on condition that the old copy is gone, because the resource may
+    belong to a live project. The hint says that the command removes the
+    project's old container, image and named volumes, whichever resource is
+    reported, warns that the volumes' data is lost, and suggests
+    [podman volume export]. With [old_root_present] (default [false]), for a
+    moved resource that [remove --force] refused, the hint is {!not_gone}
+    instead. All values are escaped with {!Terminal_text.escape}. Lines are
+    separated by ["\n"] with no trailing newline. *)
 
 type identity = User_identity.ids = { uid : int; gid : int }
 

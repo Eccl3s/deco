@@ -229,8 +229,9 @@ let () =
             4,
             "",
             "If the project was moved from /old/\\x1b[31mproject and that copy \
-             no longer exists, remove the old container with:\n\
-            \    podman rm example-dev-container\n" );
+             no longer exists, remove this project's old container, image and \
+             named volumes with:\n\
+            \    deco remove --force\n" );
           ( "incompatible",
             script ~root:temp ~marker ~init:false ~before:"exited"
               ~after:"running" ~start:"exit 97" (),

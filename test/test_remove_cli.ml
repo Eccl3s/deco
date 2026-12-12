@@ -252,7 +252,7 @@ esac
             if mode = "moved" then
               assert (
                 contains err "at another location"
-                && not (contains err "not confirmed gone"));
+                && not (contains err "cannot be checked"));
             if mode = "dependencies" then (
               assert (
                 contains err "deco:   a (dependent)" && contains err "deco:   z");

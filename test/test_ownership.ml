@@ -87,8 +87,11 @@ let () =
     \  dev.deco.project-root: expected \"/home/user/example\", found \
      \"/old/example\"\n\
     \  If the project was moved from /old/example and that copy no longer \
-     exists, remove the old container with:\n\
-    \    podman rm example-dev-container\n\
+     exists, remove this project's old container, image and named volumes with:\n\
+    \    deco remove --force\n\
+    \  That deletes the data in its named volumes. To keep a copy of one, \
+     first run:\n\
+    \    podman volume export --output FILE VOLUME\n\
     \  Otherwise, set [container].name in .deco/config.toml to use a different \
      name.";
   check "moved image"
@@ -99,10 +102,29 @@ let () =
     \  dev.deco.project-root: expected \"/home/user/example\", found \
      \"/old/example\"\n\
     \  If the project was moved from /old/example and that copy no longer \
-     exists, remove the old image with:\n\
-    \    podman rmi example-dev-image:latest\n\
+     exists, remove this project's old container, image and named volumes with:\n\
+    \    deco remove --force\n\
+    \  That deletes the data in its named volumes. To keep a copy of one, \
+     first run:\n\
+    \    podman volume export --output FILE VOLUME\n\
     \  Otherwise, set [image].name in .deco/config.toml to use a different \
      name.";
+
+  (* Refused by remove --force: the hint says why instead of suggesting it. *)
+  (match verify (replace "dev.deco.project-root" "/old/example" owned) with
+  | Ok () -> assert false
+  | Error cs ->
+      check "moved, old root present"
+        (Ownership.describe ~old_root_present:true ~kind:`Container
+           ~reference:"example-dev-container" cs)
+        "container example-dev-container belongs to a Deco project with the \
+         same name at another location\n\
+        \  dev.deco.project-root: expected \"/home/user/example\", found \
+         \"/old/example\"\n\
+        \  /old/example still exists or cannot be checked, so deco remove \
+         --force does not remove it.\n\
+        \  If that copy is still in use, set [container].name in \
+         .deco/config.toml to use a different name.");
 
   (* Another project: never suggest removing it. *)
   check "other project"
@@ -166,7 +188,7 @@ let () =
     describe (replace "dev.deco.project-root" "/old\n\027[2J" owned)
   in
   assert (not (String.contains hostile_moved '\027'));
-  assert (List.length (String.split_on_char '\n' hostile_moved) = 5)
+  assert (List.length (String.split_on_char '\n' hostile_moved) = 7)
 
 (* Volumes carry the three ownership labels and are described as volumes. *)
 let () =
@@ -194,8 +216,11 @@ let () =
     \  dev.deco.project-root: expected \"/home/user/example\", found \
      \"/old/example\"\n\
     \  If the project was moved from /old/example and that copy no longer \
-     exists, remove the old volume with:\n\
-    \    podman volume rm cache\n\
+     exists, remove this project's old container, image and named volumes with:\n\
+    \    deco remove --force\n\
+    \  That deletes the data in its named volumes. To keep a copy of one, \
+     first run:\n\
+    \    podman volume export --output FILE cache\n\
     \  Otherwise, set the [[mounts.volumes]] source in .deco/config.toml to \
      use a different name."
 
@@ -362,9 +387,7 @@ let () =
     in
     loop 0
   in
-  let still =
-    "/old/example is not confirmed gone, so --force does not remove it."
-  in
+  let still = "/old/example still exists or cannot be checked" in
   let check inspect =
     (match inspect ~run:(run owned) ?root_gone:(Some gone) () with
     | Ok (Podman.Present { Container_runtime.moved_from = None; _ }) -> ()

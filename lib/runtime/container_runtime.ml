@@ -414,20 +414,22 @@ let check_resources ?run (loaded : Config_loader.t) =
       (fun text -> resource_problems (Podman.host_resources text) resources)
       (Podman.info ?run ())
 
+let describe_conflict ?old_root_present resource conflicts =
+  let kind, reference =
+    match resource with
+    | Image r -> (`Image, r)
+    | Container r -> (`Container, r)
+    | Volume r -> (`Volume, r)
+  in
+  Conflict (Ownership.describe ?old_root_present ~kind ~reference conflicts)
+
 let verify_ownership (loaded : Config_loader.t) resource labels =
   match
     Ownership.verify ~project:loaded.effective.project.name
       ~project_root:loaded.project.root labels
   with
   | Ok () -> Ok ()
-  | Error conflicts ->
-      let kind, reference =
-        match resource with
-        | Image r -> (`Image, r)
-        | Container r -> (`Container, r)
-        | Volume r -> (`Volume, r)
-      in
-      Error (Conflict (Ownership.describe ~kind ~reference conflicts))
+  | Error conflicts -> Error (describe_conflict resource conflicts)
 
 let inspect ?run ?read_many ?(probe = fun () -> local_selinux ()) ?selinux
     ?container_id (loaded : Config_loader.t) =
@@ -485,24 +487,17 @@ type 'a removable = { resource : 'a; moved_from : string option }
    confirmed gone (it exists, or [lstat] failed otherwise) is a conflict that
    says so. *)
 let removable_ownership ?root_gone (loaded : Config_loader.t) resource labels =
-  match verify_ownership loaded resource labels with
+  let project = loaded.effective.project.name
+  and project_root = loaded.project.root in
+  match Ownership.verify ~project ~project_root labels with
   | Ok () -> Ok None
-  | Error (Conflict message) as conflict -> (
-      match
-        ( root_gone,
-          Ownership.moved ~project:loaded.effective.project.name
-            ~project_root:loaded.project.root labels )
-      with
+  | Error conflicts -> (
+      match (root_gone, Ownership.moved ~project ~project_root labels) with
       | Some gone, Some old_root ->
           if gone old_root then Ok (Some old_root)
           else
-            Error
-              (Conflict
-                 (message ^ "\n  "
-                 ^ Terminal_text.escape old_root
-                 ^ " is not confirmed gone, so --force does not remove it."))
-      | None, _ | _, None -> conflict)
-  | Error (Podman _) as e -> e
+            Error (describe_conflict ~old_root_present:true resource conflicts)
+      | None, _ | _, None -> Error (describe_conflict resource conflicts))
 
 let present ?root_gone loaded resource labels value =
   Result.map

@@ -44,14 +44,19 @@ let root_gone path =
   | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> true
   | exception Unix.Unix_error _ -> false
 
-let describe ~kind ~reference conflicts =
+let not_gone old_root =
+  Terminal_text.escape old_root
+  ^ " still exists or cannot be checked, so deco remove --force does not \
+     remove it."
+
+let describe ?(old_root_present = false) ~kind ~reference conflicts =
   let text = Terminal_text.escape in
   let quoted s = "\"" ^ text s ^ "\"" in
-  let noun, remove, key =
+  let noun, key =
     match kind with
-    | `Container -> ("container", "podman rm", "[container].name")
-    | `Image -> ("image", "podman rmi", "[image].name")
-    | `Volume -> ("volume", "podman volume rm", "the [[mounts.volumes]] source")
+    | `Container -> ("container", "[container].name")
+    | `Image -> ("image", "[image].name")
+    | `Volume -> ("volume", "the [[mounts.volumes]] source")
   in
   let find label = List.find_opt (fun c -> c.label = label) conflicts in
   let summary =
@@ -86,11 +91,23 @@ let describe ~kind ~reference conflicts =
   in
   let hints =
     match old_root conflicts with
+    | Some old_root when old_root_present ->
+        [
+          "  " ^ not_gone old_root; "  If that copy is still in use, " ^ rename;
+        ]
     | Some old_root ->
         [
           "  If the project was moved from " ^ text old_root
-          ^ " and that copy no longer exists, remove the old " ^ noun ^ " with:";
-          "    " ^ remove ^ " " ^ text reference;
+          ^ " and that copy no longer exists, remove this project's old \
+             container, image and named volumes with:";
+          "    deco remove --force";
+          "  That deletes the data in its named volumes. To keep a copy of \
+           one, first run:";
+          ("    podman volume export --output FILE "
+          ^
+          match kind with
+          | `Volume -> text reference
+          | `Container | `Image -> "VOLUME");
           "  Otherwise, " ^ rename;
         ]
     | None -> [ "  To keep it, " ^ rename ]

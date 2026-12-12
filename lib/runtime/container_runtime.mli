@@ -211,8 +211,9 @@ val inspect_removable_container :
     {!Ownership.root_gone}) a container left by a moved copy of the project is
     accepted when [root_gone] confirms its old root is gone
     ([specs/deco-cli.md], Resources left by a moved project). When it does not,
-    the [Conflict] adds that the old root is not confirmed gone. Without
-    [root_gone] it behaves exactly like {!inspect_owned_container}. *)
+    the [Conflict]'s hint says the old root is not confirmed gone
+    ({!Ownership.describe} with [old_root_present]). Without [root_gone] it
+    behaves exactly like {!inspect_owned_container}. *)
 
 val inspect_removable_image :
   ?run:Podman.runner ->

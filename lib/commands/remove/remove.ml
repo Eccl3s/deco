@@ -71,8 +71,7 @@ let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?(force = false)
               | `Image -> "image "
               | `Volume -> "volume ")
            ^ Terminal_text.escape name ^ ": "
-           ^ Terminal_text.escape old_root
-           ^ " is not confirmed gone, so --force does not remove it."))
+           ^ Ownership.not_gone old_root))
   in
   let mutate operation command =
     match run command with
