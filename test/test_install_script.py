@@ -5,6 +5,7 @@ the platform (uname, getconf, ldd) and the signature tools (cosign, podman), so
 the host's own Podman or cosign never take part. Each run is a new session
 without a controlling terminal, unless a test drives the prompt through a pty.
 """
+import glob
 import hashlib
 import http.server
 import os
@@ -220,7 +221,11 @@ with tempfile.TemporaryDirectory(prefix='deco-install-test-') as directory:
         ({'uname_m': 'aarch64'}, 'unsupported architecture: aarch64'),
         ({'glibc': 'glibc 2.31'}, 'glibc 2.31 is too old'),
         ({'glibc': 'none', 'ldd': 'musl libc (x86_64)'}, 'musl libc'),
-        ({'glibc': 'none'}, 'cannot find glibc'),
+        # Without glibc, a musl loader also means musl. The script looks for
+        # the host's own /lib/ld-musl-*, which some hosts (GitHub's Ubuntu
+        # runners) have beside glibc, so expect what this host has.
+        ({'glibc': 'none'},
+         'musl libc' if glob.glob('/lib/ld-musl-*') else 'cannot find glibc'),
     ]:
         stderr = run(expected=1, **options).stderr
         assert message in stderr and 'from source' in stderr, (options, stderr)
