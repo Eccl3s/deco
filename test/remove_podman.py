@@ -103,6 +103,16 @@ with tempfile.TemporaryDirectory(prefix='deco-remove-live-') as directory:
         assert podman('container','inspect','--format','{{.State.Status}}',dependent).stdout.strip()=='exited'
         podman('container','rm','--',dependent)
         remove(0); remove(0); assert not exists('image',iid)
+        # --force names the running dependent Deco does not manage, stops and
+        # removes it, then removes the image; with --keep-image it is a usage
+        # error that changes nothing.
+        iid=build(); name,cid=create(); config(name)
+        _,dependent=create(False)
+        remove(2,'--force','--keep-image')
+        assert exists('container',cid) and exists('container',dependent) and exists('image',iid)
+        result=remove(0,'--force')
+        assert f'container {dependent} ' in result.stdout and 'is not managed by Deco.' in result.stdout, result
+        assert not exists('container',cid) and not exists('container',dependent) and not exists('image',iid)
         iid=build(); name,cid=create(); config(name)
         remove(0); assert not exists('container',cid) and not exists('image',iid)
         iid=build(); name,cid=create(False); config(name)
