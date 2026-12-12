@@ -115,6 +115,15 @@ let () =
     ];
   assert (not (contains forced "If any remain, retain the image"));
   assert (
+    contains forced
+      "accept a container, image or named volume left by this project at \
+       another root only if that root no longer exists");
+  assert (
+    not
+      (contains
+         (Remove_plan.render (get (Remove_plan.make loaded ~keep_image:false)))
+         "left by this project"));
+  assert (
     Remove_plan.make ~force:true loaded ~keep_image:true
     = Error "--force cannot be used with --keep-image");
   let custom =

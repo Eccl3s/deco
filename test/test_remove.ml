@@ -686,3 +686,225 @@ let () =
   with
   | Error { cause = Remove.Planning _; completed = [] } -> ()
   | _ -> assert false
+
+(* --force removes the container, volumes and image left by a moved copy of the
+   project whose old root is gone, announcing each and running no hook; it
+   refuses them when the old root is not confirmed gone, without --force, and
+   with --keep-volumes. *)
+let () =
+  let source =
+    Result.get_ok
+      (Config.Decode.from_string
+         "project.name='example'\n\
+          hooks.pre_stop='echo bye'\n\
+          [[mounts.volumes]]\n\
+          source = 'cache'\n\
+          target = '/cache'\n\
+          type = 'volume'\n")
+  in
+  let effective = Result.get_ok (Config.Resolve.apply source) in
+  let loaded : Config_loader.t =
+    {
+      ignored_paths = [];
+      contents = "";
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      source;
+      effective;
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+          volume_sources = [];
+        };
+      identity = User_identity.Image;
+    }
+  in
+  let contains text fragment =
+    let rec loop i =
+      i + String.length fragment <= String.length text
+      && (String.sub text i (String.length fragment) = fragment || loop (i + 1))
+    in
+    loop 0
+  in
+  let scenario ?(force = true) ?(keep_volumes = false) ?(gone = fun _ -> true)
+      ?(volume_users = "[]") ?(state = "running") () =
+    let events = ref [] in
+    let container = ref true and volume = ref true and image = ref true in
+    let stopped = ref false in
+    let labels =
+      `Assoc
+        [
+          ("dev.deco.managed", `String "true");
+          ("dev.deco.project", `String "example");
+          ("dev.deco.project-root", `String "/old/project");
+        ]
+    in
+    let json value = Yojson.Basic.to_string (`List [ value ]) in
+    let response ?(code = 0) stdout =
+      Ok { Process.status = Unix.WEXITED code; stdout; stderr = "" }
+    in
+    let run argv =
+      match argv with
+      | [ "podman"; "--remote=false"; "version" ] -> response ""
+      | [ "podman"; "--remote=false"; "container"; "inspect"; "--"; _ ] ->
+          if not !container then response ~code:125 ""
+          else
+            response
+              (json
+                 (`Assoc
+                    [
+                      ("Id", `String "cid");
+                      ("Image", `String "iid");
+                      ( "State",
+                        `Assoc
+                          [
+                            ( "Status",
+                              `String (if !stopped then "exited" else state) );
+                          ] );
+                      ("Config", `Assoc [ ("Labels", labels) ]);
+                      ("HostConfig", `Assoc [ ("UsernsMode", `String "") ]);
+                      ("Mounts", `List []);
+                    ]))
+      | [ "podman"; "--remote=false"; "image"; "inspect"; "--"; _ ] ->
+          if not !image then response ~code:125 ""
+          else
+            response
+              (json
+                 (`Assoc
+                    [
+                      ("Id", `String "iid");
+                      ("Labels", labels);
+                      ("Config", `Assoc []);
+                    ]))
+      | [ "podman"; "--remote=false"; "volume"; "inspect"; "--"; "cache" ] ->
+          if not !volume then response ~code:125 ""
+          else
+            response
+              (json (`Assoc [ ("Name", `String "cache"); ("Labels", labels) ]))
+      | [ "podman"; "--remote=false"; kind; "exists"; "--"; _ ] ->
+          let present =
+            match kind with
+            | "container" -> !container
+            | "image" -> !image
+            | _ -> !volume
+          in
+          response ~code:(if present then 0 else 1) ""
+      | [ "podman"; "--remote=false"; "stop"; "--"; "cid" ] ->
+          events := "stop" :: !events;
+          stopped := true;
+          response ""
+      | [ "podman"; "--remote=false"; "container"; "rm"; "--"; "cid" ] ->
+          events := "rm container" :: !events;
+          container := false;
+          response ""
+      | [ "podman"; "--remote=false"; "volume"; "rm"; "--"; "cache" ] ->
+          events := "rm volume" :: !events;
+          volume := false;
+          response ""
+      | [ "podman"; "--remote=false"; "image"; "rm"; "--no-prune"; "--"; "iid" ]
+        ->
+          events := "rm image" :: !events;
+          image := false;
+          response ""
+      | argv when argv = Podman_command.list_volume_users "cache" ->
+          response volume_users
+      | argv when argv = Podman_command.list_containers -> response "[]"
+      | _ -> failwith ("Unexpected command: " ^ String.concat " " argv)
+    in
+    let on_moved (m : Remove.moved) =
+      events :=
+        Printf.sprintf "moved %s %s %s"
+          (match m.kind with
+          | `Container -> "container"
+          | `Image -> "image"
+          | `Volume -> "volume")
+          m.name m.old_root
+        :: !events
+    in
+    let hook _ = failwith "No hook may run for a moved container" in
+    let result =
+      Remove.run ~run ~force ~keep_volumes ~on_moved ~root_gone:gone ~hook
+        loaded ~keep_image:false
+    in
+    (result, List.rev !events)
+  in
+  (match scenario () with
+  | ( Ok
+        {
+          stopped = true;
+          container_removed = true;
+          volumes_removed = [ "cache" ];
+          image_removed = true;
+        },
+      [
+        "moved container example-dev-container /old/project";
+        "stop";
+        "rm container";
+        "moved volume cache /old/project";
+        "rm volume";
+        "moved image example-dev-image:latest /old/project";
+        "rm image";
+      ] ) ->
+      ()
+  | _ -> assert false);
+  let refused ?force ?keep_volumes ?gone ?volume_users ?state fragment =
+    match scenario ?force ?keep_volumes ?gone ?volume_users ?state () with
+    | Error { cause = Remove.Conflict message; completed = [] }, [] ->
+        assert (contains message fragment)
+    | _ -> assert false
+  in
+  (* The old root is checked with the injected predicate. *)
+  refused
+    ~gone:(fun path ->
+      assert (path = "/old/project");
+      false)
+    "/old/project is not confirmed gone, so --force does not remove it.";
+  (* Without --force the predicate is never consulted. *)
+  refused ~force:false
+    ~gone:(fun _ -> failwith "root_gone without --force")
+    "belongs to a Deco project with the same name at another location";
+  refused ~keep_volumes:true "--keep-volumes cannot keep it";
+  (* A moved container is held to the states Stop.run accepts, before it is
+     announced; a stopped one is removed without a stop. *)
+  List.iter
+    (fun state -> refused ~state "Unsupported container state")
+    [ "paused"; "stopping"; "removing" ];
+  (match scenario ~state:"exited" () with
+  | ( Ok { stopped = false; container_removed = true; _ },
+      "moved container example-dev-container /old/project" :: "rm container"
+      :: _ ) ->
+      ()
+  | _ -> assert false);
+  refused ~volume_users:{|[{"Id":"other","ImageID":"x","Names":["other"]}]|}
+    "other";
+  (* A root that reappears after the container is removed stops the run before
+     the volume changes. *)
+  let calls = ref 0 in
+  match
+    scenario
+      ~gone:(fun _ ->
+        incr calls;
+        (* Gone for the three initial inspections, the check before the stop
+           and the re-inspection before the removal, then present. *)
+        !calls <= 5)
+      ()
+  with
+  | ( Error
+        {
+          cause = Remove.Conflict message;
+          completed = [ Remove.Stop_container; Remove.Remove_container ];
+        },
+      [
+        "moved container example-dev-container /old/project";
+        "stop";
+        "rm container";
+      ] ) ->
+      assert (
+        contains message "volume cache: /old/project is not confirmed gone")
+  | _ -> assert false

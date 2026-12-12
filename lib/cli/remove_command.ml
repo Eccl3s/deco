@@ -13,6 +13,22 @@ let announce (dependent : Deco.Remove.dependent) =
      else " and is not managed by Deco.");
   flush stdout
 
+(* Printed before a resource left by a moved copy of the project changes. *)
+let announce_moved (moved : Deco.Remove.moved) =
+  let escape = Deco.Terminal_text.escape in
+  Printf.printf
+    "Removing %s %s left by this project at %s, which no longer exists%s\n"
+    (match moved.Deco.Remove.kind with
+    | `Container -> "container"
+    | `Image -> "image"
+    | `Volume -> "volume")
+    (escape moved.Deco.Remove.name)
+    (escape moved.Deco.Remove.old_root)
+    (match moved.Deco.Remove.kind with
+    | `Volume -> "; its data is lost."
+    | `Container | `Image -> ".");
+  flush stdout
+
 let[@warning "-42"] execute selection dry_run keep_image force keep_volumes
     no_hooks =
   let open Config.Effective in
@@ -44,6 +60,7 @@ let[@warning "-42"] execute selection dry_run keep_image force keep_volumes
                 Deco.Process.run_many ~forward_signals:true commands)
               ~run:(fun argv -> Deco.Process.run ~forward_signals:true argv)
               ~hooks:(not no_hooks) ~keep_volumes ~force ~on_dependent:announce
+              ~on_moved:announce_moved
               ~warn:(fun message -> prerr_endline ("deco: " ^ message))
               loaded ~keep_image
           with
@@ -156,9 +173,11 @@ let command =
           ~doc:
             "Stop and remove every other container that uses the image, \
              including containers Deco does not manage, then remove the image. \
-             Their hooks are not run. Requires trusted configuration, even \
-             with $(b,--no-hooks). Cannot be used with $(b,--keep-image); does \
-             not apply to named volumes.")
+             Also remove the container, image and named volumes this project \
+             left at a previous location that no longer exists. No hooks are \
+             run for any of these containers. Requires trusted configuration, \
+             even with $(b,--no-hooks). Cannot be used with $(b,--keep-image); \
+             never removes a volume another container uses.")
   in
   let keep_volumes =
     Arg.(

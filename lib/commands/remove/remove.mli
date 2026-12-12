@@ -37,6 +37,16 @@ type dependent = {
 (** A container using the project image that [force] is about to stop and
     remove. *)
 
+type moved = {
+  kind : [ `Container | `Image | `Volume ];
+  name : string;
+      (** The configured container name, image reference or volume name; not
+          escaped. *)
+  old_root : string;  (** The recorded project root, confirmed gone. *)
+}
+(** A resource left by a moved copy of the project that [force] is about to
+    change ([specs/deco-cli.md], Resources left by a moved project). *)
+
 val run :
   ?run:Podman.runner ->
   ?read_many:(string list list -> (Process.result, Process.error) result list) ->
@@ -44,6 +54,8 @@ val run :
   ?keep_volumes:bool ->
   ?force:bool ->
   ?on_dependent:(dependent -> unit) ->
+  ?on_moved:(moved -> unit) ->
+  ?root_gone:(string -> bool) ->
   ?hook:Hook.runner ->
   ?warn:(string -> unit) ->
   Config_loader.t ->
@@ -66,6 +78,18 @@ val run :
     [force], which requires [keep_image] to be false (otherwise {!Planning}),
     each is passed to [on_dependent] and then stopped and removed by ID, in ID
     order, without running hooks, whoever created it. When a stop or removal
-    fails because the container has already gone, it is skipped. Named volumes
-    are not affected by [force]. The listing is then repeated, and any container
-    still using the image is {!Image_in_use}. *)
+    fails because the container has already gone, it is skipped. The listing is
+    then repeated, and any container still using the image is {!Image_in_use}.
+    [force] never overrides the volume-user check.
+
+    With [force], the configured container, volumes and image may also be left
+    by a moved copy of the project, and are then accepted only while [root_gone]
+    (default {!Ownership.root_gone}) confirms their old root is gone; otherwise
+    they are a {!Conflict} before anything changes. Every inspection checks the
+    old root again, and a moved volume's is checked again just before its
+    removal. [on_moved] is called before each moved resource changes. A moved
+    container in a state {!Container_runtime.supported_state} rejects is a
+    {!Conflict} before it changes, as {!Stop.run} treats an owned one;
+    otherwise, if running, it is stopped by ID without any hook, and then
+    removed. A moved volume with [keep_volumes] is a {!Conflict} before anything
+    changes, because Podman cannot relabel it. *)

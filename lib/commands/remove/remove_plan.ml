@@ -83,6 +83,15 @@ let render plan =
          ^ "\n\
            \   Verify project ownership and supported container state before \
             changing selected resources."
+         ^ (if plan.force then
+              "\n\
+              \   With --force, accept a container, image or named volume left \
+               by this project at another root only if that root no longer \
+               exists;\n\
+              \   it is removed like an owned one, a moved container is \
+               stopped without running hooks, and a moved volume cannot be \
+               kept with --keep-volumes."
+            else "")
          ^
          match plan.volumes with
          | [] -> ""
