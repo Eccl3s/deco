@@ -160,6 +160,11 @@ let () =
               (T.failure_message ~command initial)
               ("Or run 'deco " ^ command ^ " --no-hooks'")))
         [ "stop"; "remove" ];
+      let forced = T.failure_message ~force:true ~command:"remove" initial in
+      assert (
+        contains forced
+          "'deco remove --force' requires trust; --no-hooks does not waive it.\n");
+      assert (not (contains forced "Or run"));
       assert (
         T.no_hooks_warning added
         = "deco: proceeding without hooks for configuration that is not \

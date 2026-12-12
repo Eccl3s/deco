@@ -94,6 +94,29 @@ let () =
       assert (
         preview = Remove_plan.render (get (Remove_plan.make loaded ~keep_image))))
     [ false; true ];
+  (* --force previews the dependent stop and removal symbolically, without
+     hooks, and cannot be combined with keeping the image. *)
+  let forced =
+    Remove_plan.render
+      (get (Remove_plan.make ~force:true loaded ~keep_image:false))
+  in
+  List.iter
+    (fun text -> assert (contains forced text))
+    [
+      "(--force)";
+      "not created by Deco; each is named before it is changed";
+      "already gone is skipped";
+      "Their hooks are not run";
+      "podman --remote=false stop \\\n      -- '<dependent-id>'";
+      "podman --remote=false container rm \\\n      -- '<dependent-id>'";
+      "<dependent-id> is each container found using the image.";
+      "Check dependent containers again";
+      "--no-prune";
+    ];
+  assert (not (contains forced "If any remain, retain the image"));
+  assert (
+    Remove_plan.make ~force:true loaded ~keep_image:true
+    = Error "--force cannot be used with --keep-image");
   let custom =
     {
       loaded with

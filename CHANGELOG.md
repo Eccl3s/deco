@@ -21,6 +21,11 @@ releases may change behaviour.
   `deco shell` and `deco run` as UID and GID 0, whatever user the image sets.
   `user.name`, `user.uid` and `user.gid` must be omitted. Changing to or from
   root mode makes an existing container incompatible until `deco refresh`.
+- `deco remove --force` stops and removes the other containers that use the
+  project image, including containers Deco doesn't manage, and then removes the
+  image. Each container is named before it changes, without running hooks from
+  other projects. It requires trusted configuration even with `--no-hooks`,
+  can't be combined with `--keep-image`, and doesn't apply to named volumes.
 
 ### Changed
 

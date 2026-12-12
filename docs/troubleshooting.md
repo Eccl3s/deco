@@ -33,7 +33,8 @@ is new to you, or the project moved. Review and approve it with
 [`deco trust`](commands/trust.md).
 
 To stop or remove the environment without approving a change, use
-`deco stop --no-hooks` or `deco remove --no-hooks`.
+`deco stop --no-hooks` or `deco remove --no-hooks`. `deco remove --force`
+still requires trust.
 
 In CI, or anywhere without a terminal, approve with `deco trust --yes`.
 
@@ -63,7 +64,9 @@ never create a container. Run [`deco assemble`](commands/assemble.md).
 `podman secret create`, or pull or build the image, then run the command again.
 
 **The image or a volume is still in use.** `remove` and `refresh --volumes`
-list the containers using it. Remove those containers first.
+list the containers using it. Remove those containers first, or, for the image,
+run `deco remove --force`, which stops and removes them for you. `--force`
+doesn't apply to volumes.
 
 ## Moved projects
 

@@ -172,7 +172,9 @@ let run ?execute ?read_many ?probe ?hook ?warn
               (function
                 | Remove.Stop_container -> record Stop_container
                 | Remove_container -> record Remove_container
-                | Remove_volume | Remove_image -> ())
+                | Remove_volume | Stop_dependent | Remove_dependent
+                | Remove_image ->
+                    ())
               error.completed;
             fail
               (match error.cause with

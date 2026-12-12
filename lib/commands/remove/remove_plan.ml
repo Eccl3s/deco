@@ -6,12 +6,15 @@ type t = {
   remove_image : Command_plan.argument list option;
   volumes : string list;
   keep_volumes : bool;
+  force : bool;
   remove_volumes : Command_plan.argument list list;
   pre_stop : string option;
 }
 
-let make ?(hooks = true) ?(keep_volumes = false) (loaded : Config_loader.t)
-    ~keep_image =
+let force_with_keep_image = "--force cannot be used with --keep-image"
+
+let make ?(hooks = true) ?(keep_volumes = false) ?(force = false)
+    (loaded : Config_loader.t) ~keep_image =
   let symbolic placeholder argv =
     List.mapi
       (fun i value ->
@@ -47,7 +50,8 @@ let make ?(hooks = true) ?(keep_volumes = false) (loaded : Config_loader.t)
   let commands =
     (stop :: remove_container :: Option.to_list remove_image) @ remove_volumes
   in
-  if
+  if force && keep_image then Error force_with_keep_image
+  else if
     List.exists (fun s -> String.contains s '\000') names
     || List.exists Command_plan.contains_nul commands
   then Error "Command arguments cannot contain NUL bytes"
@@ -61,6 +65,7 @@ let make ?(hooks = true) ?(keep_volumes = false) (loaded : Config_loader.t)
         remove_image;
         volumes;
         keep_volumes;
+        force;
         remove_volumes;
         pre_stop = Stop_plan.pre_stop_step loaded ~hooks;
       }
@@ -122,12 +127,34 @@ let render plan =
       match plan.remove_image with
       | None -> []
       | Some command ->
-          [
-            "If the image exists, check remaining dependent containers.\n\
-            \   If any remain, retain the image and report a conflict.";
-            "Otherwise, remove the owned image and verify absence:\n"
-            ^ Command_plan.render_multiline command;
-          ])
+          (if plan.force then
+             let dependent argv =
+               Command_plan.render_multiline
+                 (List.map
+                    (fun s -> Command_plan.Literal s)
+                    (argv "<dependent-id>"))
+             in
+             [
+               "If the image exists, check remaining dependent containers.\n\
+               \   Stop and remove each one (--force), including containers \
+                not created by Deco; each is named before it is changed.\n\
+               \   Their hooks are not run. One that has already gone is \
+                skipped:\n"
+               ^ dependent Podman_command.stop
+               ^ "\n"
+               ^ dependent Podman_command.remove_container;
+               "Check dependent containers again; if any remain, retain the \
+                image and report a conflict.";
+             ]
+           else
+             [
+               "If the image exists, check remaining dependent containers.\n\
+               \   If any remain, retain the image and report a conflict.";
+             ])
+          @ [
+              "Otherwise, remove the owned image and verify absence:\n"
+              ^ Command_plan.render_multiline command;
+            ])
   ^ (match plan.remove_image with
     | None -> "The image is kept; no image operations are planned.\n"
     | Some _ -> "")
@@ -137,3 +164,6 @@ let render plan =
   ^ "Missing selected resources are successful no-ops.\n\n" ^ "<container-id>"
   ^ (if Option.is_some plan.remove_image then " and <image-id> are" else " is")
   ^ " resolved by inspection during execution.\n"
+  ^
+  if plan.force then "<dependent-id> is each container found using the image.\n"
+  else ""

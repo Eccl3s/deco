@@ -42,6 +42,7 @@ val load_project_quietly : selection -> Deco.Config_loader.t option
 
 val load_trusted_project :
   ?no_hooks:bool ->
+  ?force:bool ->
   command:string ->
   dry_run:bool ->
   selection ->
@@ -54,6 +55,8 @@ val load_trusted_project :
 
     [no_hooks] (default [false]) is [stop] and [remove]'s [--no-hooks]: a
     configuration that is not trusted is then allowed, with
-    {!Deco.Trust.no_hooks_warning} instead of a failure or the dry-run note. *)
+    {!Deco.Trust.no_hooks_warning} instead of a failure or the dry-run note.
+    [force] (default [false]) is [remove]'s [--force]: it cancels that waiver,
+    and is passed to {!Deco.Trust.failure_message}. *)
 
 val report_execution_result : (Deco.Exec.outcome, Deco.Exec.error) result -> int

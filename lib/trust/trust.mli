@@ -50,11 +50,13 @@ val render_changes : (string * Trust_digest.change) list -> string list
 (** One line per change, such as ["  modified  config.toml"], with paths escaped
     by {!Terminal_text.escape}. *)
 
-val failure_message : command:string -> status -> string
+val failure_message : ?force:bool -> command:string -> status -> string
 (** The stderr message for a [command] refused because [status] is not
     [Trusted]: the state, the escaped root, any changes, and the instruction to
-    run [deco trust]. For [stop] and [remove] it also mentions [--no-hooks].
-    Each line ends with a newline; the first starts with ["deco: "]. *)
+    run [deco trust]. For [stop] and [remove] it also mentions [--no-hooks]; for
+    [remove] with [force] ([--force], default [false]) it says instead that
+    [--no-hooks] does not waive trust for [--force]. Each line ends with a
+    newline; the first starts with ["deco: "]. *)
 
 val no_hooks_warning : status -> string
 (** The stderr warning for [stop] or [remove] with [--no-hooks] when the

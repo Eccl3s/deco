@@ -93,6 +93,10 @@ val image_exists : ?run:runner -> string -> (bool, error) result
 (** Whether a local image with this reference exists, from
     [podman image exists], mapped like {!secret_exists}. Nothing is pulled. *)
 
+val container_exists : ?run:runner -> string -> (bool, error) result
+(** Whether a container with this name or ID exists, from
+    [podman container exists], mapped like {!secret_exists}. *)
+
 val secret_exists : ?run:runner -> string -> (bool, error) result
 (** Whether a Podman secret with this name exists, from [podman secret exists]:
     exit [0] is [true] and [1] is [false]; any other result is [Runtime], and a
@@ -107,7 +111,12 @@ val decode_volume : string -> (volume, string) result
 val info : ?run:runner -> unit -> (string, error) result
 (** Check availability and return the raw Podman info response. *)
 
-type container_summary = { id : string; image_id : string; names : string list }
+type container_summary = {
+  id : string;
+  image_id : string;
+  names : string list;
+  labels : labels;  (** Empty when Podman reports none. *)
+}
 
 val list_containers :
   ?run:runner -> unit -> (container_summary list, error) result

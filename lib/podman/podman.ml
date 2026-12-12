@@ -327,6 +327,7 @@ let resource_exists kind ?(run = default_run) name =
 
 let secret_exists ?run name = resource_exists "secret" ?run name
 let image_exists ?run name = resource_exists "image" ?run name
+let container_exists ?run name = resource_exists "container" ?run name
 
 let decode_image text =
   try
@@ -349,7 +350,12 @@ let decode_container text =
     | _ -> Error "Expected one container"
   with Failure e | Yojson.Json_error e -> Error e
 
-type container_summary = { id : string; image_id : string; names : string list }
+type container_summary = {
+  id : string;
+  image_id : string;
+  names : string list;
+  labels : labels;
+}
 
 let summaries (run : runner) argv =
   let operation = "container list" in
@@ -368,6 +374,7 @@ let summaries (run : runner) argv =
             id = nonempty "Id";
             image_id = nonempty "ImageID";
             names = List.map string (list (field "Names" json));
+            labels = optional "Labels" [] labels json;
           }
         in
         Ok (List.map decode (list (Yojson.Basic.from_string r.stdout)))

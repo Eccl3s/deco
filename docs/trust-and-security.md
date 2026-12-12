@@ -88,7 +88,9 @@ the configuration isn't trusted.
 `stop` and `remove` need trust because they run the `pre_stop` hook. With
 `--no-hooks` they run nothing from the configuration, so you can always stop or
 remove an environment after pulling a change you don't want to approve. They
-print a warning when the configuration isn't trusted.
+print a warning when the configuration isn't trusted. `remove --force` is the
+exception: it stops and removes containers that may not belong to the project,
+so it requires trust even with `--no-hooks`.
 
 In scripts and CI, approve explicitly with `deco trust --yes`; without a
 terminal, `deco trust` refuses to ask.

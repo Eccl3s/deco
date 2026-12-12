@@ -114,7 +114,11 @@ let load_project_quietly selection =
   | Directory directory -> load (Deco.Project.select ~directory)
   | Named name -> Result.to_option (Deco.Named_project.load ~name ())
 
-let load_trusted_project ?(no_hooks = false) ~command ~dry_run selection =
+let load_trusted_project ?(no_hooks = false) ?(force = false) ~command ~dry_run
+    selection =
+  (* [remove --force] changes containers Deco may not have created, so
+     [--no-hooks] does not waive trust for it (specs/deco-trust.md §6). *)
+  let no_hooks = no_hooks && not force in
   match load_project selection with
   | Error code -> Error code
   | Ok loaded -> (
@@ -136,7 +140,7 @@ let load_trusted_project ?(no_hooks = false) ~command ~dry_run selection =
                 prerr_string (Deco.Trust.dry_run_note ~command);
                 Ok loaded)
               else (
-                prerr_string (Deco.Trust.failure_message ~command status);
+                prerr_string (Deco.Trust.failure_message ~force ~command status);
                 Error 5)))
 
 let report_execution_result = function
