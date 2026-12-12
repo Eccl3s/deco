@@ -11,7 +11,8 @@ source <(deco completion bash)
 ```
 
 If the `bash-completion` package is installed, you can instead save the script
-where it is loaded on first use. Repeat this after upgrading Deco:
+where it is loaded on first use. The [install script](installation.md#install-script)
+does this with `--completion`. Repeat this after upgrading Deco:
 
 ```sh
 mkdir -p ~/.local/share/bash-completion/completions

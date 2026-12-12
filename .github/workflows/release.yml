@@ -1,4 +1,10 @@
-name: Deco prerelease
+name: Deco release
+
+# To release X.Y.Z: set (version X.Y.Z) in dune-project and build to regenerate
+# deco.opam, rename CHANGELOG.md's [Unreleased] section to
+# "## [X.Y.Z] - YYYY-MM-DD" and add its compare link, merge to main, then push
+# the tag vX.Y.Z. The release notes come from that changelog section, and the
+# verify job fails without it.
 
 on:
   push:
@@ -36,6 +42,7 @@ jobs:
           opam exec -- dune runtest --pkg=disabled
           opam exec -- dune build --pkg=disabled @test-shell-pty
           opam exec -- dune build --pkg=disabled @test-release
+          opam exec -- dune build --pkg=disabled @test-install
       - name: Verify Git-free source and package binary
         env:
           TAG: ${{ github.ref_name }}
@@ -48,7 +55,7 @@ jobs:
           source_dir="$unpack/deco-$version"
           (cd "$source_dir" && opam exec -- dune build --pkg=disabled && opam exec -- dune build --pkg=disabled @check && opam exec -- dune runtest --pkg=disabled && opam exec -- dune build --pkg=disabled @test-shell-pty)
           test "$("$source_dir/_build/default/bin/deco.exe" --version)" = "$version"
-          python3 tools/release/prepare.py binary "$TAG" "$RUNNER_TEMP/dist" "$source_dir" "$(git show -s --format=%ct "refs/tags/${TAG}^{commit}")"
+          python3 tools/release/prepare.py binary "$TAG" "$RUNNER_TEMP/dist" "$source_dir"
       - uses: actions/upload-artifact@v7
         with:
           name: release-files
@@ -72,9 +79,10 @@ jobs:
         run: |
           cd dist
           version="${TAG#v}"
-          sha256sum -c "deco-$version-linux-x86_64.tar.gz.sha256"
-          tar -xzf "deco-$version-linux-x86_64.tar.gz"
-          binary="$PWD/deco-$version-linux-x86_64/deco"
+          sha256sum -c "deco-$version-linux-x86_64.sha256"
+          # Artifacts lose their mode between jobs.
+          chmod 755 "deco-$version-linux-x86_64"
+          binary="$PWD/deco-$version-linux-x86_64"
           test "$("$binary" --version)" = "$version"
           "$binary" --help
           project_dir="$(mktemp -d)"
@@ -96,17 +104,20 @@ jobs:
         with:
           cosign-release: 'v3.1.4'
       - name: Sign and verify artifacts
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
           cd dist
-          sha256sum -c *.sha256
-          for artifact in *.tar.gz *.sha256; do
+          version="${TAG#v}"
+          sha256sum -c ./*.sha256
+          binary="deco-$version-linux-x86_64"
+          for artifact in "deco-$version.tar.gz" "deco-$version.tar.gz.sha256" "$binary" "$binary.sha256" install.sh; do
             cosign sign-blob --yes --bundle "$artifact.sigstore.json" "$artifact"
             cosign verify-blob --bundle "$artifact.sigstore.json" --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$artifact"
           done
-          archive="$(find . -maxdepth 1 -name '*.tar.gz' | sort | head -n 1)"
-          cp "$archive" "$RUNNER_TEMP/tampered-artifact"
+          cp "$binary" "$RUNNER_TEMP/tampered-artifact"
           printf tampered >> "$RUNNER_TEMP/tampered-artifact"
-          if cosign verify-blob --bundle "$archive.sigstore.json" --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$RUNNER_TEMP/tampered-artifact"; then
+          if cosign verify-blob --bundle "$binary.sigstore.json" --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$RUNNER_TEMP/tampered-artifact"; then
             echo 'Tampered artifact incorrectly verified' >&2
             exit 1
           fi
@@ -116,31 +127,85 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  publish:
-    needs: [verify, binary-smoke, sign]
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
+  install-smoke:
+    needs: sign
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: signed-release-files
           path: dist
-      - name: Publish verified prerelease
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v3.1.4'
+      - name: Install from the signed files with install.sh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          # Serve the files the way GitHub lays out a release, with /latest
+          # redirecting to the tag as it does for a full release.
+          site="$RUNNER_TEMP/site"
+          mkdir -p "$site/download/$TAG"
+          cp dist/* "$site/download/$TAG/"
+          cat > "$RUNNER_TEMP/serve.py" <<'PY'
+          import http.server, os, sys
+          tag = os.environ['TAG']
+          class Handler(http.server.SimpleHTTPRequestHandler):
+              def do_GET(self):
+                  if self.path == '/latest':
+                      self.send_response(302)
+                      self.send_header('Location', '/tag/' + tag)
+                      self.end_headers()
+                  elif self.path == '/tag/' + tag:
+                      self.send_response(200)
+                      self.send_header('Content-Length', '0')
+                      self.end_headers()
+                  else:
+                      super().do_GET()
+          http.server.ThreadingHTTPServer(('127.0.0.1', 8765), lambda *a: Handler(*a, directory=sys.argv[1])).serve_forever()
+          PY
+          python3 "$RUNNER_TEMP/serve.py" "$site" &
+          for _ in $(seq 50); do curl -fs -o /dev/null http://127.0.0.1:8765/latest && break; sleep 0.1; done
+          export DECO_INSTALL_BASE_URL=http://127.0.0.1:8765
+          export XDG_DATA_HOME="$RUNNER_TEMP/share"
+          bin="$RUNNER_TEMP/bin"
+          bash dist/install.sh --bin-dir "$bin" --completion --require-signature
+          test "$("$bin/deco" --version)" = "$version"
+          grep -q deco "$XDG_DATA_HOME/bash-completion/completions/deco"
+          bash dist/install.sh --bin-dir "$bin" --version "$version" | grep -q 'already installed'
+          bash dist/install.sh --bin-dir "$bin" --uninstall
+          test ! -e "$bin/deco"
+
+  publish:
+    needs: [verify, binary-smoke, sign, install-smoke]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-release-files
+          path: dist
+      - name: Publish verified release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
+          version="${TAG#v}"
+          notes="$RUNNER_TEMP/release-notes.md"
+          python3 tools/release/prepare.py notes "$TAG" "$notes" "$GITHUB_REPOSITORY" "$GITHUB_WORKFLOW_REF"
           cd dist
-          sha256sum -c *.sha256
-          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 8
-          notes="$RUNNER_TEMP/release-notes.txt"
-          cat > "$notes" <<NOTES
-          Experimental prerelease. The x86_64 Linux binary requires glibc 2.35+ and local Podman; Alpine/musl is unsupported.
-
-          Check an archive: sha256sum -c ARTIFACT.sha256
-          Verify its signature: cosign verify-blob --bundle ARTIFACT.sigstore.json --certificate-identity https://github.com/$GITHUB_WORKFLOW_REF --certificate-oidc-issuer https://token.actions.githubusercontent.com ARTIFACT
-          NOTES
-          gh release create "$TAG" --verify-tag --prerelease --draft --title "$TAG" --notes-file "$notes" ./*.tar.gz ./*.sha256 ./*.sigstore.json
-          gh release edit "$TAG" --draft=false --prerelease
+          sha256sum -c ./*.sha256
+          expected=()
+          for artifact in "deco-$version.tar.gz" "deco-$version.tar.gz.sha256" "deco-$version-linux-x86_64" "deco-$version-linux-x86_64.sha256" install.sh; do
+            expected+=("$artifact" "$artifact.sigstore.json")
+          done
+          diff <(printf '%s\n' "${expected[@]}" | sort) <(find . -maxdepth 1 -type f -printf '%f\n' | sort)
+          gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes-file "$notes" "${expected[@]}"
+          gh release edit "$TAG" --draft=false --latest

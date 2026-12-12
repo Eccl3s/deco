@@ -1,8 +1,8 @@
 FROM registry.opensuse.org/opensuse/tumbleweed:latest
 
 # REQUIRED: The toolchain Deco is built and tested with: a C toolchain and the
-# tools opam needs to build OCaml from source, Git, and Python 3 for the PTY
-# and release suites.
+# tools opam needs to build OCaml from source, Git, Python 3 for the PTY
+# and release suites, and ShellCheck for the shell scripts CI lints.
 ARG ADDITIONAL_PACKAGES=""
 RUN zypper --non-interactive install --no-recommends \
         bash \
@@ -10,6 +10,7 @@ RUN zypper --non-interactive install --no-recommends \
         curl ca-certificates git-core \
         opam \
         python3 \
+        ShellCheck \
         shadow \
         ${ADDITIONAL_PACKAGES} \
     && zypper clean --all
