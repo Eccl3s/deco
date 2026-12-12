@@ -80,7 +80,7 @@ let render_changes changes =
         (Terminal_text.escape path))
     changes
 
-let failure_message ~command status =
+let failure_message ?(force = false) ~command status =
   let root = Terminal_text.escape status.root in
   let headline =
     match status.state with
@@ -94,6 +94,10 @@ let failure_message ~command status =
     "Run 'deco trust' to review and approve it."
     ::
     (match command with
+    | "remove" when force ->
+        [
+          "'deco remove --force' requires trust; --no-hooks does not waive it.";
+        ]
     | "stop" | "remove" ->
         [
           Printf.sprintf

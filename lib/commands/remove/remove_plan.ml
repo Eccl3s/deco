@@ -11,6 +11,8 @@ type t = {
   pre_stop : string option;
 }
 
+let force_with_keep_image = "--force cannot be used with --keep-image"
+
 let make ?(hooks = true) ?(keep_volumes = false) ?(force = false)
     (loaded : Config_loader.t) ~keep_image =
   let symbolic placeholder argv =
@@ -48,7 +50,7 @@ let make ?(hooks = true) ?(keep_volumes = false) ?(force = false)
   let commands =
     (stop :: remove_container :: Option.to_list remove_image) @ remove_volumes
   in
-  if force && keep_image then Error "--force cannot be used with --keep-image"
+  if force && keep_image then Error force_with_keep_image
   else if
     List.exists (fun s -> String.contains s '\000') names
     || List.exists Command_plan.contains_nul commands

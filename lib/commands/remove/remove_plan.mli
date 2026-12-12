@@ -21,6 +21,10 @@ type t = private {
 }
 (** Pure removal planning; performs no Podman calls or filesystem access. *)
 
+val force_with_keep_image : string
+(** The usage error for [--force] with [--keep-image], without a ["deco: "]
+    prefix. *)
+
 val make :
   ?hooks:bool ->
   ?keep_volumes:bool ->
@@ -31,7 +35,8 @@ val make :
 (** Omit image operations entirely when keeping the image, and volume removal
     when [keep_volumes] (default [false], [--keep-volumes]). Reject NUL bytes in
     included references and literals. [hooks] (default [true]) is false for
-    [--no-hooks]. [force] (default [false]) with [keep_image] is an error. *)
+    [--no-hooks]. [force] (default [false]) with [keep_image] is the error
+    {!force_with_keep_image}. *)
 
 val render : t -> string
 (** Describe the [pre_stop] hook, conditional shutdown/removal, named volume

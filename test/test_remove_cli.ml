@@ -91,6 +91,22 @@ let () =
         String.starts_with ~prefix:warning err
         && not (contains err "would fail"));
       assert (not (Sys.file_exists log));
+      (* --force still requires trust with --no-hooks; its dry run notes it. *)
+      let out, err = run [ "remove"; "--no-hooks"; "--force" ] 5 in
+      assert (out = "" && contains err " is not trusted\n");
+      assert (
+        contains err
+          "'deco remove --force' requires trust; --no-hooks does not waive it.\n");
+      assert ((not (contains err "Or run")) && not (contains err "proceeding"));
+      let _, err = run [ "remove"; "--no-hooks"; "--force"; "-d" ] 0 in
+      assert (contains err "'deco remove' would fail with exit code 5");
+      assert (not (Sys.file_exists log));
+      (* Combining --force with --keep-image is a usage error, reported before
+         the project is loaded. *)
+      let out, err = run [ "remove"; "--force"; "--keep-image" ] 2 in
+      assert (
+        out = "" && err = "deco: --force cannot be used with --keep-image\n");
+      assert (not (Sys.file_exists log));
       ignore (run [ "start"; "--no-hooks" ] 2);
       ignore (run [ "trust"; "--yes" ] 0);
       (* Trusted: --no-hooks changes nothing visible. *)
@@ -102,7 +118,8 @@ let () =
         [
           [ "rm" ];
           [ "remove"; "unexpected" ];
-          [ "remove"; "--force" ];
+          [ "remove"; "--force"; "--keep-image"; "-d" ];
+          [ "remove"; "--force=yes" ];
           [ "remove"; "--keep-volumes=yes" ];
           [ "remove"; "--project-dir"; "/nonexistent/deco" ];
         ];
@@ -123,6 +140,10 @@ let () =
         run ~path:"/nonexistent" [ "remove"; "-d"; "--keep-image" ] 0
       in
       assert (not (contains preview "--no-prune"));
+      let preview, _ =
+        run ~path:"/nonexistent" [ "remove"; "-d"; "--force" ] 0
+      in
+      assert (contains preview "(--force)" && contains preview "<dependent-id>");
       assert (not (Sys.file_exists log));
       assert (
         In_channel.with_open_bin config In_channel.input_all
@@ -138,7 +159,7 @@ let () =
           List.iter
             (fun suffix ->
               try Unix.unlink (log ^ suffix) with Unix.Unix_error _ -> ())
-            [ ""; ".stopped"; ".container"; ".image" ];
+            [ ""; ".stopped"; ".container"; ".image"; ".dep-a"; ".dep-z" ];
           let labels =
             Printf.sprintf
               {|"dev.deco.managed":"true","dev.deco.project":"%s","dev.deco.project-root":%s|}
@@ -164,9 +185,10 @@ case "$1 $2" in
    if test -f "$DECO_TEST_LOG.stopped"; then printf '%%s' '%s'; else printf '%%s' '%s'; fi;;
  'image inspect') if test -f "$DECO_TEST_LOG.image" || test '%s' = missing; then exit 125; fi; printf '%%s' '%s';;
  'container exists'|'image exists') exit 1;;
- 'stop --') test "$3" = cid || exit 99; %s;;
- 'container rm') test "$3" = -- && test "$4" = cid || exit 99; touch "$DECO_TEST_LOG.container";;
- 'container ls') printf '%%s' '%s';;
+ 'stop --') case "$3" in a|z) exit 0;; esac; test "$3" = cid || exit 99; %s;;
+ 'container rm') case "$4" in a|z) test "$3" = -- || exit 99; touch "$DECO_TEST_LOG.dep-$4"; exit 0;; esac
+   test "$3" = -- && test "$4" = cid || exit 99; touch "$DECO_TEST_LOG.container";;
+ 'container ls') if test -f "$DECO_TEST_LOG.dep-z"; then printf '[]'; else printf '%%s' '%s'; fi;;
  'image rm') test "$3" = --no-prune && test "$4" = -- && test "$5" = iid || exit 99; touch "$DECO_TEST_LOG.image"; %s;;
  *) exit 99;;
 esac
@@ -174,8 +196,8 @@ esac
               mode (container "exited") (container "running") mode image
               (if mode = "failure" then "exit 125"
                else "touch \"$DECO_TEST_LOG.stopped\"")
-              (if mode = "dependencies" then
-                 {|[{"Id":"a","ImageID":"iid","Names":["dependent"]},{"Id":"z","ImageID":"iid","Names":[]}]|}
+              (if mode = "dependencies" || mode = "force" then
+                 {|[{"Id":"a","ImageID":"iid","Names":["dependent"],"Labels":{"dev.deco.managed":"true"}},{"Id":"z","ImageID":"iid","Names":[]}]|}
                else if mode = "bad-list" then "bad"
                else "[]")
               (if mode = "verification" then "rm \"$DECO_TEST_LOG.image\""
@@ -185,7 +207,9 @@ esac
           let out, err =
             run
               ~path:(temp ^ "/fake:/usr/bin:/bin")
-              ([ "remove" ] @ if keep then [ "--keep-image" ] else [])
+              ([ "remove" ]
+              @ (if keep then [ "--keep-image" ] else [])
+              @ if mode = "force" then [ "--force" ] else [])
               expected
           in
           if expected = 0 then (
@@ -198,7 +222,15 @@ esac
               contains out
                 (if keep then "Image removal skipped (--keep-image)."
                  else if mode = "missing" then "Image already absent:"
-                 else "Removed image")))
+                 else "Removed image"));
+            if mode = "force" then
+              assert (
+                contains out
+                  "Stopping and removing container a (dependent), which uses \
+                   the image.\n\
+                   Stopping and removing container z, which uses the image and \
+                   is not managed by Deco.\n\
+                   Removed container"))
           else (
             assert (out = "" && err <> "");
             if mode = "dependencies" then (
@@ -208,6 +240,10 @@ esac
             if mode = "verification" then
               assert (contains err "Completed command: image removal."));
           let calls = In_channel.with_open_bin log In_channel.input_all in
+          if mode = "force" then
+            assert (
+              contains calls
+                "stop -- a\ncontainer rm -- a\nstop -- z\ncontainer rm -- z\n");
           if keep then
             assert (
               (not (contains calls "image "))
@@ -219,6 +255,7 @@ esac
           ("owner", false, 4);
           ("failure", false, 1);
           ("dependencies", false, 4);
+          ("force", false, 0);
           ("bad-list", false, 1);
           ("verification", false, 1);
         ];
