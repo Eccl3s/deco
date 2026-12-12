@@ -13,7 +13,7 @@ deco remove [--keep-image] [--force] [--keep-volumes] [--no-hooks] [--dry-run] [
 | Option | Description |
 | --- | --- |
 | `--keep-image` | Keep the image, without inspecting it. |
-| `--force` | Stop and remove the other containers that use the image, then remove the image. Can't be combined with `--keep-image`. |
+| `--force` | Stop and remove the other containers that use the image, then remove the image. Also removes the container, image and named volumes left by this project at a previous location that no longer exists. Can't be combined with `--keep-image`. |
 | `--keep-volumes` | Keep the configured named volumes and their contents. |
 | `--no-hooks` | Skip the `pre_stop` hook. The configuration then doesn't need to be trusted. |
 | `-d`, `--dry-run` | Print what would be removed, in order, without querying Podman. |
@@ -52,11 +52,42 @@ Removed container my-project-dev-container
 Removed image my-project-dev-image:latest
 ```
 
-Hooks from other projects never run. `--force` doesn't apply to named volumes:
-a volume that another container uses is still refused. The flag itself is the
-confirmation; Deco doesn't ask again. Because it changes containers other than
-the project's, `--force` requires trusted configuration even with
+Hooks from other projects never run. `--force` never removes a named volume
+that another container uses; that is still refused. The flag itself is the
+confirmation; Deco doesn't ask again. Because it changes resources other than
+the project's own, `--force` requires trusted configuration even with
 `--no-hooks`. Combining `--force` with `--keep-image` exits with code 2.
+
+### Recovering a moved project
+
+After the project directory is moved or renamed, its container, image and
+named volumes still carry the old path in their
+[ownership labels](../concepts.md#managed-resources-and-ownership). `--force`
+also removes those, but only when the old path no longer exists, so it never
+takes resources from another copy of the project with the same name. Deco
+prints a line for each one before changing it:
+
+```text
+Removing container my-project-dev-container left by this project at /home/me/my-project, which no longer exists.
+Removing volume my-project-cache left by this project at /home/me/my-project, which no longer exists; its data is lost.
+Removing image my-project-dev-image:latest left by this project at /home/me/my-project, which no longer exists.
+Removed container my-project-dev-container
+Removed volume my-project-cache
+Removed image my-project-dev-image:latest
+```
+
+- A container left by the old copy is stopped without running any hook,
+  because it was created from that copy's configuration.
+- If the old path still exists, or can't be checked (for example because
+  of a permission error), `remove --force` exits with code 4 before changing
+  anything. Deco can't tell a deleted directory from one on a drive that isn't
+  mounted, so mount it first if the old copy might be on one.
+- Podman can't relabel a volume, so a volume left by the old copy can't be
+  kept: `--force --keep-volumes` exits with code 4 before changing anything.
+  To keep its data, save it with `podman volume export` first.
+
+See [Moved projects](../troubleshooting.md#moved-projects) for the whole
+workflow.
 
 If `pre_stop` fails, nothing is removed and `remove` exits with the hook's
 status. As with [`deco stop`](stop.md), `--no-hooks` lets `remove` run when
@@ -71,7 +102,8 @@ base images the project image was built from.
 ```sh
 deco remove
 deco remove --keep-volumes   # keep caches and data for the next assemble
-deco remove --force          # also remove other containers using the image
+deco remove --force          # also remove other containers using the image,
+                             # and what this project left at an old location
 deco remove --dry-run
 ```
 

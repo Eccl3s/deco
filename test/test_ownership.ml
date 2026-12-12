@@ -87,8 +87,11 @@ let () =
     \  dev.deco.project-root: expected \"/home/user/example\", found \
      \"/old/example\"\n\
     \  If the project was moved from /old/example and that copy no longer \
-     exists, remove the old container with:\n\
-    \    podman rm example-dev-container\n\
+     exists, remove this project's old container, image and named volumes with:\n\
+    \    deco remove --force\n\
+    \  That deletes the data in its named volumes. To keep a copy of one, \
+     first run:\n\
+    \    podman volume export --output FILE VOLUME\n\
     \  Otherwise, set [container].name in .deco/config.toml to use a different \
      name.";
   check "moved image"
@@ -99,10 +102,29 @@ let () =
     \  dev.deco.project-root: expected \"/home/user/example\", found \
      \"/old/example\"\n\
     \  If the project was moved from /old/example and that copy no longer \
-     exists, remove the old image with:\n\
-    \    podman rmi example-dev-image:latest\n\
+     exists, remove this project's old container, image and named volumes with:\n\
+    \    deco remove --force\n\
+    \  That deletes the data in its named volumes. To keep a copy of one, \
+     first run:\n\
+    \    podman volume export --output FILE VOLUME\n\
     \  Otherwise, set [image].name in .deco/config.toml to use a different \
      name.";
+
+  (* Refused by remove --force: the hint says why instead of suggesting it. *)
+  (match verify (replace "dev.deco.project-root" "/old/example" owned) with
+  | Ok () -> assert false
+  | Error cs ->
+      check "moved, old root present"
+        (Ownership.describe ~old_root_present:true ~kind:`Container
+           ~reference:"example-dev-container" cs)
+        "container example-dev-container belongs to a Deco project with the \
+         same name at another location\n\
+        \  dev.deco.project-root: expected \"/home/user/example\", found \
+         \"/old/example\"\n\
+        \  /old/example still exists or cannot be checked, so deco remove \
+         --force does not remove it.\n\
+        \  If that copy is still in use, set [container].name in \
+         .deco/config.toml to use a different name.");
 
   (* Another project: never suggest removing it. *)
   check "other project"
@@ -166,7 +188,7 @@ let () =
     describe (replace "dev.deco.project-root" "/old\n\027[2J" owned)
   in
   assert (not (String.contains hostile_moved '\027'));
-  assert (List.length (String.split_on_char '\n' hostile_moved) = 5)
+  assert (List.length (String.split_on_char '\n' hostile_moved) = 7)
 
 (* Volumes carry the three ownership labels and are described as volumes. *)
 let () =
@@ -194,8 +216,11 @@ let () =
     \  dev.deco.project-root: expected \"/home/user/example\", found \
      \"/old/example\"\n\
     \  If the project was moved from /old/example and that copy no longer \
-     exists, remove the old volume with:\n\
-    \    podman volume rm cache\n\
+     exists, remove this project's old container, image and named volumes with:\n\
+    \    deco remove --force\n\
+    \  That deletes the data in its named volumes. To keep a copy of one, \
+     first run:\n\
+    \    podman volume export --output FILE cache\n\
     \  Otherwise, set the [[mounts.volumes]] source in .deco/config.toml to \
      use a different name."
 
@@ -206,3 +231,200 @@ let () =
     Ownership.identity_label ids
     = ("dev.deco.user-identity", "uid:1000,gid:4294967294"));
   assert (Ownership.identity [ Ownership.identity_label ids ] = Ok (Some ids))
+
+(* A moved resource differs only in a single, absolute project root. *)
+let () =
+  let moved labels = Ownership.moved ~project ~project_root:root labels in
+  assert (moved owned = None);
+  assert (
+    moved (replace "dev.deco.project-root" "/old/example" owned)
+    = Some "/old/example");
+  assert (moved (replace "dev.deco.project-root" "old/example" owned) = None);
+  assert (moved (replace "dev.deco.project-root" "" owned) = None);
+  (* describe offers the moved-project hint exactly when [moved] accepts. *)
+  let contains text fragment =
+    let rec loop i =
+      i + String.length fragment <= String.length text
+      && (String.sub text i (String.length fragment) = fragment || loop (i + 1))
+    in
+    loop 0
+  in
+  List.iter
+    (fun value ->
+      let labels = replace "dev.deco.project-root" value owned in
+      assert (
+        contains (describe labels) "If the project was moved from"
+        = Option.is_some (moved labels)))
+    [ "/old/example"; "old/example"; ""; "/old\000example" ];
+  assert (moved (replace "dev.deco.project-root" "/old\000example" owned) = None);
+  assert (
+    moved
+      (("dev.deco.project-root", "/old/a")
+      :: replace "dev.deco.project-root" "/old/b" owned)
+    = None);
+  assert (
+    moved
+      (owned
+      |> replace "dev.deco.project" "other"
+      |> replace "dev.deco.project-root" "/old/example")
+    = None);
+  assert (
+    moved
+      (owned
+      |> replace "dev.deco.managed" "false"
+      |> replace "dev.deco.project-root" "/old/example")
+    = None);
+  assert (
+    moved (List.filter (fun (k, _) -> k <> "dev.deco.project-root") owned)
+    = None)
+
+(* Only a missing path, or one under a file, is confirmed gone. *)
+let () =
+  let dir = Filename.temp_dir "deco-ownership" "" in
+  let file = Filename.concat dir "file" in
+  Out_channel.with_open_bin file (fun _ -> ());
+  assert (not (Ownership.root_gone dir));
+  assert (not (Ownership.root_gone file));
+  assert (Ownership.root_gone (Filename.concat dir "missing"));
+  assert (Ownership.root_gone (Filename.concat file "below"));
+  Unix.symlink "missing" (Filename.concat dir "dangling");
+  assert (not (Ownership.root_gone (Filename.concat dir "dangling")));
+  Sys.remove (Filename.concat dir "dangling");
+  Sys.remove file;
+  Sys.rmdir dir
+
+(* Removal inspection accepts a moved resource only with [root_gone], and only
+   when it confirms the old root is gone; owned resources are unaffected. *)
+let () =
+  let source =
+    Result.get_ok
+      (Config.Decode.from_string
+         "[project]\n\
+          name = 'example'\n\
+          [[mounts.volumes]]\n\
+          source = 'cache'\n\
+          target = '/cache'\n\
+          type = 'volume'\n")
+  in
+  let effective = Result.get_ok (Config.Resolve.apply source) in
+  let loaded : Config_loader.t =
+    {
+      ignored_paths = [];
+      contents = "";
+      project = { root; config_path = root ^ "/.deco/config.toml" };
+      source;
+      effective;
+      host_paths =
+        {
+          build_context = root ^ "/.deco/build";
+          containerfile = root ^ "/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+          volume_sources = [];
+        };
+      identity = User_identity.Image;
+    }
+  in
+  let run labels argv =
+    let json = Yojson.Basic.to_string in
+    let labels = `Assoc (List.map (fun (k, v) -> (k, `String v)) labels) in
+    let ok stdout =
+      Ok { Process.status = Unix.WEXITED 0; stdout; stderr = "" }
+    in
+    match argv with
+    | [ "podman"; "--remote=false"; "container"; "inspect"; "--"; _ ] ->
+        ok
+          (json
+             (`List
+                [
+                  `Assoc
+                    [
+                      ("Id", `String "cid");
+                      ("Image", `String "iid");
+                      ("State", `Assoc [ ("Status", `String "running") ]);
+                      ("Config", `Assoc [ ("Labels", labels) ]);
+                      ("HostConfig", `Assoc [ ("UsernsMode", `String "") ]);
+                      ("Mounts", `List []);
+                    ];
+                ]))
+    | [ "podman"; "--remote=false"; "image"; "inspect"; "--"; _ ] ->
+        ok
+          (json
+             (`List
+                [
+                  `Assoc
+                    [
+                      ("Id", `String "iid");
+                      ("Labels", labels);
+                      ("Config", `Assoc []);
+                    ];
+                ]))
+    | [ "podman"; "--remote=false"; "volume"; "inspect"; "--"; name ] ->
+        ok
+          (json
+             (`List [ `Assoc [ ("Name", `String name); ("Labels", labels) ] ]))
+    | _ -> failwith ("Unexpected command " ^ String.concat " " argv)
+  in
+  let old = replace "dev.deco.project-root" "/old/example" owned in
+  let gone path =
+    assert (path = "/old/example");
+    true
+  and exists path =
+    assert (path = "/old/example");
+    false
+  in
+  let conflict = function
+    | Error (Container_runtime.Conflict message) -> message
+    | _ -> failwith "expected a conflict"
+  in
+  let contains text fragment =
+    let rec loop i =
+      i + String.length fragment <= String.length text
+      && (String.sub text i (String.length fragment) = fragment || loop (i + 1))
+    in
+    loop 0
+  in
+  let still = "/old/example still exists or cannot be checked" in
+  let check inspect =
+    (match inspect ~run:(run owned) ?root_gone:(Some gone) () with
+    | Ok (Podman.Present { Container_runtime.moved_from = None; _ }) -> ()
+    | _ -> assert false);
+    (match inspect ~run:(run old) ?root_gone:(Some gone) () with
+    | Ok
+        (Podman.Present
+           { Container_runtime.moved_from = Some "/old/example"; _ }) ->
+        ()
+    | _ -> assert false);
+    assert (
+      contains
+        (conflict (inspect ~run:(run old) ?root_gone:(Some exists) ()))
+        still);
+    let plain = conflict (inspect ~run:(run old) ?root_gone:None ()) in
+    assert (not (contains plain still));
+    let other = replace "dev.deco.project" "other" old in
+    assert (
+      not
+        (contains
+           (conflict (inspect ~run:(run other) ?root_gone:(Some gone) ()))
+           still))
+  in
+  check (fun ~run ?root_gone () ->
+      Container_runtime.inspect_removable_container ~run ?root_gone loaded);
+  check (fun ~run ?root_gone () ->
+      Container_runtime.inspect_removable_image ~run ?root_gone loaded);
+  check (fun ~run ?root_gone () ->
+      Result.map
+        (function [ ("cache", found) ] -> found | _ -> assert false)
+        (Container_runtime.inspect_removable_volumes ~run ?root_gone loaded));
+  (* The owned variants never accept a moved resource, and do not mention
+     --force. *)
+  let refused result = assert (not (contains (conflict result) still)) in
+  refused (Container_runtime.inspect_owned_container ~run:(run old) loaded);
+  refused (Container_runtime.inspect_owned_image ~run:(run old) loaded);
+  refused (Container_runtime.inspect_owned_volumes ~run:(run old) loaded);
+  assert (
+    Container_runtime.inspect_owned_volumes ~run:(run owned) loaded
+    |> Result.is_ok)

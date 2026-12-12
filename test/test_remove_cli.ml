@@ -164,7 +164,11 @@ let () =
             Printf.sprintf
               {|"dev.deco.managed":"true","dev.deco.project":"%s","dev.deco.project-root":%s|}
               (if mode = "owner" then "foreign" else "example")
-              (Yojson.Basic.to_string (`String temp))
+              (Yojson.Basic.to_string
+                 (`String
+                    (if String.starts_with ~prefix:"moved" mode then
+                       "/nonexistent-deco-old-root/project"
+                     else temp)))
           in
           let container state =
             Printf.sprintf
@@ -209,7 +213,9 @@ esac
               ~path:(temp ^ "/fake:/usr/bin:/bin")
               ([ "remove" ]
               @ (if keep then [ "--keep-image" ] else [])
-              @ if mode = "force" then [ "--force" ] else [])
+              @
+              if mode = "force" || mode = "moved-force" then [ "--force" ]
+              else [])
               expected
           in
           if expected = 0 then (
@@ -230,9 +236,23 @@ esac
                    the image.\n\
                    Stopping and removing container z, which uses the image and \
                    is not managed by Deco.\n\
+                   Removed container");
+            if mode = "moved-force" then
+              assert (
+                contains out
+                  "Removing container example-dev-container left by this \
+                   project at /nonexistent-deco-old-root/project, which no \
+                   longer exists.\n\
+                   Removing image example-dev-image:latest left by this \
+                   project at /nonexistent-deco-old-root/project, which no \
+                   longer exists.\n\
                    Removed container"))
           else (
             assert (out = "" && err <> "");
+            if mode = "moved" then
+              assert (
+                contains err "at another location"
+                && not (contains err "cannot be checked"));
             if mode = "dependencies" then (
               assert (
                 contains err "deco:   a (dependent)" && contains err "deco:   z");
@@ -240,6 +260,11 @@ esac
             if mode = "verification" then
               assert (contains err "Completed command: image removal."));
           let calls = In_channel.with_open_bin log In_channel.input_all in
+          if mode = "moved-force" then
+            assert (
+              contains calls "stop -- cid\n"
+              && contains calls "container rm -- cid\n"
+              && contains calls "image rm --no-prune -- iid\n");
           if mode = "force" then
             assert (
               contains calls
@@ -256,6 +281,8 @@ esac
           ("failure", false, 1);
           ("dependencies", false, 4);
           ("force", false, 0);
+          ("moved", false, 4);
+          ("moved-force", false, 0);
           ("bad-list", false, 1);
           ("verification", false, 1);
         ];

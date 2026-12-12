@@ -14,7 +14,27 @@ val verify :
   (unit, conflict list) result
 (** Pure resource ownership checks. [project_root] must already be canonical. *)
 
+val moved :
+  project:string -> project_root:string -> Podman.labels -> string option
+(** [Some old_root] when the labels describe a resource left by a moved copy of
+    this project ([specs/deco-cli.md], Resources left by a moved project): they
+    differ from this project's only in [dev.deco.project-root], which has
+    exactly one value, an absolute path without a NUL byte. Otherwise [None],
+    including for owned resources. {!describe} uses the same test for its
+    moved-project hint. *)
+
+val root_gone : string -> bool
+(** Whether [path] is confirmed not to exist: [lstat] fails with [ENOENT] or
+    [ENOTDIR]. An existing path, or any other error such as [EACCES], is
+    [false]. The only check here that reads the host filesystem. *)
+
+val not_gone : string -> string
+(** The sentence, without indentation or a trailing newline, saying that
+    [remove --force] leaves a moved resource because its old root still exists
+    or cannot be checked. The root is escaped. *)
+
 val describe :
+  ?old_root_present:bool ->
   kind:[ `Image | `Container | `Volume ] ->
   reference:string ->
   conflict list ->
@@ -24,10 +44,15 @@ val describe :
     than Deco, another Deco project, or a project with the same name at another
     root (a moved project looks like this). Then one line per conflicting label
     with its expected and found values, then a recovery hint. Removal is
-    suggested only for a moved project, and only on condition that the old copy
-    is gone, because the resource may belong to a live project. All values are
-    escaped with {!Terminal_text.escape}. Lines are separated by ["\n"] with no
-    trailing newline. *)
+    suggested only for a moved project ({!moved}), with [deco remove --force]
+    and only on condition that the old copy is gone, because the resource may
+    belong to a live project. The hint says that the command removes the
+    project's old container, image and named volumes, whichever resource is
+    reported, warns that the volumes' data is lost, and suggests
+    [podman volume export]. With [old_root_present] (default [false]), for a
+    moved resource that [remove --force] refused, the hint is {!not_gone}
+    instead. All values are escaped with {!Terminal_text.escape}. Lines are
+    separated by ["\n"] with no trailing newline. *)
 
 type identity = User_identity.ids = { uid : int; gid : int }
 

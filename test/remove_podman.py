@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import sys
@@ -162,6 +163,51 @@ with tempfile.TemporaryDirectory(prefix='deco-remove-live-') as directory:
         assert not exists('container', name)
         result = deco(4, 'remove', '--keep-volumes')
         assert volume in result.stderr and exists('volume', volume), result
+        # A moved project: assemble at one location, copy the project to
+        # another, and recover from there. While the old copy exists,
+        # remove --force refuses its resources; once it is gone, it removes
+        # the container, volume and image, but --keep-volumes cannot keep the
+        # volume.
+        with tempfile.TemporaryDirectory(prefix='deco-moved-live-') as parent:
+            parent = pathlib.Path(parent).resolve()
+            old, new = parent / 'old', parent / 'new'
+            (old / '.deco/build').mkdir(parents=True)
+            moved_name = project + '-moved'; containers.append(moved_name)
+            moved_volume = project + '-moved-data'; volumes.append(moved_volume)
+            moved_image = image_name + '-moved'
+            (old / '.deco/build/Containerfile').write_text('FROM ' + base_id + '\nCMD ["sleep", "infinity"]\n')
+            (old / '.deco/config.toml').write_text(
+                f'[project]\nname="{project}"\n[image]\nname="{moved_image}"\n[container]\nname="{moved_name}"\n'
+                f'[[mounts.volumes]]\nsource="{moved_volume}"\ntarget="/data"\ntype="volume"\n')
+            def at(where, expected, *args):
+                result = subprocess.run([binary, '--project-dir', str(where), *args], capture_output=True, text=True, timeout=300, env=env)
+                assert result.returncode == expected, result
+                return result
+            at(old, 0, 'trust', '--yes')
+            try:
+                at(old, 0, 'assemble')
+            finally:
+                if exists('image', moved_image):
+                    images.add(podman('image', 'inspect', '--format', '{{.Id}}', moved_image).stdout.strip())
+            moved_iid = podman('image', 'inspect', '--format', '{{.Id}}', moved_image).stdout.strip()
+            def all_exist():
+                return exists('container', moved_name) and exists('volume', moved_volume) and exists('image', moved_iid)
+            shutil.copytree(old, new, symlinks=True)
+            at(new, 0, 'trust', '--yes')
+            result = at(new, 4, 'remove', '--force')
+            assert 'still exists or cannot be checked' in result.stderr and result.stdout == '', result
+            assert all_exist()
+            shutil.rmtree(old)
+            result = at(new, 4, 'assemble')
+            assert 'deco remove --force' in result.stderr, result
+            result = at(new, 4, 'remove', '--force', '--keep-volumes')
+            assert '--keep-volumes cannot keep it' in result.stderr and result.stdout == '', result
+            assert all_exist()
+            result = at(new, 0, 'remove', '--force')
+            for kind, ref in (('container', moved_name), ('volume', moved_volume), ('image', moved_image + ':latest')):
+                assert f'Removing {kind} {ref} left by this project at {old}, which no longer exists' in result.stdout, result
+            assert 'its data is lost.' in result.stdout, result
+            assert not exists('container', moved_name) and not exists('volume', moved_volume) and not exists('image', moved_iid)
         # Resource limits are applied when Podman can apply them, and refused
         # before anything is built or created when it cannot. What it can
         # apply depends on the host's cgroup controllers.
