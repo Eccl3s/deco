@@ -2,6 +2,8 @@ type mutation =
   | Stop_container
   | Remove_container
   | Remove_volume
+  | Stop_dependent
+  | Remove_dependent
   | Remove_image
 
 type outcome = {
@@ -20,9 +22,10 @@ type cause =
   | Hook of Hook.failure
 
 type error = { cause : cause; completed : mutation list }
+type dependent = { id : string; names : string list; managed : bool }
 
-let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?hook ?warn
-    loaded ~keep_image =
+let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?(force = false)
+    ?(on_dependent = fun _ -> ()) ?hook ?warn loaded ~keep_image =
   let injected_run = run in
   let run = Option.value ~default:(fun argv -> Process.run argv) run in
   let completed = ref [] in
@@ -47,7 +50,7 @@ let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?hook ?warn
     | Ok r -> fail (Runtime (Podman.message r))
   in
   let* plan =
-    match Remove_plan.make ~hooks ~keep_volumes loaded ~keep_image with
+    match Remove_plan.make ~hooks ~keep_volumes ~force loaded ~keep_image with
     | Ok p -> Ok p
     | Error e -> fail (Planning e)
   in
@@ -155,15 +158,58 @@ let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?hook ?warn
     match initial_image with
     | Podman.Absent -> Ok false
     | Present i -> (
-        let* containers = wrap (Podman.list_containers ~run ()) in
-        let dependents =
-          List.filter
-            (fun (c : Podman.container_summary) -> c.image_id = i.id)
-            containers
-          |> List.sort (fun (a : Podman.container_summary) b ->
-              String.compare a.id b.id)
+        let dependents () =
+          let* containers = wrap (Podman.list_containers ~run ()) in
+          Ok
+            (List.filter
+               (fun (c : Podman.container_summary) -> c.image_id = i.id)
+               containers
+            |> List.sort (fun (a : Podman.container_summary) b ->
+                String.compare a.id b.id))
         in
-        if dependents <> [] then fail (Image_in_use dependents)
+        (* With [force], each dependent is announced, then stopped and removed
+           by ID without hooks: its configuration and trust are unknown. One
+           that has gone when a command fails is skipped. The listing is
+           repeated afterwards, so a dependent that remains or appeared
+           meanwhile still retains the image. *)
+        let* found = dependents () in
+        let* remaining =
+          if found = [] || not force then Ok found
+          else
+            let* () =
+              List.fold_left
+                (fun acc (c : Podman.container_summary) ->
+                  let* () = acc in
+                  on_dependent
+                    {
+                      id = c.id;
+                      names = c.names;
+                      managed = List.mem ("dev.deco.managed", "true") c.labels;
+                    };
+                  let unless_gone = function
+                    | Ok () -> Ok true
+                    | Error e -> (
+                        match Podman.container_exists ~run c.id with
+                        | Ok false -> Ok false
+                        | Ok true | Error _ -> Error e)
+                  in
+                  let* present =
+                    unless_gone
+                      (mutate Stop_dependent (Podman_command.stop c.id))
+                  in
+                  if not present then Ok ()
+                  else
+                    let* _ =
+                      unless_gone
+                        (mutate Remove_dependent
+                           (Podman_command.remove_container c.id))
+                    in
+                    Ok ())
+                (Ok ()) found
+            in
+            dependents ()
+        in
+        if remaining <> [] then fail (Image_in_use remaining)
         else
           let* current = image () in
           match current with

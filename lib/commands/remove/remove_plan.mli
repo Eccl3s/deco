@@ -8,6 +8,9 @@ type t = private {
       (** {!Config.Effective.named_volumes}, each inspected and required to be
           missing or owned, even with [keep_volumes]. *)
   keep_volumes : bool;  (** [--keep-volumes]. *)
+  force : bool;
+      (** [--force]: stop and remove the containers that still use the image, by
+          ID, before removing it. *)
   remove_volumes : Command_plan.argument list list;
       (** The [podman volume rm] command for each of [volumes], run for those
           that exist after the container is removed and before the image; empty
@@ -21,15 +24,17 @@ type t = private {
 val make :
   ?hooks:bool ->
   ?keep_volumes:bool ->
+  ?force:bool ->
   Config_loader.t ->
   keep_image:bool ->
   (t, string) result
 (** Omit image operations entirely when keeping the image, and volume removal
     when [keep_volumes] (default [false], [--keep-volumes]). Reject NUL bytes in
     included references and literals. [hooks] (default [true]) is false for
-    [--no-hooks]. Force is deferred. *)
+    [--no-hooks]. [force] (default [false]) with [keep_image] is an error. *)
 
 val render : t -> string
 (** Describe the [pre_stop] hook, conditional shutdown/removal, named volume
-    checks and removal, dependency refusal, and verification. Current resource
-    state and dependent containers are not queried. *)
+    checks and removal, dependency refusal or forced dependent removal, and
+    verification. Current resource state and dependent containers are not
+    queried. *)

@@ -104,6 +104,9 @@ let[@warning "-42"] execute selection dry_run keep_image keep_volumes no_hooks =
                   | Deco.Remove.Stop_container -> "container stop."
                   | Deco.Remove.Remove_container -> "container removal."
                   | Deco.Remove.Remove_volume -> "volume removal."
+                  | Deco.Remove.Stop_dependent -> "dependent container stop."
+                  | Deco.Remove.Remove_dependent ->
+                      "dependent container removal."
                   | Deco.Remove.Remove_image -> "image removal."))
               error.Deco.Remove.completed;
             code)

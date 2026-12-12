@@ -327,6 +327,7 @@ let resource_exists kind ?(run = default_run) name =
 
 let secret_exists ?run name = resource_exists "secret" ?run name
 let image_exists ?run name = resource_exists "image" ?run name
+let container_exists ?run name = resource_exists "container" ?run name
 
 let decode_image text =
   try

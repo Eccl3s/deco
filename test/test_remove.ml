@@ -515,3 +515,174 @@ let () =
   match test ~keep_volumes:true ~users:[ "cid"; "other" ] () with
   | Ok _, [ "container rm"; "image rm" ] -> ()
   | _ -> assert false
+
+(* --force stops and removes every container using the image, announcing each
+   first and running no hooks, then removes the image; failures and dependents
+   that remain retain it. *)
+let () =
+  let source =
+    Result.get_ok
+      (Config.Decode.from_string
+         "project.name='example'\nhooks.pre_stop='echo bye'\n")
+  in
+  let effective = Result.get_ok (Config.Resolve.apply source) in
+  let loaded : Config_loader.t =
+    {
+      ignored_paths = [];
+      contents = "";
+      project =
+        { root = "/project"; config_path = "/project/.deco/config.toml" };
+      source;
+      effective;
+      host_paths =
+        {
+          build_context = "/project/.deco/build";
+          containerfile = "/project/.deco/build/Containerfile";
+          workspace_source = None;
+          env_files = [];
+          protected = [];
+          deco_protection = Not_applicable;
+          git_protection = Not_applicable;
+          volume_sources = [];
+        };
+      identity = User_identity.Image;
+    }
+  in
+  let scenario ?(force = true) ?(fail_rm = "") ?(stays = "") ?(vanish = "") () =
+    let events = ref [] and present = ref [ "a"; "z" ] in
+    let image_removed = ref false in
+    let response ?(code = 0) stdout =
+      Ok { Process.status = Unix.WEXITED code; stdout; stderr = "" }
+    in
+    let summary id =
+      Printf.sprintf {|{"Id":"%s","ImageID":"iid","Names":["%s-name"]%s}|} id id
+        (if id = "a" then {|,"Labels":{"dev.deco.managed":"true"}|} else "")
+    in
+    let run argv =
+      match argv with
+      | [ "podman"; "--remote=false"; "version" ] -> response ""
+      | [ "podman"; "--remote=false"; "container"; "inspect"; "--"; _ ] ->
+          response ~code:125 ""
+      | [ "podman"; "--remote=false"; "container"; "exists"; "--"; id ] ->
+          response ~code:(if List.mem id !present then 0 else 1) ""
+      | [ "podman"; "--remote=false"; "image"; "inspect"; "--"; _ ] ->
+          if !image_removed then response ~code:125 ""
+          else
+            response
+              (Yojson.Basic.to_string
+                 (`List
+                    [
+                      `Assoc
+                        [
+                          ("Id", `String "iid");
+                          ( "Labels",
+                            `Assoc
+                              [
+                                ("dev.deco.managed", `String "true");
+                                ("dev.deco.project", `String "example");
+                                ("dev.deco.project-root", `String "/project");
+                              ] );
+                          ("Config", `Assoc []);
+                        ];
+                    ]))
+      | [ "podman"; "--remote=false"; "image"; "exists"; "--"; _ ] ->
+          response ~code:(if !image_removed then 1 else 0) ""
+      | [ "podman"; "--remote=false"; "stop"; "--"; id ] ->
+          events := ("stop " ^ id) :: !events;
+          if id = vanish then (
+            present := List.filter (( <> ) id) !present;
+            response ~code:125 "")
+          else response ""
+      | [ "podman"; "--remote=false"; "container"; "rm"; "--"; id ] ->
+          events := ("rm " ^ id) :: !events;
+          if id = fail_rm then response ~code:125 ""
+          else (
+            if id <> stays then present := List.filter (( <> ) id) !present;
+            response "")
+      | [ "podman"; "--remote=false"; "image"; "rm"; "--no-prune"; "--"; "iid" ]
+        ->
+          events := "image rm" :: !events;
+          image_removed := true;
+          response ""
+      | argv when argv = Podman_command.list_containers ->
+          response ("[" ^ String.concat "," (List.map summary !present) ^ "]")
+      | _ -> failwith ("Unexpected command: " ^ String.concat " " argv)
+    in
+    let on_dependent (d : Remove.dependent) =
+      events :=
+        Printf.sprintf "notice %s %s %b" d.id
+          (String.concat "," d.names)
+          d.managed
+        :: !events
+    in
+    let hook _ = failwith "No hook may run for a dependent container" in
+    let result =
+      Remove.run ~run ~force ~on_dependent ~hook loaded ~keep_image:false
+    in
+    (result, List.rev !events)
+  in
+  (match scenario () with
+  | ( Ok { image_removed = true; container_removed = false; _ },
+      [
+        "notice a a-name true";
+        "stop a";
+        "rm a";
+        "notice z z-name false";
+        "stop z";
+        "rm z";
+        "image rm";
+      ] ) ->
+      ()
+  | _ -> assert false);
+  (* Without force, nothing is announced or changed. *)
+  (match scenario ~force:false () with
+  | Error { cause = Remove.Image_in_use [ a; z ]; completed = [] }, [] ->
+      assert (a.Podman.id = "a" && z.Podman.id = "z")
+  | _ -> assert false);
+  (match scenario ~fail_rm:"z" () with
+  | ( Error
+        {
+          cause = Remove.Runtime _;
+          completed =
+            [
+              Remove.Stop_dependent;
+              Remove.Remove_dependent;
+              Remove.Stop_dependent;
+            ];
+        },
+      [
+        "notice a a-name true";
+        "stop a";
+        "rm a";
+        "notice z z-name false";
+        "stop z";
+        "rm z";
+      ] ) ->
+      ()
+  | _ -> assert false);
+  (* A dependent that has gone by the time it is stopped is skipped. *)
+  (match scenario ~vanish:"a" () with
+  | ( Ok { image_removed = true; _ },
+      [
+        "notice a a-name true";
+        "stop a";
+        "notice z z-name false";
+        "stop z";
+        "rm z";
+        "image rm";
+      ] ) ->
+      ()
+  | _ -> assert false);
+  (match scenario ~stays:"z" () with
+  | Error { cause = Remove.Image_in_use [ z ]; completed }, events ->
+      assert (z.Podman.id = "z");
+      assert (List.length completed = 4);
+      assert (not (List.mem "image rm" events))
+  | _ -> assert false);
+  match
+    Remove.run
+      ~run:(fun _ -> failwith "Invalid plan invoked runner")
+      ~force:true loaded ~keep_image:true
+  with
+  | Error { cause = Remove.Planning _; completed = [] } -> ()
+  | _ -> assert false
