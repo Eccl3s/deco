@@ -50,6 +50,10 @@ jobs:
           python3 --version
           opam exec -- dune build @test-shell-pty
 
+      - name: Run install script tests
+        timeout-minutes: 3
+        run: opam exec -- dune build @test-install
+
   formatting:
     name: OCamlFormat (OCaml 5.5.2)
     runs-on: ubuntu-latest
@@ -65,10 +69,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Lint the Bash completion script
+      - name: Lint the shell scripts
         run: |
           shellcheck --version
-          shellcheck lib/cli/completion.bash
+          shellcheck lib/cli/completion.bash tools/install.sh
 
   docs-links:
     name: Documentation links

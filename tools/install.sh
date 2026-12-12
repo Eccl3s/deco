@@ -236,7 +236,7 @@ latest_version() {
     error 1 "cannot find the latest release at $BASE_URL/latest"
   tag="${url##*/}"
   [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
-    error 1 "cannot read the latest release version from $url"
+    error 1 "cannot read the latest release version from $url (GitHub's latest release skips prereleases); choose one with --version"
   printf '%s' "${tag#v}"
 }
 
