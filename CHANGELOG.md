@@ -7,6 +7,14 @@ releases may change behaviour.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+Installing and cleaning up: `install.sh` installs the signed Linux binary
+without root, `deco remove --force` removes shared images and the resources
+of moved projects, containers can run as root, Bash completion and user
+documentation arrive, and Deco now builds with the dependency versions locked
+in `dune.lock/`.
+
 ### Added
 
 - `deco completion bash` prints a completion script for Bash 4 or later; enable
@@ -42,15 +50,8 @@ releases may change behaviour.
 
 ### Changed
 
-- Building from source uses Dune's package management: `dune build` builds
-  OCaml and the dependencies at the versions in `dune.lock/`, and the release
-  binary is built the same way. `dune build --pkg=disabled` still builds with
-  an opam switch.
 - `.deco/config.toml` is parsed as TOML 1.1, so inline tables may span lines
   and end with a trailing comma. Building Deco needs otoml 2.0 or later.
-- The README is now a short overview that links to the documentation.
-- Building Deco requires Cmdliner 2.1.1 or later.
-- `deco init --help` describes `--template`.
 - Releases are full releases rather than prereleases, so GitHub's latest
   release points to them.
 - The Linux binary is published on its own as `deco-VERSION-linux-x86_64`
@@ -58,6 +59,13 @@ releases may change behaviour.
   stays in the source archive.
 - Release notes come from this changelog, followed by install and verification
   instructions.
+- `deco init --help` describes `--template`.
+- Building from source uses Dune's package management: `dune build` builds
+  OCaml and the dependencies at the versions in `dune.lock/`, and the release
+  binary is built the same way. `dune build --pkg=disabled` still builds with
+  an opam switch.
+- Building Deco requires Cmdliner 2.1.1 or later.
+- The README is now a short overview that links to the documentation.
 
 ## [0.4.1] - 2026-11-30
 
@@ -416,7 +424,8 @@ First release: working project-local development containers in Podman.
   ignored, and `deco validate` lists them.
 - Signed source archives and a Linux x86_64 binary for each release.
 
-[Unreleased]: https://github.com/Eccl3s/deco/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/Eccl3s/deco/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Eccl3s/deco/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/Eccl3s/deco/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Eccl3s/deco/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Eccl3s/deco/compare/v0.2.0...v0.3.0
