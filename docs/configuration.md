@@ -7,6 +7,9 @@ A Deco environment is defined by two files:
 - `.deco/build/Containerfile` defines the image; see
   [Containerfile](#containerfile).
 
+The file is [TOML 1.1](https://toml.io/en/v1.1.0), so inline tables may span
+several lines and end with a trailing comma.
+
 Run [`deco validate`](commands/validate.md) after editing either file. Each
 error names the setting it concerns, such as `container.resources.memory`.
 Unknown tables and keys are errors. After changing `.deco/`, approve it again

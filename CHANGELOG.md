@@ -42,6 +42,8 @@ releases may change behaviour.
 
 ### Changed
 
+- `.deco/config.toml` is parsed as TOML 1.1, so inline tables may span lines
+  and end with a trailing comma. Building Deco needs otoml 2.0 or later.
 - The README is now a short overview that links to the documentation.
 - Building Deco requires Cmdliner 2.1.1 or later.
 - `deco init --help` describes `--template`.

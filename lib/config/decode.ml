@@ -16,7 +16,9 @@ let parse input =
       Error [ Syntax_error { message; location } ]
   | Otoml.Duplicate_key message ->
       Error [ Syntax_error { message; location = None } ]
-  | Failure message when message = "int_of_string" ->
+  | Otoml.Type_error message
+    when String.ends_with ~suffix:"is not an integer within the supported range"
+           message ->
       Error
         [
           Syntax_error
@@ -25,7 +27,7 @@ let parse input =
               location = None;
             };
         ]
-  | Failure message ->
+  | Otoml.Type_error message | Failure message ->
       Error
         [
           Syntax_error
