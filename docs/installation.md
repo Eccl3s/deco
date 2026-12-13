@@ -105,20 +105,29 @@ deco --version
 
 ## From source
 
-Building from source needs OCaml 5.5.2 or newer, opam and Dune:
+Building from source needs [Dune](https://dune.build/install) 3.24 or newer,
+a C compiler, `make`, `m4`, `patch`, `find`, curl and Git. Dune builds OCaml
+and Deco's libraries at the versions locked in `dune.lock/`, so the first
+build needs network access and takes a few minutes:
 
 ```sh
 git clone https://github.com/Eccl3s/deco.git
 cd deco
-opam install . --deps-only
-dune build --pkg=disabled
+dune build
 install -Dm755 _build/default/bin/deco.exe "$HOME/.local/bin/deco"
 ```
 
-`--pkg=disabled` makes Dune use the opam switch rather than the lock directory
-checked in at `dune.lock/`, as the release workflow does. The version is taken
-from Git when building from a clone, so `deco --version` shows the nearest tag
-or commit.
+To build with an existing opam switch instead, which needs OCaml 5.5.2 or
+newer, install the dependencies with opam and pass `--pkg=disabled` so Dune
+uses the switch rather than `dune.lock/`:
+
+```sh
+opam install . --deps-only
+dune build --pkg=disabled
+```
+
+The version is taken from Git when building from a clone, so
+`deco --version` shows the nearest tag or commit.
 
 To enable shell completion, see [Shell completion](shell-completion.md).
 

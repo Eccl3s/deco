@@ -35,6 +35,18 @@ let () =
   in
   assert ((Option.get c.build).pull = Some false);
   assert ((Option.get c.user).uid = Some Config.Host);
+  (* TOML 1.1: inline tables may span lines and end with a comma. *)
+  let c =
+    ok
+      "project.name='demo'\n\
+       build.args = {\n\
+      \  VERSION = '22',\n\
+      \  CHANNEL = 'stable',\n\
+       }"
+  in
+  assert (
+    List.sort compare (Option.get c.build).args
+    = [ ("CHANNEL", "stable"); ("VERSION", "22") ]);
   List.iter
     (fun text -> ignore (bad text))
     [

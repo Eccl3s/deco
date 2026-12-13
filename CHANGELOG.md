@@ -42,6 +42,12 @@ releases may change behaviour.
 
 ### Changed
 
+- Building from source uses Dune's package management: `dune build` builds
+  OCaml and the dependencies at the versions in `dune.lock/`, and the release
+  binary is built the same way. `dune build --pkg=disabled` still builds with
+  an opam switch.
+- `.deco/config.toml` is parsed as TOML 1.1, so inline tables may span lines
+  and end with a trailing comma. Building Deco needs otoml 2.0 or later.
 - The README is now a short overview that links to the documentation.
 - Building Deco requires Cmdliner 2.1.1 or later.
 - `deco init --help` describes `--template`.

@@ -1,0 +1,5 @@
+(lang dune 3.24)
+
+; Build with the versions in dune.lock/. To use an opam switch instead, pass
+; --pkg=disabled.
+(pkg enabled)

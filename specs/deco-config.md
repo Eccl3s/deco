@@ -19,7 +19,8 @@ changing or omitting the feature.
 
 ## 2. Parsing and validation
 
-- The file must be valid TOML.
+- The file must be valid [TOML 1.1](https://toml.io/en/v1.1.0). Every valid
+  TOML 1.0 file is also valid TOML 1.1.
 - Key names are case-sensitive.
 - Unknown tables and keys are errors. The error must include the full TOML key
   path.

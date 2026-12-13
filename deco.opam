@@ -13,7 +13,7 @@ bug-reports: "https://github.com/Eccl3s/deco/issues"
 depends: [
   "dune" {>= "3.24"}
   "ocaml" {>= "5.5.2"}
-  "otoml" {>= "1.0.5"}
+  "otoml" {>= "2.0.0"}
   "cmdliner" {>= "2.1.1"}
   "yojson" {>= "2.0"}
   "printbox" {>= "0.12"}

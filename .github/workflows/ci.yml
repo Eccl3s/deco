@@ -22,47 +22,44 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Set up OCaml 5.5.2
-        uses: ocaml/setup-ocaml@v3
+      # Installs Dune and builds the packages in dune.lock/, the compiler
+      # included, caching ~/.cache/dune and _build between runs.
+      - name: Set up Dune and the locked dependencies
+        uses: ocaml-dune/setup-dune@2201fa80f49561672943e7960e5f918c887ab0dc # v2.1.0
         with:
-          ocaml-compiler: '5.5.2'
+          version: 3.25.0
+          steps: install-dune enable-pkg install-depexts build-deps
+
+      - name: Check that dune.lock matches dune-project
+        run: dune pkg validate-lockdir
 
       - name: Verify OCaml version
-        shell: bash
-        run: |
-          test "$(opam exec -- ocamlc -version)" = '5.5.2'
-
-      - name: Install dependencies
-        run: opam install . --deps-only --with-test
+        run: test "$(dune exec -- ocamlc -version)" = '5.5.2'
 
       - name: Build
-        run: opam exec -- dune build
+        run: dune build
 
       - name: Check compilation
-        run: opam exec -- dune build @check
+        run: dune build @check
+
+      # In this job rather than its own, so it reuses the compiler built above.
+      - name: Check formatting
+        run: |
+          dune tools install ocamlformat
+          dune build @fmt
 
       - name: Run tests
-        run: opam exec -- dune runtest
+        run: dune runtest
 
       - name: Run shell PTY tests
         timeout-minutes: 2
         run: |
           python3 --version
-          opam exec -- dune build @test-shell-pty
+          dune build @test-shell-pty
 
       - name: Run install script tests
         timeout-minutes: 3
-        run: opam exec -- dune build @test-install
-
-  formatting:
-    name: OCamlFormat (OCaml 5.5.2)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ocaml/setup-ocaml@v3
-        with:
-          ocaml-compiler: '5.5.2'
-      - uses: ocaml/setup-ocaml/lint-fmt@v3
+        run: dune build @test-install
 
   shellcheck:
     name: ShellCheck
