@@ -1,0 +1,15 @@
+(version 2.0.0)
+
+(build
+ (all_platforms
+  ((action (run dune build -p %{pkg-self:name} -j %{jobs} @install)))))
+
+(depends
+ (all_platforms
+  (ocaml menhir menhirLib dune)))
+
+(source
+ (fetch
+  (url https://github.com/dmbaturin/otoml/archive/refs/tags/2.0.0.tar.gz)
+  (checksum
+   sha512=bcee2a51ed03a5f3c2f2a9269e2925ae44ca43a5771b4a8b85b4ee3d9a715878238b9716f1712ed6932738bc1ac849ad4d4b8cf576470b6f8151309f59667554)))
