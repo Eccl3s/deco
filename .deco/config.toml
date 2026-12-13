@@ -13,8 +13,8 @@ no_cache = false
 
 [build.args]
 ADDITIONAL_PACKAGES = ""
-OCAML_VERSION = "5.5.2"
-OCAMLFORMAT_VERSION = "0.29.0"
+DUNE_VERSION = "3.25.0"
+DUNE_SHA256 = "74c11675dda3db7e4ce8ebaecc63b979f566712d346300b93e66053f6afa27f2"
 
 [user]
 name = "dev"
@@ -26,7 +26,7 @@ workdir = "/workspace"
 shell = "bash"
 cap_drop = ["ALL"]
 
-# The container's switch lives at a different path from the host's, so build
+# The packages Dune builds from dune.lock/ record container paths, so build
 # into a separate directory instead of sharing _build with the host. The dune
 # cache lives on the volume below, a different filesystem from the workspace,
 # where dune's default hard links cannot reach, so it stores copies instead.
@@ -49,25 +49,26 @@ source = "."
 target = "/workspace"
 relabel = "private"
 
-# The dune cache survives `deco refresh`; `deco refresh --volumes` empties it.
+# The dune cache, which holds the compiler and packages built from dune.lock/,
+# survives `deco refresh`; `deco refresh --volumes` empties it.
 [[mounts.volumes]]
 source = "deco-dev-dune-cache"
 target = "/home/dev/.cache/dune"
 type = "volume"
 
-# Every dune command passes --pkg=disabled, as the release workflow does:
-# dune.lock/ is checked in, and newer dune releases would otherwise build the
-# locked packages instead of using the opam switch.
+# dune-workspace enables Dune's package management, so every action builds
+# with the versions in dune.lock/. `lock` updates them: review the diff.
+# ocamlformat is a Dune dev tool, at the version in .ocamlformat.
 [actions]
-build = "dune build --pkg=disabled"
-check = "dune build --pkg=disabled @check"
-fmt = "dune build --pkg=disabled @fmt"
-format = "dune fmt --pkg=disabled"
-test = "dune runtest --pkg=disabled"
-test-noterm = "env -u TERM dune runtest --pkg=disabled --force"
-pty = "dune build --pkg=disabled @test-shell-pty"
-release-test = "dune build --pkg=disabled @test-release"
-install-test = "dune build --pkg=disabled @test-install"
-deps = "opam install . --deps-only --with-test"
+build = "dune build"
+check = "dune build @check"
+fmt = "dune tools install ocamlformat && dune build @fmt"
+format = "dune tools install ocamlformat && dune fmt"
+test = "dune runtest"
+test-noterm = "env -u TERM dune runtest --force"
+pty = "dune build @test-shell-pty"
+release-test = "dune build @test-release"
+install-test = "dune build @test-install"
+lock = "dune pkg lock"
 shellcheck = "shellcheck lib/cli/completion.bash tools/install.sh"
-ci = "dune build --pkg=disabled && dune build --pkg=disabled @check && dune build --pkg=disabled @fmt && dune runtest --pkg=disabled && env -u TERM dune runtest --pkg=disabled --force && dune build --pkg=disabled @test-shell-pty && dune build --pkg=disabled @test-install && shellcheck lib/cli/completion.bash tools/install.sh"
+ci = "dune pkg validate-lockdir && dune build && dune build @check && dune tools install ocamlformat && dune build @fmt && dune runtest && env -u TERM dune runtest --force && dune build @test-shell-pty && dune build @test-install && shellcheck lib/cli/completion.bash tools/install.sh"

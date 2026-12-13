@@ -1,19 +1,33 @@
 FROM registry.opensuse.org/opensuse/tumbleweed:latest
 
 # REQUIRED: The toolchain Deco is built and tested with: a C toolchain and the
-# tools opam needs to build OCaml from source, Git, Python 3 for the PTY
-# and release suites, and ShellCheck for the shell scripts CI lints.
+# tools Dune needs to build OCaml and the packages in dune.lock/ from source
+# (ocamlfind's configure needs find), Git, Python 3 for the PTY and release
+# suites, and ShellCheck for the shell scripts CI lints.
 ARG ADDITIONAL_PACKAGES=""
 RUN zypper --non-interactive install --no-recommends \
         bash \
-        tar gzip bzip2 xz unzip patch diffutils which m4 make gcc \
+        tar gzip bzip2 xz unzip patch diffutils findutils which m4 make gcc \
         curl ca-certificates git-core \
-        opam \
         python3 \
         ShellCheck \
         shadow \
         ${ADDITIONAL_PACKAGES} \
     && zypper clean --all
+
+# Dune, pinned by version and checksum. Dune builds OCaml and the libraries at
+# the versions in dune.lock/, and ocamlformat at the version in .ocamlformat.
+ARG DUNE_VERSION=3.25.0
+ARG DUNE_SHA256=74c11675dda3db7e4ce8ebaecc63b979f566712d346300b93e66053f6afa27f2
+RUN set -eux; \
+    name="dune-${DUNE_VERSION}-x86_64-unknown-linux-musl"; \
+    curl -fsSL --proto '=https' -o /tmp/dune.tar.gz \
+        "https://get.dune.build/${DUNE_VERSION}/x86_64-unknown-linux-musl/${name}.tar.gz"; \
+    echo "${DUNE_SHA256}  /tmp/dune.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/dune.tar.gz -C /tmp; \
+    install -m 0755 "/tmp/${name}/dune" /usr/local/bin/dune; \
+    rm -rf /tmp/dune.tar.gz "/tmp/${name}"; \
+    dune --version
 
 # REQUIRED for `[user].mode = "keep-id"`: the configured non-root user, created
 # with the host IDs that Deco passes as build arguments.
@@ -26,28 +40,10 @@ RUN set -eux; \
 
 USER ${USER_NAME}
 ENV HOME=/home/${USER_NAME} \
-    OPAMROOT=/home/${USER_NAME}/.opam \
-    OPAMYES=1 \
     LANG=C.UTF-8
 
-# The OCaml switch and Deco's dependencies (deco.opam's depends, which the
-# build context cannot see), plus the pinned ocamlformat. Run the deps action
-# after changing deco.opam.
-ARG OCAML_VERSION=5.5.2
-ARG OCAMLFORMAT_VERSION=0.29.0
-RUN set -eux; \
-    opam init --bare --disable-sandboxing --no-setup; \
-    opam switch create default "ocaml-base-compiler.${OCAML_VERSION}"; \
-    opam install dune otoml cmdliner yojson printbox printbox-text \
-        "ocamlformat.${OCAMLFORMAT_VERSION}"; \
-    opam clean --all-switches --download-cache --logs; \
-    mkdir -p "${HOME}/.cache/dune"
-
-# Actions and hooks run in a non-login shell, so put the switch on the image's
-# environment rather than relying on `opam env` in a profile.
-ENV OPAM_SWITCH_PREFIX=/home/${USER_NAME}/.opam/default \
-    PATH=/home/${USER_NAME}/.opam/default/bin:/usr/local/bin:/usr/bin:/bin \
-    CAML_LD_LIBRARY_PATH=/home/${USER_NAME}/.opam/default/lib/stublibs:/home/${USER_NAME}/.opam/default/lib/ocaml/stublibs:/home/${USER_NAME}/.opam/default/lib/ocaml
+# The dune cache, mounted as a volume by .deco/config.toml.
+RUN mkdir -p "${HOME}/.cache/dune"
 
 # REQUIRED: Keep aligned with [container].workdir in .deco/config.toml.
 WORKDIR /workspace
