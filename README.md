@@ -84,10 +84,13 @@ installing by hand.
 ```sh
 git clone https://github.com/Eccl3s/deco.git
 cd deco
-opam install . --deps-only
-dune build --pkg=disabled
+dune build
 install -Dm755 _build/default/bin/deco.exe "$HOME/.local/bin/deco"
 ```
+
+Dune 3.24 or newer builds OCaml and the dependencies at the versions in
+`dune.lock/`. See [Installation](docs/installation.md#from-source) for what
+else it needs, and for building with an opam switch.
 
 ### Shell Completion
 
@@ -101,8 +104,7 @@ source <(deco completion bash)
 
 Deco needs Podman: <https://podman.io/docs/installation>
 
-OCaml 5.5.2 or newer, opam and Dune are required only when building from
-source.
+Dune and a C toolchain are needed only when building from source.
 
 ## Uninstall
 
@@ -124,27 +126,27 @@ and can be deleted as well.
 
 ## Development
 
-Install the dependencies, including those needed for testing:
-
-```sh
-opam install . --deps-only --with-test
-```
+`dune-workspace` enables Dune's package management, so `dune` builds Deco and
+its dependencies, OCaml included, at the versions in `dune.lock/`.
 
 Run the checks CI runs before submitting changes:
 
 ```sh
+dune pkg validate-lockdir
 dune build
 dune build @check
-dune build @fmt          # `dune fmt` applies the formatting
+dune tools install ocamlformat   # the version in .ocamlformat
+dune build @fmt                  # `dune fmt` applies the formatting
 dune runtest
 dune build @test-shell-pty
+dune build @test-install
 opam lint deco.opam
-shellcheck lib/cli/completion.bash
+shellcheck lib/cli/completion.bash tools/install.sh
 lychee --offline --include-fragments README.md 'docs/**/*.md'
 ```
 
 The repository's own `.deco/` describes an environment for working on Deco,
-with the OCaml toolchain and dependencies preinstalled. With Podman and a
+with Dune and the tools the build needs preinstalled. With Podman and a
 built `deco` on the host:
 
 ```sh
@@ -154,6 +156,20 @@ deco run ci
 ```
 
 `deco actions` lists the other actions.
+
+### Updating Dependencies
+
+The dev container, CI and releases all build with the versions in
+`dune.lock/`, which change only on purpose. To update them, edit the
+dependencies in `dune-project` if needed, then:
+
+```sh
+dune pkg lock            # or: deco run lock
+dune build @install      # reports a stale deco.opam
+dune promote             # updates deco.opam
+```
+
+Review the `dune.lock/` diff and commit it as `build(deps): …`.
 
 ### Contributing
 
