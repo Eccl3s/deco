@@ -6,6 +6,7 @@ type project = {
 }
 
 type podman = { available : bool; version : string option }
+type moved = { root : string; gone : bool }
 
 type image = {
   name : string;
@@ -14,6 +15,7 @@ type image = {
   exists : bool option;
   created : float option;
   owned : bool option;
+  moved_from : moved option;
 }
 
 type container = {
@@ -24,6 +26,7 @@ type container = {
   podman_state : string option;
   created : float option;
   owned : bool option;
+  moved_from : moved option;
   compatible : bool option;
   incompatibilities : string list;
 }
@@ -142,8 +145,14 @@ let observe ~run ~probe (loaded : Config_loader.t) =
   in
   Ok ({ version; image; container; volumes; incompatibilities }, owned)
 
-let build ~trust (loaded : Config_loader.t) observed =
+let build ~root_gone ~trust (loaded : Config_loader.t) observed =
   let e = loaded.effective in
+  let moved labels =
+    Option.map
+      (fun root -> { root; gone = root_gone root })
+      (Ownership.moved ~project:e.project.name ~project_root:loaded.project.root
+         labels)
+  in
   let created t = Option.bind t Timestamp.parse in
   let image_workdir =
     match observed with
@@ -160,6 +169,7 @@ let build ~trust (loaded : Config_loader.t) observed =
         exists = None;
         created = None;
         owned = None;
+        moved_from = None;
       }
     in
     match observed with
@@ -172,6 +182,7 @@ let build ~trust (loaded : Config_loader.t) observed =
           exists = Some true;
           created = created i.created;
           owned = Some (owned i.labels);
+          moved_from = moved i.labels;
         }
   in
   let container : container =
@@ -184,6 +195,7 @@ let build ~trust (loaded : Config_loader.t) observed =
         podman_state = None;
         created = None;
         owned = None;
+        moved_from = None;
         compatible = None;
         incompatibilities = [];
       }
@@ -200,6 +212,7 @@ let build ~trust (loaded : Config_loader.t) observed =
           podman_state = Some c.state;
           created = created c.created;
           owned = Some (owned c.labels);
+          moved_from = moved c.labels;
           compatible = Option.map (fun xs -> xs = []) incompatibilities;
           incompatibilities = Option.value ~default:[] incompatibilities;
         }
@@ -383,8 +396,8 @@ let build ~trust (loaded : Config_loader.t) observed =
   }
 
 let collect ?run ?read_many
-    ?(probe = fun () -> Container_runtime.local_selinux ()) ~trust
-    (loaded : Config_loader.t) =
+    ?(probe = fun () -> Container_runtime.local_selinux ())
+    ?(root_gone = Ownership.root_gone) ~trust (loaded : Config_loader.t) =
   let reference = Config.Effective.image_reference loaded.effective.image in
   let base = Option.value ~default:(fun argv -> Process.run argv) run in
   let result =
@@ -408,9 +421,9 @@ let collect ?run ?read_many
     | other -> other
   in
   match result with
-  | Ok observed -> Ok (build ~trust loaded (Some observed), None)
+  | Ok observed -> Ok (build ~root_gone ~trust loaded (Some observed), None)
   | Error (Podman.Unavailable reason) ->
-      Ok (build ~trust loaded None, Some reason)
+      Ok (build ~root_gone ~trust loaded None, Some reason)
   | Error e -> Error e
 
 let render_json r =
@@ -419,6 +432,9 @@ let render_json r =
   let bool b = `Bool b in
   let time t = `String (Timestamp.to_rfc3339 t) in
   let strings xs = `List (List.map str xs) in
+  let moved_json =
+    opt (fun m -> `Assoc [ ("root", str m.root); ("gone", bool m.gone) ])
+  in
   let json =
     `Assoc
       [
@@ -461,6 +477,7 @@ let render_json r =
               ("exists", opt bool r.image.exists);
               ("created", opt time r.image.created);
               ("owned", opt bool r.image.owned);
+              ("moved_from", moved_json r.image.moved_from);
             ] );
         ( "container",
           `Assoc
@@ -472,6 +489,7 @@ let render_json r =
               ("podman_state", opt str r.container.podman_state);
               ("created", opt time r.container.created);
               ("owned", opt bool r.container.owned);
+              ("moved_from", moved_json r.container.moved_from);
               ("compatible", opt bool r.container.compatible);
               ("incompatibilities", strings r.container.incompatibilities);
             ] );
@@ -600,6 +618,17 @@ let render_human ~now ~ignored r =
   let opt f = function None -> "-" | Some x -> f x in
   let text = opt safe in
   let yes_no b = if b then "yes" else "no" in
+  (* Not owned because a moved copy of the project left it: say where, and
+     whether that copy is gone. *)
+  let owned owned moved =
+    match (owned, moved) with
+    | Some false, Some m ->
+        "no (left by this project at " ^ safe m.root
+        ^
+        if m.gone then ", which no longer exists; run deco assemble)"
+        else ", which still exists or cannot be checked)"
+    | _ -> opt yes_no owned
+  in
   let time = opt (Timestamp.to_human ~now) in
   let items title render = function
     | [] ->
@@ -636,7 +665,7 @@ let render_human ~now ~ignored r =
   field "ID" (text r.image.id);
   field "Exists" (opt yes_no r.image.exists);
   field "Created" (time r.image.created);
-  field "Owned" (opt yes_no r.image.owned);
+  field "Owned" (owned r.image.owned r.image.moved_from);
   section false "Container";
   field "Name" (safe r.container.name);
   field "ID" (text r.container.id);
@@ -648,7 +677,7 @@ let render_human ~now ~ignored r =
     | Some state, _ -> safe state
     | None, _ -> "-");
   field "Created" (time r.container.created);
-  field "Owned" (opt yes_no r.container.owned);
+  field "Owned" (owned r.container.owned r.container.moved_from);
   field "Compatible" (opt yes_no r.container.compatible);
   List.iter (fun x -> line "    - %s" (safe x)) r.container.incompatibilities;
   section false "Runtime";

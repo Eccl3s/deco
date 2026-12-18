@@ -15,6 +15,10 @@ releases may change behaviour.
   project is `deco trust` followed by `deco assemble`.
 - `deco remove` removes resources left by a moved copy of the project without
   `--force` when the configuration is trusted.
+- `deco info` shows where a container or image left by a moved copy of the
+  project was left, and whether that location still exists (`moved_from` in
+  JSON). `deco list` marks project roots that no longer exist as `(missing)`
+  (`root_gone` in JSON).
 - `deco stop` stops the container left by a moved copy of the project when
   the old location no longer exists, without running hooks in it.
 

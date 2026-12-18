@@ -11,9 +11,19 @@ type entry = {
   state : string;  (** Podman's state as reported, not normalised. *)
   image : string option;  (** Image reference recorded at creation. *)
   image_id : string option;  (** Full image ID. *)
+  root_gone : bool option;
+      (** {!Ownership.root_gone} of [project_root]: [Some true] when it is an
+          absolute path confirmed gone, as after the project was moved or
+          deleted; [Some false] when it exists or cannot be checked; [None]
+          without an absolute project root, or before {!check_root}. *)
 }
 
 val of_container : Podman.listed_container -> entry
+(** The entry's labels and state, with [root_gone] [None]: it reads nothing from
+    the host. *)
+
+val check_root : root_gone:(string -> bool) -> entry -> entry
+(** Set [root_gone] with [root_gone]. *)
 
 val sort : entry list -> entry list
 (** Order by project, then container name, then container ID. Comparison is
@@ -22,15 +32,22 @@ val sort : entry list -> entry list
 val render_human : entry list -> string
 (** A bordered table of project, container, state, image and project root, or a
     one-line message when there are no entries. Missing and empty values are
-    shown as ["-"]. Control characters, invalid UTF-8 and bidirectional
-    formatting characters are escaped, so values cannot inject terminal
-    sequences. The output never contains ANSI styling and ends with a newline.
-*)
+    shown as ["-"]. A project root confirmed gone is followed by [" (missing)"],
+    and the table by one line explaining it and suggesting [deco assemble] from
+    the project's new location, or else [podman rm]. Control characters, invalid
+    UTF-8 and bidirectional formatting characters are escaped, so values cannot
+    inject terminal sequences. The output never contains ANSI styling and ends
+    with a newline. *)
 
 val render_json : entry list -> string
 (** A JSON array of entries followed by one newline. Missing values are [null].
 *)
 
-val run : ?run:Podman.runner -> unit -> (entry list, Podman.error) result
+val run :
+  ?run:Podman.runner ->
+  ?root_gone:(string -> bool) ->
+  unit ->
+  (entry list, Podman.error) result
 (** Check that Podman is available, then list managed containers sorted with
-    {!sort}. No printing or exit-code mapping. *)
+    {!sort}, each checked with {!check_root} using [root_gone] (default
+    {!Ownership.root_gone}). No printing or exit-code mapping. *)

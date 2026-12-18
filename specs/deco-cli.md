@@ -654,7 +654,8 @@ JSON output has this shape:
     "id": "<full image ID>",
     "exists": true,
     "created": "2026-11-11T09:14:02Z",
-    "owned": true
+    "owned": true,
+    "moved_from": null
   },
   "container": {
     "name": "my-project-dev-container",
@@ -664,6 +665,7 @@ JSON output has this shape:
     "podman_state": "exited",
     "created": "2026-11-12T08:30:45Z",
     "owned": true,
+    "moved_from": null,
     "compatible": false,
     "incompatibilities": ["Container init is disabled"]
   },
@@ -763,6 +765,14 @@ Image and container fields:
 - `owned` is `true` when the resource carries this project's ownership labels
   as defined in Resource ownership, `false` when it exists without them, and
   `null` when it does not exist or Podman is unavailable.
+- `moved_from` is `null` unless the resource was left by a moved copy of the
+  project ([Resources left by a moved project](#resources-left-by-a-moved-project)).
+  It is then an object with `root`, the old root, and `gone`, which is `true`
+  when the old root is confirmed gone and `false` when it exists or cannot be
+  checked. Reporting it is the only filesystem check `info` performs. In human
+  output, `Owned` then reads
+  `no (left by this project at <root>, which no longer exists; run deco assemble)`
+  or `no (left by this project at <root>, which still exists or cannot be checked)`.
 - `container.state` is one of `running`, `stopped`, `paused`, `unknown`, or
   `null` when the container does not exist or Podman is unavailable. Podman
   states map as follows: `running` is `running`; `created`, `configured`,
@@ -883,9 +893,11 @@ Comparison is byte-wise rather than locale-dependent, and entries with a
 missing project or container name sort after entries that have one.
 
 `list` reports labels as recorded and does not perform ownership checks: it
-does not validate the other ownership labels or check that the project root
-still exists. Any container can carry the `dev.deco.managed` label, so
-appearing in the list is not proof that Deco created a container.
+does not validate the other ownership labels. It does check, with `lstat`,
+whether each absolute project root still exists, so that the containers of a
+moved or deleted project stand out. Any container can carry the
+`dev.deco.managed` label, so appearing in the list is not proof that Deco
+created a container.
 
 Fields:
 
@@ -900,11 +912,24 @@ Fields:
   created, such as `localhost/my-project-dev-image:latest`. It may no longer
   name the container's image after a rebuild.
 - `image_id` is the full ID of the image the container uses.
+- `root_gone` is `true` when `project_root` is an absolute path confirmed
+  gone, as defined in
+  [Resources left by a moved project](#resources-left-by-a-moved-project);
+  `false` when it exists or cannot be checked; and `null` when `project_root`
+  is missing or not absolute. It has the same meaning as `info`'s
+  `moved_from.gone`.
 
 Human output is a bordered table with the columns project, container, state,
 image, and project root. Missing values are shown as `-`. Control characters
 in values are escaped so labels cannot inject terminal sequences. Human output
 contains no IDs.
+
+A project root whose `root_gone` is `true` is followed by ` (missing)`, and
+the table by this line:
+
+```text
+(missing): the project root no longer exists. If the project was moved, run deco assemble from its new location; otherwise remove the container with podman rm.
+```
 
 JSON output is an array:
 
@@ -917,7 +942,8 @@ JSON output is an array:
     "container_id": "3f4e9c0a6b1d…",
     "state": "running",
     "image": "localhost/my-project-dev-image:latest",
-    "image_id": "8a2b7d5e9f03…"
+    "image_id": "8a2b7d5e9f03…",
+    "root_gone": false
   }
 ]
 ```

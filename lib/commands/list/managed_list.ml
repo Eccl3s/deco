@@ -6,6 +6,7 @@ type entry = {
   state : string;
   image : string option;
   image_id : string option;
+  root_gone : bool option;
 }
 
 let of_container (c : Podman.listed_container) =
@@ -18,7 +19,14 @@ let of_container (c : Podman.listed_container) =
     state = c.state;
     image = c.image;
     image_id = c.image_id;
+    root_gone = None;
   }
+
+let check_root ~root_gone entry =
+  match entry.project_root with
+  | Some root when not (Filename.is_relative root) ->
+      { entry with root_gone = Some (root_gone root) }
+  | Some _ | None -> { entry with root_gone = None }
 
 let compare_missing_last a b =
   match (a, b) with
@@ -40,6 +48,11 @@ let sort entries =
 
 let empty_message = "No Deco-managed containers.\n"
 
+let missing_note =
+  "(missing): the project root no longer exists. If the project was moved, run \
+   deco assemble from its new location; otherwise remove the container with \
+   podman rm.\n"
+
 let render_human = function
   | [] -> empty_message
   | entries ->
@@ -47,6 +60,11 @@ let render_human = function
       let cell = function
         | None | Some "" -> "-"
         | Some value -> Terminal_text.escape value
+      in
+      let root e =
+        match e.root_gone with
+        | Some true -> cell e.project_root ^ " (missing)"
+        | Some false | None -> cell e.project_root
       in
       Text_table.render
         ~header:[ "PROJECT"; "CONTAINER"; "STATE"; "IMAGE"; "PROJECT ROOT" ]
@@ -57,9 +75,13 @@ let render_human = function
                cell e.container;
                cell (Some e.state);
                cell e.image;
-               cell e.project_root;
+               root e;
              ])
            entries)
+      ^
+      if List.exists (fun e -> e.root_gone = Some true) entries then
+        missing_note
+      else ""
 
 let render_json entries =
   let optional = function None -> `Null | Some value -> `String value in
@@ -73,14 +95,19 @@ let render_json entries =
         ("state", `String e.state);
         ("image", optional e.image);
         ("image_id", optional e.image_id);
+        ("root_gone", match e.root_gone with None -> `Null | Some b -> `Bool b);
       ]
   in
   Yojson.Basic.pretty_to_string (`List (List.map entry entries)) ^ "\n"
 
-let run ?run () =
+let run ?run ?(root_gone = Ownership.root_gone) () =
   match Podman.available ?run () with
   | Error _ as error -> error
   | Ok () ->
       Result.map
-        (fun containers -> sort (List.map of_container containers))
+        (fun containers ->
+          sort
+            (List.map
+               (fun c -> check_root ~root_gone (of_container c))
+               containers))
         (Podman.list_managed_containers ?run ())

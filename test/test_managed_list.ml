@@ -10,6 +10,7 @@ let entry ?project ?project_root ?container ?(state = "running")
     state;
     image;
     image_id;
+    root_gone = None;
   }
 
 let ids entries = List.map (fun e -> e.Managed_list.container_id) entries
@@ -140,6 +141,7 @@ let () =
               ("state", `String "running");
               ("image", `String "localhost/i:latest");
               ("image_id", `String "iid");
+              ("root_gone", `Null);
             ];
           `Assoc
             [
@@ -150,6 +152,7 @@ let () =
               ("state", `String "created");
               ("image", `Null);
               ("image_id", `Null);
+              ("root_gone", `Null);
             ];
         ])
 
@@ -198,3 +201,45 @@ let () =
   match Managed_list.run ~run () with
   | Error (Podman.Invalid_response _) -> ()
   | _ -> failwith "Expected an invalid response"
+
+(* check_root marks an absolute root confirmed gone; the table shows it as
+   missing, with one explanatory line, and JSON as root_gone. *)
+let () =
+  let gone root = root = "/gone" in
+  let check e = Managed_list.check_root ~root_gone:gone e in
+  let present = check (entry ~project:"a" ~project_root:"/here" "1")
+  and missing = check (entry ~project:"b" ~project_root:"/gone" "2")
+  and relative = check (entry ~project:"c" ~project_root:"rel" "3")
+  and bare = check (entry "4") in
+  assert (present.root_gone = Some false);
+  assert (missing.root_gone = Some true);
+  assert (relative.root_gone = None && bare.root_gone = None);
+  let contains text fragment =
+    let rec loop i =
+      i + String.length fragment <= String.length text
+      && (String.sub text i (String.length fragment) = fragment || loop (i + 1))
+    in
+    loop 0
+  in
+  let table = Managed_list.render_human [ present; missing; relative; bare ] in
+  assert (contains table "/gone (missing)");
+  assert (not (contains table "/here (missing)"));
+  assert (
+    String.ends_with
+      ~suffix:
+        "\n\
+         (missing): the project root no longer exists. If the project was \
+         moved, run deco assemble from its new location; otherwise remove the \
+         container with podman rm.\n"
+      table);
+  assert (
+    not (contains (Managed_list.render_human [ present; bare ]) "(missing)"));
+  let json =
+    Yojson.Basic.from_string
+      (Managed_list.render_json [ present; missing; bare ])
+  in
+  assert (
+    List.map
+      (Yojson.Basic.Util.member "root_gone")
+      (Yojson.Basic.Util.to_list json)
+    = [ `Bool false; `Bool true; `Null ])

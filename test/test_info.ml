@@ -588,6 +588,49 @@ let () =
       \  data (missing)\n\
       \  foreign (exists, not owned)\n\n\
        Network\n");
+  (* Resources left by a moved copy of the project report their old root and
+     whether it is gone, checked with root_gone; owned ones report none. *)
+  let moved json =
+    let target = {|"dev.deco.project-root":"/project"|} in
+    let i =
+      let rec find i =
+        if String.sub json i (String.length target) = target then i
+        else find (i + 1)
+      in
+      find 0
+    in
+    String.sub json 0 i ^ {|"dev.deco.project-root":"/old"|}
+    ^ String.sub json
+        (i + String.length target)
+        (String.length json - i - String.length target)
+  in
+  let run, _ =
+    fake
+      ~image_result:(ok (moved (image ())))
+      (ok (moved (container "running")))
+  in
+  (match
+     Info.collect ~run ~probe:no_probe
+       ~root_gone:(fun root ->
+         assert (root = "/old");
+         true)
+       ~trust:None loaded
+   with
+  | Ok (r, None) ->
+      assert (r.image.owned = Some false && r.container.owned = Some false);
+      assert (r.image.moved_from = Some { root = "/old"; gone = true });
+      assert (r.container.moved_from = Some { root = "/old"; gone = true });
+      assert (r.container.compatible = None)
+  | _ -> assert false);
+  let run, _ = fake (ok (container "running")) in
+  (match
+     Info.collect ~run ~probe:no_probe
+       ~root_gone:(fun _ -> failwith "owned resources are not checked")
+       ~trust:None loaded
+   with
+  | Ok (r, None) ->
+      assert (r.image.moved_from = None && r.container.moved_from = None)
+  | _ -> assert false);
   (* Published ports keep configured order with defaults applied; JSON
      reports the bind address without brackets. *)
   let run, _ = fake (ok (container "running")) in
@@ -663,7 +706,8 @@ let () =
     "id": "iid",
     "exists": true,
     "created": "2026-11-11T09:14:02Z",
-    "owned": true
+    "owned": true,
+    "moved_from": null
   },
   "container": {
     "name": "example-dev-container",
@@ -673,6 +717,7 @@ let () =
     "podman_state": "running",
     "created": "2026-11-12T08:30:45Z",
     "owned": true,
+    "moved_from": null,
     "compatible": true,
     "incompatibilities": []
   },

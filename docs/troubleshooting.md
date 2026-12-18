@@ -80,8 +80,10 @@ deco: container my-project-dev-container was left by this project at /home/me/my
   Run deco assemble to replace it, or deco stop --no-hooks to stop it.
 ```
 
-`deco -p NAME` can't find a project whose recorded location no longer exists;
-run Deco from the new location instead.
+`deco list` marks such projects' roots `(missing)`, and `deco info` shows
+where the container and image were left. `deco -p NAME` can't find a project
+whose recorded location no longer exists; run Deco from the new location
+instead.
 
 A container that was running when you moved the project keeps running. To
 stop it, run `deco stop --no-hooks` from the new location. The moved project

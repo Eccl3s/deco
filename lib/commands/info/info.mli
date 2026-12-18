@@ -15,6 +15,15 @@ type podman = {
   version : string option;  (** [None] when Podman is unavailable. *)
 }
 
+type moved = {
+  root : string;  (** The old project root recorded in the labels. *)
+  gone : bool;
+      (** Whether the old root is confirmed gone ({!Ownership.root_gone});
+          [false] when it exists or cannot be checked. *)
+}
+(** Where a moved copy of the project left a resource ([specs/deco-cli.md],
+    Resources left by a moved project). *)
+
 type image = {
   name : string;
   tag : string;
@@ -25,6 +34,8 @@ type image = {
   owned : bool option;
       (** Whether the project's ownership labels are present; [None] when the
           image does not exist or Podman is unavailable. *)
+  moved_from : moved option;
+      (** [Some] when the image was left by a moved copy of the project. *)
 }
 
 type container = {
@@ -37,6 +48,8 @@ type container = {
   podman_state : string option;  (** The state exactly as Podman reports it. *)
   created : float option;
   owned : bool option;
+  moved_from : moved option;
+      (** [Some] when the container was left by a moved copy of the project. *)
   compatible : bool option;
       (** Evaluated only when the image and container both exist and are owned.
       *)
@@ -193,6 +206,7 @@ val collect :
   ?run:Podman.runner ->
   ?read_many:(string list list -> (Process.result, Process.error) result list) ->
   ?probe:(unit -> bool option) ->
+  ?root_gone:(string -> bool) ->
   trust:Trust.status option ->
   Config_loader.t ->
   (report * string option, Podman.error) result
@@ -203,7 +217,9 @@ val collect :
     result is still [Ok], with every Podman-derived field unknown and the reason
     alongside. Any other Podman failure is [Error]. [trust] is the
     {!Trust.check} result computed by the caller, so collecting reads nothing
-    but Podman; [None] reports the trust state as unknown. *)
+    but Podman, except that [root_gone] (default {!Ownership.root_gone}) checks
+    the old root of a resource left by a moved copy of the project; [None]
+    reports the trust state as unknown. *)
 
 val render_json : report -> string
 (** The spec's JSON shape, followed by one newline. Every field is present:

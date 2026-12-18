@@ -35,6 +35,13 @@ It only reads from Podman and never changes anything, so it's safe to run at
 any time, and it doesn't require trust. Environment variable values and secret
 contents are never shown.
 
+When the image or container was left by this project at a previous
+location, `Owned` says where, and whether that location still exists:
+
+```text
+  Owned:       no (left by this project at /home/me/my-project, which no longer exists; run deco assemble)
+```
+
 `info` exits with code 0 even when resources are missing, not owned or
 incompatible. When Podman isn't available, it still prints the report, with the
 Podman-derived values unknown, and exits with code 3. If the trust state can't
