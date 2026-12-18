@@ -82,14 +82,11 @@ let render plan =
                " and image " ^ Command_plan.quote reference ^ ".")
          ^ "\n\
            \   Verify project ownership and supported container state before \
-            changing selected resources."
-         ^ (if plan.force then
-              "\n\
-              \   With --force, accept a container or image left by this \
-               project at another root only if that root no longer exists;\n\
-              \   it is removed like an owned one, and a moved container is \
-               stopped without running hooks."
-            else "")
+            changing selected resources." ^ "\n   "
+         ^ (if plan.force then "With --force, accept"
+            else "If the configuration is trusted, accept")
+         ^ " a container or image left by this project at another root only if \
+            that root no longer exists; it is removed like an owned one."
          ^
          match plan.volumes with
          | [] -> ""

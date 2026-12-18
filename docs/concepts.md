@@ -105,9 +105,9 @@ Deco finds its resources by their configured names and only changes them when
 these labels match the current project. If something with the same name
 belongs to another project, or wasn't created by Deco, the command stops with
 exit code 4 and explains which label differs. Deco never adopts or replaces a
-resource it doesn't own; the only exception is `deco remove --force`, which
-removes resources left by a moved copy of the project once the old copy is
-gone. See
+resource it doesn't own; the only exception is the container and image left
+by a moved copy of the project, which `assemble`, `refresh`, `stop` and
+`remove` accept once the old copy is gone. See
 [Resource conflicts](troubleshooting.md#resource-conflicts).
 
 Because the labels record the absolute root, moving or renaming a project

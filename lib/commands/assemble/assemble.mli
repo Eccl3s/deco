@@ -34,6 +34,8 @@ val run :
   ?hook:Hook.runner ->
   ?warn:(string -> unit) ->
   ?on_ready:(outcome -> (unit, cause) result) ->
+  ?root_gone:(string -> bool) ->
+  ?on_moved:(Remove.moved -> unit) ->
   Config_loader.t ->
   (outcome, error) result
 (** Inspect, build the missing image, create the missing container and start it,
@@ -54,7 +56,21 @@ val run :
     the {!Assemble_plan.unprotected_git} warning, if any, is passed to [warn].
     When [network.mode] is [pasta] and [podman create] fails, the [Runtime]
     message ends with {!pasta_hint} on its own lines; Deco never retries with
-    another mode. *)
+    another mode.
+
+    The initial inspections also accept a container or image left by a moved
+    copy of the project while [root_gone] (default {!Ownership.root_gone})
+    confirms its old root is gone ([specs/deco-cli.md], Resources left by a
+    moved project); one whose old root is not confirmed gone is a [Conflict].
+    With the volume, secret and image-source checks, before anything changes, a
+    moved image used by any container but the project container is a [Conflict]
+    naming them. Then, before building, a moved resource is replaced:
+    {!Remove.run} with [accept_moved] removes the container, whether moved
+    (stopped without hooks) or owned (stopped with [pre_stop]), and the image
+    only if it is the moved resource, keeping named volumes and calling
+    [on_moved] before each moved resource changes. The run then builds the image
+    if it was removed, creates the container and runs [post_create] as for a new
+    project. *)
 
 val pasta_hint : string
 (** Indented lines explaining that pasta networking needs Podman 4.4 or later

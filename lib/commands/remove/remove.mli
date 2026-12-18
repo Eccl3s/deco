@@ -52,6 +52,7 @@ val run :
   ?hooks:bool ->
   ?keep_volumes:bool ->
   ?force:bool ->
+  ?accept_moved:bool ->
   ?on_dependent:(dependent -> unit) ->
   ?on_moved:(moved -> unit) ->
   ?root_gone:(string -> bool) ->
@@ -82,12 +83,12 @@ val run :
     then repeated, and any container still using the image is {!Image_in_use}.
     [force] never overrides the volume-user check.
 
-    With [force], the configured container and image may also be left by a moved
-    copy of the project, and are then accepted only while [root_gone] (default
-    {!Ownership.root_gone}) confirms their old root is gone; otherwise they are
-    a {!Conflict} before anything changes. Every inspection checks the old root
-    again. [on_moved] is called before each moved resource changes. A moved
-    container in a state {!Container_runtime.supported_state} rejects is a
-    {!Conflict} before it changes, as {!Stop.run} treats an owned one;
-    otherwise, if running, it is stopped by ID without any hook, and then
-    removed. *)
+    With [accept_moved] (default [force]), the configured container and image
+    may also be left by a moved copy of the project, and are then accepted only
+    while [root_gone] (default {!Ownership.root_gone}) confirms their old root
+    is gone; otherwise they are a {!Conflict} before anything changes. Every
+    inspection checks the old root again. [on_moved] is called before each moved
+    resource changes. A moved container in a state
+    {!Container_runtime.supported_state} rejects is a {!Conflict} before it
+    changes, as {!Stop.run} treats an owned one; otherwise, if running, it is
+    stopped by ID without any hook, and then removed. *)

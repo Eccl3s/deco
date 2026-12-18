@@ -35,7 +35,9 @@ type progress =
 
 let run ?execute ?read_many ?probe ?hook ?warn
     ?(progress = fun (_ : progress) -> ()) ?(volumes = false)
-    (loaded : Config_loader.t) ~keep_image =
+    ?(root_gone = Ownership.root_gone)
+    ?(on_moved = fun (_ : Remove.moved) -> ()) (loaded : Config_loader.t)
+    ~keep_image =
   let injected = execute in
   let execute =
     Option.value ~default:(fun output argv -> Process.run ~output argv) execute
@@ -83,11 +85,17 @@ let run ?execute ?read_many ?probe ?hook ?warn
     | Ok problems -> fail (Planning (String.concat "; " problems))
     | Error e -> fail (Podman e)
   in
+  (* A container or image left by a moved copy of the project whose old root
+     is gone is replaced like an owned one; the moved container is stopped
+     without hooks. *)
   let* container =
-    owned (Container_runtime.inspect_owned_container ~run:initial loaded)
+    owned
+      (Container_runtime.inspect_removable_container ~run:initial ~root_gone
+         loaded)
   in
   let* image =
-    owned (Container_runtime.inspect_owned_image ~run:initial loaded)
+    owned
+      (Container_runtime.inspect_removable_image ~run:initial ~root_gone loaded)
   in
   let* () =
     match image with
@@ -96,7 +104,25 @@ let run ?execute ?read_many ?probe ?hook ?warn
           (Conflict
              "Configured image is missing; run deco refresh without \
               --keep-image")
+    | Present { moved_from = Some old_root; _ } when keep_image ->
+        fail
+          (Conflict
+             ("Image "
+             ^ Terminal_text.escape plan.image_reference
+             ^ " was left by this project at "
+             ^ Terminal_text.escape old_root
+             ^ ", which no longer exists; run deco refresh without \
+                --keep-image to rebuild it"))
     | Absent | Present _ -> Ok ()
+  in
+  let container =
+    match container with
+    | Podman.Absent -> Podman.Absent
+    | Present { resource; _ } -> Present resource
+  and image =
+    match image with
+    | Podman.Absent -> Podman.Absent
+    | Present { resource; _ } -> Present resource
   in
   (* The replacement needs every secret and image mount source; check before
      building or removing anything. *)
@@ -160,8 +186,8 @@ let run ?execute ?read_many ?probe ?hook ?warn
     | Podman.Absent -> Ok (false, false)
     | Present _ -> (
         match
-          Remove.run ~run:capture ?hook ?warn ~keep_volumes:true loaded
-            ~keep_image:true
+          Remove.run ~run:capture ?hook ?warn ~keep_volumes:true
+            ~accept_moved:true ~root_gone ~on_moved loaded ~keep_image:true
         with
         | Ok outcome ->
             if outcome.stopped then record Stop_container;
@@ -225,7 +251,7 @@ let run ?execute ?read_many ?probe ?hook ?warn
   in
   match
     Assemble.run ?execute:injected ?read_many ?probe ?hook ?warn ~on_ready
-      loaded
+      ~root_gone ~on_moved loaded
   with
   | Ok outcome ->
       Ok

@@ -275,6 +275,9 @@ configuration they do not trust, and stop or remove a container whose
   `remove --no-hooks --force` on configuration that is not trusted fails with
   exit code `5`. A moved project has no approval at its new root, so it must
   be approved with `deco trust` before `remove --force` can recover it.
+  Without `--force`, `remove` accepts resources left by a moved copy only when
+  the configuration is trusted; `remove --no-hooks` on configuration that is
+  not trusted treats them as conflicts.
 - `stop` also accepts a container left by a moved copy of the project whose
   old root is gone, and never runs `pre_stop` in it. `stop --no-hooks`
   therefore stops it without trust, like an owned container; this is how a

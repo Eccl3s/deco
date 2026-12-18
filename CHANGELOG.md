@@ -9,6 +9,12 @@ releases may change behaviour.
 
 ### Added
 
+- After the project directory is moved, `deco assemble` and `deco refresh`
+  replace the container and image left at the old location, keeping named
+  volumes, as long as that location no longer exists. Recovering a moved
+  project is `deco trust` followed by `deco assemble`.
+- `deco remove` removes resources left by a moved copy of the project without
+  `--force` when the configuration is trusted.
 - `deco stop` stops the container left by a moved copy of the project when
   the old location no longer exists, without running hooks in it.
 

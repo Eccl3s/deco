@@ -230,16 +230,23 @@ esac
                else ":")
           in
           write fake script;
+          (* Untrusted configuration never accepts moved resources without
+             --force: it chose their names. *)
+          if mode = "moved-untrusted" then
+            write config "[project]\nname='example'\n# changed\n";
           let out, err =
             run
               ~path:(temp ^ "/fake:/usr/bin:/bin")
               ([ "remove" ]
               @ (if keep then [ "--keep-image" ] else [])
+              @ (if mode = "moved-untrusted" then [ "--no-hooks" ] else [])
               @
               if mode = "force" || mode = "moved-force" then [ "--force" ]
               else [])
               expected
           in
+          if mode = "moved-untrusted" then
+            write config "[project]\nname='example'\n";
           if expected = 0 then (
             assert (err = "");
             assert (
@@ -259,7 +266,7 @@ esac
                    Stopping and removing container z, which uses the image and \
                    is not managed by Deco.\n\
                    Removed container");
-            if mode = "moved-force" then
+            if mode = "moved-force" || mode = "moved" then
               assert (
                 contains out
                   "Removing container example-dev-container left by this \
@@ -271,7 +278,7 @@ esac
                    Removed container"))
           else (
             assert (out = "" && err <> "");
-            if mode = "moved" then
+            if mode = "moved-untrusted" then
               assert (
                 contains err "at another location"
                 && not (contains err "cannot be checked"));
@@ -282,7 +289,7 @@ esac
             if mode = "verification" then
               assert (contains err "Completed command: image removal."));
           let calls = In_channel.with_open_bin log In_channel.input_all in
-          if mode = "moved-force" then
+          if mode = "moved-force" || mode = "moved" then
             assert (
               contains calls "stop -- cid\n"
               && contains calls "container rm -- cid\n"
@@ -303,7 +310,8 @@ esac
           ("failure", false, 1);
           ("dependencies", false, 4);
           ("force", false, 0);
-          ("moved", false, 4);
+          ("moved", false, 0);
+          ("moved-untrusted", false, 4);
           ("moved-force", false, 0);
           ("bad-list", false, 1);
           ("verification", false, 1);

@@ -731,7 +731,7 @@ let () =
           r
       | [] -> failwith ("Unexpected command: " ^ String.concat " " argv)
     in
-    let result = Assemble.run ~execute loaded in
+    let result = Assemble.run ~execute ~root_gone:(fun _ -> false) loaded in
     assert (!pending = []);
     result
   in

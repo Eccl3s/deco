@@ -31,8 +31,9 @@ type moved = {
 }
 
 let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?(force = false)
-    ?(on_dependent = fun _ -> ()) ?(on_moved = fun _ -> ())
-    ?(root_gone = Ownership.root_gone) ?hook ?warn loaded ~keep_image =
+    ?(accept_moved = force) ?(on_dependent = fun _ -> ())
+    ?(on_moved = fun _ -> ()) ?(root_gone = Ownership.root_gone) ?hook ?warn
+    loaded ~keep_image =
   let gone = root_gone in
   let injected_run = run in
   let run = Option.value ~default:(fun argv -> Process.run argv) run in
@@ -45,10 +46,10 @@ let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?(force = false)
     | Error (Container_runtime.Podman e) -> fail (Podman e)
     | Error (Container_runtime.Conflict e) -> fail (Conflict e)
   in
-  (* Only [--force] accepts resources left by a moved copy of the project, and
-     only while their old root is confirmed gone; every inspection checks it
-     again. *)
-  let root_gone = if force then Some gone else None in
+  (* Resources left by a moved copy of the project are accepted only with
+     [accept_moved], and only while their old root is confirmed gone; every
+     inspection checks it again. *)
+  let root_gone = if accept_moved then Some gone else None in
   let container ?(run = run) ?container_id () =
     owned
       (Container_runtime.inspect_removable_container ~run ?container_id

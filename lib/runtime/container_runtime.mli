@@ -196,6 +196,18 @@ val inspect_owned_volumes :
     volume is a [Conflict] from {!verify_ownership} that names it. No command
     runs when no named volume is configured. Nothing is changed. *)
 
+val verify_ownership_or_moved :
+  ?root_gone:(string -> bool) ->
+  Config_loader.t ->
+  resource ->
+  Podman.labels ->
+  (string option, error) result
+(** {!verify_ownership}, returning [Ok None] for an owned resource. With
+    [root_gone], a container or image left by a moved copy of the project
+    ({!Ownership.moved}) is [Ok (Some old_root)] when [root_gone] confirms its
+    old root is gone, and a [Conflict] whose hint says the old root is not
+    confirmed gone otherwise. *)
+
 type 'a removable = {
   resource : 'a;
   moved_from : string option;

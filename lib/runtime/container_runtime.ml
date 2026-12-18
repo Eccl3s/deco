@@ -490,7 +490,8 @@ type 'a removable = { resource : 'a; moved_from : string option }
    old root is gone is [Ok (Some old_root)]; one whose old root is not
    confirmed gone (it exists, or [lstat] failed otherwise) is a conflict that
    says so. *)
-let removable_ownership ?root_gone (loaded : Config_loader.t) resource labels =
+let verify_ownership_or_moved ?root_gone (loaded : Config_loader.t) resource
+    labels =
   let project = loaded.effective.project.name
   and project_root = loaded.project.root in
   match verify_labels loaded resource labels with
@@ -506,7 +507,7 @@ let removable_ownership ?root_gone (loaded : Config_loader.t) resource labels =
 let present ?root_gone loaded resource labels value =
   Result.map
     (fun moved_from -> Podman.Present { resource = value; moved_from })
-    (removable_ownership ?root_gone loaded resource labels)
+    (verify_ownership_or_moved ?root_gone loaded resource labels)
 
 let inspect_removable_container ?(run = fun argv -> Process.run argv)
     ?container_id ?root_gone (loaded : Config_loader.t) =

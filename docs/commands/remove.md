@@ -13,7 +13,7 @@ deco remove [--keep-image] [--force] [--keep-volumes] [--no-hooks] [--dry-run] [
 | Option | Description |
 | --- | --- |
 | `--keep-image` | Keep the image, without inspecting it. |
-| `--force` | Stop and remove the other containers that use the image, then remove the image. Also removes the container, image and named volumes left by this project at a previous location that no longer exists. Can't be combined with `--keep-image`. |
+| `--force` | Stop and remove the other containers that use the image, then remove the image. Also removes the container and image left by this project at a previous location that no longer exists, even when the configuration isn't trusted. Can't be combined with `--keep-image`. |
 | `--keep-volumes` | Keep the configured named volumes and their contents. |
 | `--no-hooks` | Skip the `pre_stop` hook. The configuration then doesn't need to be trusted, unless named volumes would be removed. |
 | `-d`, `--dry-run` | Print what would be removed, in order, without querying Podman. |
@@ -65,10 +65,14 @@ the project's own, `--force` requires trusted configuration even with
 
 After the project directory is moved or renamed, its container and image
 still carry the old path in their
-[ownership labels](../concepts.md#managed-resources-and-ownership). `--force`
-also removes those, but only when the old path no longer exists, so it never
+[ownership labels](../concepts.md#managed-resources-and-ownership). `remove`
+also removes those once you have run `deco trust` at the new location (or
+with `--force`), but only when the old path no longer exists, so it never
 takes resources from another copy of the project with the same name. Named
-volumes carry no path, so `--keep-volumes` keeps them as usual. Deco prints a
+volumes carry no path, so `remove` deletes them as usual, data included,
+unless you add `--keep-volumes`. To keep using
+the project, run [`deco assemble`](assemble.md) instead: it replaces the old
+container and image itself. Deco prints a
 line for each moved resource before changing it:
 
 ```text
@@ -82,7 +86,7 @@ Removed image my-project-dev-image:latest
 - A container left by the old copy is stopped without running any hook,
   because it was created from that copy's configuration.
 - If the old path still exists, or can't be checked (for example because
-  of a permission error), `remove --force` exits with code 4 before changing
+  of a permission error), `remove` exits with code 4 before changing
   anything. Deco can't tell a deleted directory from one on a drive that isn't
   mounted, so mount it first if the old copy might be on one.
 
@@ -104,7 +108,6 @@ deco remove
 deco remove --keep-volumes   # keep caches and data for the next assemble
 deco remove --force          # also remove other containers using the image,
                              # and what this project left at an old location
-deco remove --force --keep-volumes   # recover a moved project, keeping its data
 deco remove --dry-run
 ```
 

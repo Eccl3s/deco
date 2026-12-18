@@ -57,13 +57,12 @@ val describe :
     with its expected and found values, then a recovery hint. Removal is
     suggested only for a moved project ({!moved}), with [deco remove --force]
     and only on condition that the old copy is gone, because the resource may
-    belong to a live project. The hint suggests
-    [deco remove --force --keep-volumes], which removes the project's old
-    container and image, whichever resource is reported. With [old_root_present]
-    (default [false]), for a moved resource that [stop] or [remove --force]
-    refused, the hint is {!not_gone} instead. All values are escaped with
-    {!Terminal_text.escape}. Lines are separated by ["\n"] with no trailing
-    newline. *)
+    belong to a live project. The hint suggests [deco assemble], which replaces
+    the project's old container and image, whichever resource is reported. With
+    [old_root_present] (default [false]), for a moved resource that [stop] or
+    [remove --force] refused, the hint is {!not_gone} instead. All values are
+    escaped with {!Terminal_text.escape}. Lines are separated by ["\n"] with no
+    trailing newline. *)
 
 type identity = User_identity.ids = { uid : int; gid : int }
 

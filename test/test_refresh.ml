@@ -26,6 +26,8 @@ type world = {
   fail_build : bool;
   fail_start : bool;
   unavailable : bool;
+  others : (string * string) list;
+      (** Other containers, as ID and image ID, that only listings show. *)
   intruder : string option;
       (** When set, [container rm] is immediately followed by another owned
           container taking the name, in this state, as if created by a
@@ -33,7 +35,7 @@ type world = {
 }
 
 let world ?image ?container ?(fail_build = false) ?(fail_start = false)
-    ?(unavailable = false) ?intruder () =
+    ?(unavailable = false) ?intruder ?(others = []) () =
   {
     image;
     container;
@@ -45,6 +47,7 @@ let world ?image ?container ?(fail_build = false) ?(fail_start = false)
     fail_start;
     unavailable;
     intruder;
+    others;
   }
 
 let image_name = "example-dev-image:latest"
@@ -118,6 +121,33 @@ let execute w output argv =
               })
             w.intruder;
         mutate "rm"
+    | [ "podman"; "--remote=false"; "image"; "rm"; "--no-prune"; "--"; id ] ->
+        assert (image_matches id <> None);
+        w.image <- None;
+        mutate "rmi"
+    | [
+     "podman";
+     "--remote=false";
+     "container";
+     "ls";
+     "--all";
+     "--no-trunc";
+     "--format";
+     "json";
+    ] ->
+        let entry (id, image_id, name) =
+          Printf.sprintf {|{"Id":"%s","ImageID":"%s","Names":["%s"]}|} id
+            image_id name
+        in
+        ok
+          ("["
+          ^ String.concat ","
+              (List.map entry
+                 ((match w.container with
+                    | None -> []
+                    | Some c -> [ (c.cid, c.image_id, container_name) ])
+                 @ List.map (fun (id, image) -> (id, image, id)) w.others))
+          ^ "]")
     | "podman" :: "--remote=false" :: "build" :: _ ->
         w.build_output <- Some output;
         if w.fail_build then exit 1
@@ -171,11 +201,12 @@ let () =
   let running () =
     { cid = "oldc"; state = "running"; image_id = "old"; owner = Owned }
   in
-  let refresh ?(keep_image = false) w =
+  (* No old root is gone unless a test says so. *)
+  let refresh ?(keep_image = false) ?(root_gone = fun _ -> false) ?on_moved w =
     Refresh.run ~execute:(execute w)
       ~probe:(fun () -> Some false)
       ~progress:(fun event -> w.events <- event :: w.events)
-      loaded ~keep_image
+      ~root_gone ?on_moved loaded ~keep_image
   in
   let mutations w = List.rev w.mutations in
   let events w = List.rev w.events in
@@ -233,8 +264,8 @@ let () =
   assert (w.build_output = None);
 
   (* Refusals happen before any mutation and leave resources untouched. *)
-  let refused ?keep_image ?(prefix = "") w =
-    (match refresh ?keep_image w with
+  let refused ?keep_image ?root_gone ?(prefix = "") w =
+    (match refresh ?keep_image ?root_gone w with
     | Error { cause = Conflict message; completed = [] }
       when String.starts_with ~prefix message ->
         ()
@@ -256,6 +287,133 @@ let () =
            ~container:(running ()) ());
       refused ~prefix:image (world ~image:{ old_image with owned = owner } ()))
     [ Foreign; Moved; Unlabelled ];
+
+  (* A container and image left by a moved copy whose old root is gone are
+     replaced like owned ones; the moved container is stopped without hooks
+     and announced. With --keep-image, a moved image is refused first. *)
+  let announced = ref [] in
+  let gone path =
+    assert (path = "/old/project");
+    true
+  in
+  let w =
+    world
+      ~image:{ old_image with owned = Moved }
+      ~container:{ (running ()) with owner = Moved }
+      ()
+  in
+  (match
+     refresh ~root_gone:gone
+       ~on_moved:(fun (m : Remove.moved) ->
+         announced := (m.kind, m.name, m.old_root) :: !announced)
+       w
+   with
+  | Ok o -> assert (o.stopped && o.container_removed && o.image_rebuilt)
+  | Error _ -> failwith "moved refresh failed");
+  assert (mutations w = [ "build"; "stop"; "rm"; "create"; "start" ]);
+  assert (!announced = [ (`Container, container_name, "/old/project") ]);
+  assert ((Option.get w.container).owner = Owned);
+  refused ~keep_image:true ~root_gone:gone
+    ~prefix:
+      "Image example-dev-image:latest was left by this project at \
+       /old/project, which no longer exists; run deco refresh without \
+       --keep-image"
+    (world ~image:{ old_image with owned = Moved } ~container:(running ()) ());
+
+  (* Assemble replaces what a moved copy left before building: the moved
+     container is stopped without hooks and removed, the moved image removed
+     and rebuilt, and post_create runs in the new container. An owned
+     container using a moved image is removed with pre_stop. A moved resource
+     whose old root exists is a conflict before any change. *)
+  let assemble ?(root_gone = gone) ?(hook_log = ref []) w =
+    let announced = ref [] in
+    let result =
+      Assemble.run ~execute:(execute w)
+        ~probe:(fun () -> Some false)
+        ~root_gone
+        ~on_moved:(fun (m : Remove.moved) -> announced := m.kind :: !announced)
+        ~hook:(fun argv ->
+          hook_log := argv :: !hook_log;
+          ok "")
+        loaded
+    in
+    (result, List.rev !announced)
+  in
+  let w =
+    world
+      ~image:{ old_image with owned = Moved }
+      ~container:{ (running ()) with owner = Moved }
+      ()
+  in
+  (match assemble w with
+  | Ok o, [ `Container; `Image ] -> assert (o.created && o.started)
+  | _ -> failwith "moved assemble failed");
+  assert (mutations w = [ "stop"; "rm"; "rmi"; "build"; "create"; "start" ]);
+  assert ((Option.get w.container).owner = Owned);
+  assert ((Option.get w.image).owned = Owned);
+  (* Only the container moved: the owned image is kept. *)
+  let w =
+    world ~image:old_image ~container:{ (running ()) with owner = Moved } ()
+  in
+  (match assemble w with
+  | Ok o, [ `Container ] -> assert (o.created && o.image_id = "old")
+  | _ -> failwith "moved container assemble failed");
+  assert (mutations w = [ "stop"; "rm"; "create"; "start" ]);
+  (* Only the image moved: the owned container must use the rebuilt image. *)
+  let w =
+    world ~image:{ old_image with owned = Moved } ~container:(running ()) ()
+  in
+  (match assemble w with
+  | Ok o, [ `Image ] -> assert (o.created && o.image_id = "built1")
+  | _ -> failwith "moved image assemble failed");
+  assert (mutations w = [ "stop"; "rm"; "rmi"; "build"; "create"; "start" ]);
+  (* Another container still uses the moved image: refused before anything
+     changes, naming it. *)
+  let w =
+    world
+      ~image:{ old_image with owned = Moved }
+      ~container:{ (running ()) with owner = Moved }
+      ~others:[ ("scratch", "old") ]
+      ()
+  in
+  (match assemble w with
+  | Error { cause = Conflict message; completed = [] }, [] ->
+      assert (
+        message
+        = "Image example-dev-image:latest left at another root is still used \
+           by other containers: scratch\n\
+          \  Remove them, or run deco remove --force.")
+  | _ -> failwith "expected an image-in-use conflict");
+  assert (mutations w = []);
+  assert ((Option.get w.container).state = "running");
+  (* Refresh rebuilds first, so the configured name then names an owned image
+     and the moved one, still in use, is left in place. *)
+  let w =
+    world
+      ~image:{ old_image with owned = Moved }
+      ~container:{ (running ()) with owner = Moved }
+      ~others:[ ("scratch", "old") ]
+      ()
+  in
+  (match refresh ~root_gone:gone w with
+  | Ok o -> assert (o.image_rebuilt && o.container_removed)
+  | Error _ -> failwith "refresh with a used moved image failed");
+  assert (mutations w = [ "build"; "stop"; "rm"; "create"; "start" ]);
+  (* The old root still exists. *)
+  let w =
+    world
+      ~image:{ old_image with owned = Moved }
+      ~container:{ (running ()) with owner = Moved }
+      ()
+  in
+  (match assemble ~root_gone:(fun _ -> false) w with
+  | Error { cause = Conflict message; completed = [] }, [] ->
+      assert (
+        String.starts_with
+          ~prefix:"image example-dev-image:latest belongs to a Deco project"
+          message)
+  | _ -> failwith "expected a conflict");
+  assert (mutations w = []);
 
   (* A failed build happens before the old container is touched. *)
   let w = world ~image:old_image ~container:(running ()) ~fail_build:true () in

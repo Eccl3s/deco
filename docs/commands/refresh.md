@@ -45,6 +45,12 @@ changes.
 If there is no container yet, `refresh` skips the stop and removal and creates
 one.
 
+After the project directory is moved, `refresh` replaces the container and
+image left at the old location like its own, as long as that location no
+longer exists, without running hooks in the old container. `--keep-image`
+refuses an image left there, with exit code 4. See
+[Moved projects](../troubleshooting.md#moved-projects).
+
 ## Examples
 
 ```sh

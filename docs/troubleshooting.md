@@ -72,14 +72,13 @@ never removes a volume that another container uses.
 
 Ownership labels record the project's absolute path, so after moving or
 renaming the project directory, its existing container and image look like
-another project's. Named volumes carry no path and are unaffected. Deco
-refuses to change the container and image and says how to recover:
+another project's. Named volumes carry no path and are unaffected. Commands
+that use the container, such as `deco shell`, refuse with exit code 4:
 
 ```text
 deco: container my-project-dev-container belongs to a Deco project with the same name at another location
   dev.deco.project-root: expected "/home/me/src/my-project", found "/home/me/my-project"
-  If the project was moved from /home/me/my-project and that copy no longer exists, remove this project's old container and image, keeping its named volumes, with:
-    deco remove --force --keep-volumes
+  If the project was moved from /home/me/my-project and that copy no longer exists, run deco assemble to replace this project's old container and image.
   Otherwise, set [container].name in .deco/config.toml to use a different name.
 ```
 
@@ -92,16 +91,18 @@ longer exists.
 From the project's new location:
 
 1. Run `deco trust`. The approval belongs to the old location, so the moved
-   project needs a new one, and `deco remove --force` requires it.
-2. Run `deco remove --force --keep-volumes`. It removes the container and
-   image left at the old location, without running hooks, and only if that
-   location no longer exists. See
-   [Recovering a moved project](commands/remove.md#recovering-a-moved-project).
-3. Run `deco assemble` to create a fresh container, which uses the existing
-   named volumes.
+   project needs a new one.
+2. Run `deco assemble`. It removes the container and image left at the old
+   location, without running hooks in the old container, rebuilds the image
+   (usually from the layer cache), and creates a new container that uses the
+   existing named volumes. `post_create` runs again, as for any new container.
+   See [After moving the project](commands/assemble.md#after-moving-the-project).
 
-If the old copy still exists, `deco remove --force` and `deco stop` refuse
-with exit code 4:
+Anything installed by hand inside the old container is lost; named volumes
+and the project's files are kept.
+
+If the old copy still exists, `assemble`, `refresh`, `remove` and `stop`
+refuse with exit code 4:
 
 ```text
   /home/me/my-project still exists or cannot be checked, so Deco does not change what was left there.

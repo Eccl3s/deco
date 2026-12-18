@@ -87,9 +87,8 @@ let () =
     \  dev.deco.project-root: expected \"/home/user/example\", found \
      \"/old/example\"\n\
     \  If the project was moved from /old/example and that copy no longer \
-     exists, remove this project's old container and image, keeping its named \
-     volumes, with:\n\
-    \    deco remove --force --keep-volumes\n\
+     exists, run deco assemble to replace this project's old container and \
+     image.\n\
     \  Otherwise, set [container].name in .deco/config.toml to use a different \
      name.";
   check "moved image"
@@ -100,9 +99,8 @@ let () =
     \  dev.deco.project-root: expected \"/home/user/example\", found \
      \"/old/example\"\n\
     \  If the project was moved from /old/example and that copy no longer \
-     exists, remove this project's old container and image, keeping its named \
-     volumes, with:\n\
-    \    deco remove --force --keep-volumes\n\
+     exists, run deco assemble to replace this project's old container and \
+     image.\n\
     \  Otherwise, set [image].name in .deco/config.toml to use a different \
      name.";
 
@@ -184,7 +182,7 @@ let () =
     describe (replace "dev.deco.project-root" "/old\n\027[2J" owned)
   in
   assert (not (String.contains hostile_moved '\027'));
-  assert (List.length (String.split_on_char '\n' hostile_moved) = 5)
+  assert (List.length (String.split_on_char '\n' hostile_moved) = 4)
 
 (* Images and containers carry the three ownership labels. Volumes carry only
    dev.deco.managed and accept any other labels, including the project labels

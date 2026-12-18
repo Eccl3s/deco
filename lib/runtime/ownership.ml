@@ -104,9 +104,8 @@ let describe ?(old_root_present = false) ~kind ~reference conflicts =
     | Some old_root ->
         [
           "  If the project was moved from " ^ text old_root
-          ^ " and that copy no longer exists, remove this project's old \
-             container and image, keeping its named volumes, with:";
-          "    deco remove --force --keep-volumes";
+          ^ " and that copy no longer exists, run deco assemble to replace \
+             this project's old container and image.";
           "  Otherwise, " ^ rename;
         ]
     | None -> [ "  To keep it, " ^ rename ]

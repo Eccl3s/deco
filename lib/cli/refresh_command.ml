@@ -52,7 +52,8 @@ let[@warning "-42"] execute selection dry_run keep_image volumes =
               ~execute:runners.Build_output.execute
               ~hook:runners.Build_output.hook
               ~warn:(fun message -> prerr_endline ("deco: " ^ message))
-              ~progress ~volumes loaded ~keep_image
+              ~progress ~volumes ~on_moved:Cli_common.announce_moved loaded
+              ~keep_image
           with e ->
             runners.Build_output.close false;
             raise e

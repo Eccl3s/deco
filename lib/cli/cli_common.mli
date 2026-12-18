@@ -62,4 +62,21 @@ val load_trusted_project :
     volume unless [keep_volumes] ([--keep-volumes], default [true]): any
     project's Deco volume may be named, so removing one requires trust. *)
 
+val load_project_trust :
+  ?no_hooks:bool ->
+  ?force:bool ->
+  ?keep_volumes:bool ->
+  command:string ->
+  dry_run:bool ->
+  selection ->
+  (Deco.Config_loader.t * bool, int) result
+(** {!load_trusted_project}, also returning whether the configuration is
+    trusted: [false] when [no_hooks] or a dry run let an untrusted one through.
+*)
+
+val announce_moved : Deco.Remove.moved -> unit
+(** Print, and flush, the stdout line announcing that a resource left by a moved
+    copy of the project is about to be removed: its kind, name and old root,
+    escaped, and that the old root no longer exists. *)
+
 val report_execution_result : (Deco.Exec.outcome, Deco.Exec.error) result -> int

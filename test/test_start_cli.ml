@@ -229,9 +229,8 @@ let () =
             4,
             "",
             "If the project was moved from /old/\\x1b[31mproject and that copy \
-             no longer exists, remove this project's old container and image, \
-             keeping its named volumes, with:\n\
-            \    deco remove --force --keep-volumes\n" );
+             no longer exists, run deco assemble to replace this project's old \
+             container and image.\n" );
           ( "incompatible",
             script ~root:temp ~marker ~init:false ~before:"exited"
               ~after:"running" ~start:"exit 97" (),
