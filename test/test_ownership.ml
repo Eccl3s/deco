@@ -109,7 +109,7 @@ let () =
   | Ok () -> assert false
   | Error cs ->
       check "moved, old root present"
-        (Ownership.describe ~old_root_present:true ~kind:`Container
+        (Ownership.describe ~old_root:`Present ~kind:`Container
            ~reference:"example-dev-container" cs)
         "container example-dev-container belongs to a Deco project with the \
          same name at another location\n\
@@ -118,7 +118,39 @@ let () =
         \  /old/example still exists or cannot be checked, so Deco does not \
          change what was left there.\n\
         \  If that copy is still in use, set [container].name in \
-         .deco/config.toml to use a different name.");
+         .deco/config.toml to use a different name.";
+      (* The old root is confirmed gone: two lines, what to run. *)
+      check "moved container, old root gone"
+        (Ownership.describe ~old_root:`Gone ~kind:`Container
+           ~reference:"example-dev-container" cs)
+        "container example-dev-container was left by this project at \
+         /old/example, which no longer exists.\n\
+        \  Run deco assemble to replace it, or deco stop --no-hooks to stop it.";
+      check "moved image, old root gone"
+        (Ownership.describe ~old_root:`Gone ~kind:`Image
+           ~reference:"example-dev-image:latest" cs)
+        "image example-dev-image:latest was left by this project at \
+         /old/example, which no longer exists.\n\
+        \  Run deco assemble to replace it.";
+      let hostile =
+        match
+          verify (replace "dev.deco.project-root" "/old\n\027[2J" owned)
+        with
+        | Ok () -> assert false
+        | Error cs ->
+            Ownership.describe ~old_root:`Gone ~kind:`Container
+              ~reference:"example-dev-container" cs
+      in
+      assert (not (String.contains hostile '\027'));
+      assert (List.length (String.split_on_char '\n' hostile) = 2));
+  (* Gone changes nothing for a resource that is not moved. *)
+  check "other project, gone ignored"
+    (match verify (replace "dev.deco.project" "other" owned) with
+    | Ok () -> assert false
+    | Error cs ->
+        Ownership.describe ~old_root:`Gone ~kind:`Container
+          ~reference:"example-dev-container" cs)
+    (describe (replace "dev.deco.project" "other" owned));
 
   (* Another project: never suggest removing it. *)
   check "other project"
@@ -415,6 +447,20 @@ let () =
   let refused result = assert (not (contains (conflict result) still)) in
   refused (Container_runtime.inspect_owned_container ~run:(run old) loaded);
   refused (Container_runtime.inspect_owned_image ~run:(run old) loaded);
+  (* verify_ownership reads the host only with root_gone: without it a moved
+     resource keeps the unchecked hint; with it, the short or present form. *)
+  let verified ?root_gone () =
+    conflict
+      (Container_runtime.verify_ownership ?root_gone loaded
+         (Container_runtime.Container "example-dev-container") old)
+  in
+  assert (contains (verified ()) "If the project was moved from /old/example");
+  assert (
+    verified ~root_gone:gone ()
+    = "container example-dev-container was left by this project at \
+       /old/example, which no longer exists.\n\
+      \  Run deco assemble to replace it, or deco stop --no-hooks to stop it.");
+  assert (contains (verified ~root_gone:exists ()) still);
   (* A volume belongs to no project: one left at another root, or by another
      project, is accepted; one Deco did not create is not. *)
   let accepted labels =

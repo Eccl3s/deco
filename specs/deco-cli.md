@@ -81,8 +81,10 @@ When a project command is invoked:
    `dev.deco.project-root` labels. The root must canonicalize to a directory
    containing `.deco/config.toml` whose `project.name` matches `<NAME>`. A
    missing or ambiguous match fails with exit code `2`; use `--project-dir`
-   to select an explicit root. If Podman is unavailable during this lookup,
-   the command fails with exit code `3`.
+   to select an explicit root. When the recorded root no longer exists, the
+   message says so and suggests running Deco from the project's new location
+   or selecting it with `--project-dir`. If Podman is unavailable during this
+   lookup, the command fails with exit code `3`.
 3. Otherwise, Deco starts at the current directory and searches it and each
    parent directory for `.deco/config.toml`.
 4. The first match is the project configuration. Its containing project
@@ -196,8 +198,22 @@ name, its old root, and that the old root no longer exists:
 Removing container my-project-dev-container left by this project at /home/me/my-project, which no longer exists.
 ```
 
-The conflict message for a moved resource names its old root and suggests
-`deco assemble` on condition that the old copy is gone. Named volumes are never moved resources, because they carry no root.
+The conflict message for a moved resource depends on its old root. When the
+old root is confirmed gone, the message is two lines: the resource's kind and
+name, that it was left by this project at its old root, which no longer
+exists, and then `deco assemble` to replace it and, for a container,
+`deco stop --no-hooks` to stop it:
+
+```text
+deco: container my-project-dev-container was left by this project at /home/me/my-project, which no longer exists.
+  Run deco assemble to replace it, or deco stop --no-hooks to stop it.
+```
+
+When the old root exists or cannot be checked, the message shows the
+conflicting labels, states that Deco does not change what was left there, and
+suggests a different configured name.
+
+Named volumes are never moved resources, because they carry no root.
 
 The `dev.deco.user-identity` label is applied to containers using `keep-id` and records the host and container identities used when the container was created.
 

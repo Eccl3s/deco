@@ -32,7 +32,7 @@ let verify_volume found = check volume_labels found
 (* The one definition of a moved resource, shared by [moved] and the hint in
    [describe]. A NUL byte cannot occur in a real path, and [lstat] would report
    such a path missing, so it never names an old root. *)
-let old_root = function
+let moved_root = function
   | [ { label = "dev.deco.project-root"; actual = [ root ]; _ } ]
     when (not (Filename.is_relative root)) && not (String.contains root '\000')
     ->
@@ -42,7 +42,7 @@ let old_root = function
 let moved ~project ~project_root found =
   match verify ~project ~project_root found with
   | Ok () -> None
-  | Error conflicts -> old_root conflicts
+  | Error conflicts -> moved_root conflicts
 
 let root_gone path =
   match Unix.lstat path with
@@ -55,7 +55,7 @@ let not_gone old_root =
   ^ " still exists or cannot be checked, so Deco does not change what was left \
      there."
 
-let describe ?(old_root_present = false) ~kind ~reference conflicts =
+let describe ?old_root:(state = `Unchecked) ~kind ~reference conflicts =
   let text = Terminal_text.escape in
   let quoted s = "\"" ^ text s ^ "\"" in
   let noun, key =
@@ -95,23 +95,39 @@ let describe ?(old_root_present = false) ~kind ~reference conflicts =
   let rename =
     "set " ^ key ^ " in .deco/config.toml to use a different name."
   in
-  let hints =
-    match old_root conflicts with
-    | Some old_root when old_root_present ->
+  let labelled hints =
+    String.concat "\n"
+      (((noun ^ " " ^ text reference ^ " " ^ summary) :: details) @ hints)
+  in
+  match (moved_root conflicts, state) with
+  | Some old_root, `Gone ->
+      (* The old copy is confirmed gone: say what happened and what to run,
+         without the label details. Volumes are never moved resources, so
+         only a container or an image reaches this. *)
+      String.concat "\n"
+        [
+          noun ^ " " ^ text reference ^ " was left by this project at "
+          ^ text old_root ^ ", which no longer exists.";
+          (match kind with
+          | `Container ->
+              "  Run deco assemble to replace it, or deco stop --no-hooks to \
+               stop it."
+          | `Image | `Volume -> "  Run deco assemble to replace it.");
+        ]
+  | Some old_root, `Present ->
+      labelled
         [
           "  " ^ not_gone old_root; "  If that copy is still in use, " ^ rename;
         ]
-    | Some old_root ->
+  | Some old_root, `Unchecked ->
+      labelled
         [
           "  If the project was moved from " ^ text old_root
           ^ " and that copy no longer exists, run deco assemble to replace \
              this project's old container and image.";
           "  Otherwise, " ^ rename;
         ]
-    | None -> [ "  To keep it, " ^ rename ]
-  in
-  String.concat "\n"
-    (((noun ^ " " ^ text reference ^ " " ^ summary) :: details) @ hints)
+  | None, _ -> labelled [ "  To keep it, " ^ rename ]
 
 type identity = User_identity.ids = { uid : int; gid : int }
 

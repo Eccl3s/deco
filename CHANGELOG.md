@@ -20,6 +20,11 @@ releases may change behaviour.
 
 ### Changed
 
+- Commands that refuse a container or image left by a moved copy of the
+  project, such as `deco shell`, print a two-line message naming the old
+  location and suggesting `deco assemble`, instead of the label details, when
+  that location no longer exists. `deco -p NAME` says when the recorded
+  location no longer exists and suggests running from the new one.
 - Named volumes get only the `dev.deco.managed` label, and Deco accepts any
   volume that carries it. Several projects can share a volume, such as a
   package cache, and a moved project keeps its volumes:

@@ -45,7 +45,7 @@ val not_gone : string -> string
     use it. The root is escaped. *)
 
 val describe :
-  ?old_root_present:bool ->
+  ?old_root:[ `Unchecked | `Gone | `Present ] ->
   kind:[ `Image | `Container | `Volume ] ->
   reference:string ->
   conflict list ->
@@ -54,15 +54,22 @@ val describe :
     names the resource by [reference] and says what owns it: something other
     than Deco, another Deco project, or a project with the same name at another
     root (a moved project looks like this). Then one line per conflicting label
-    with its expected and found values, then a recovery hint. Removal is
-    suggested only for a moved project ({!moved}), with [deco remove --force]
-    and only on condition that the old copy is gone, because the resource may
-    belong to a live project. The hint suggests [deco assemble], which replaces
-    the project's old container and image, whichever resource is reported. With
-    [old_root_present] (default [false]), for a moved resource that [stop] or
-    [remove --force] refused, the hint is {!not_gone} instead. All values are
-    escaped with {!Terminal_text.escape}. Lines are separated by ["\n"] with no
-    trailing newline. *)
+    with its expected and found values, then a recovery hint.
+
+    For a resource left by a moved copy of the project ({!moved}), [old_root]
+    says what is known about its old root:
+    - [`Unchecked] (the default): the hint suggests [deco assemble] on condition
+      that the old copy is gone, because the resource may belong to a live
+      project, or else a different name.
+    - [`Gone]: the old root is confirmed gone, and the whole message is two
+      lines: the resource was left by this project at its old root, which no
+      longer exists, then [deco assemble] to replace it and, for a container,
+      [deco stop --no-hooks] to stop it. No label details are shown.
+    - [`Present]: a command refused it because the old root still exists or
+      cannot be checked; the hint is {!not_gone}, then a different name.
+
+    All values are escaped with {!Terminal_text.escape}. Lines are separated by
+    ["\n"] with no trailing newline. *)
 
 type identity = User_identity.ids = { uid : int; gid : int }
 

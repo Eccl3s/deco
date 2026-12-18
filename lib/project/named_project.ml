@@ -107,6 +107,19 @@ let error_to_string = function
         "Project name %S matches several project roots (%s); use --project-dir \
          to select one"
         name (String.concat ", " roots)
+  | Root
+      {
+        name;
+        root;
+        error =
+          Project.Filesystem_error { reason = Unix.ENOENT | Unix.ENOTDIR; _ };
+      } ->
+      Printf.sprintf
+        "Project %S was recorded at %s, which no longer exists.\n\
+        \  If it was moved, run deco from its new location, or select it with \
+         --project-dir."
+        name
+        (Terminal_text.escape root)
   | Root { name; root; error } ->
       Printf.sprintf "Project %S was recorded at %s, which is unusable: %s" name
         root

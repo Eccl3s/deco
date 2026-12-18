@@ -108,12 +108,19 @@ type resource =
           [name:tag] or name, a supplied ID, or a named volume's name. *)
 
 val verify_ownership :
-  Config_loader.t -> resource -> Podman.labels -> (unit, error) result
+  ?root_gone:(string -> bool) ->
+  Config_loader.t ->
+  resource ->
+  Podman.labels ->
+  (unit, error) result
 (** Check that [labels] carry the loaded project's ownership labels, or for a
     [Volume] only {!Ownership.volume_labels} ({!Ownership.verify_volume}).
     Otherwise fail with a [Conflict] whose message comes from
-    {!Ownership.describe} and names the resource by its reference. The single
-    ownership check used before any lifecycle operation. *)
+    {!Ownership.describe} and names the resource by its reference. For a
+    resource left by a moved copy of the project, [root_gone], when given,
+    decides whether it is described as [`Gone] or [`Present]; without it the
+    check reads nothing from the host and the description is [`Unchecked]. The
+    single ownership check used before any lifecycle operation. *)
 
 val inspect :
   ?run:Podman.runner ->
@@ -121,14 +128,17 @@ val inspect :
   ?probe:(unit -> bool option) ->
   ?selinux:(unit -> (bool, Podman.error) result) ->
   ?container_id:string ->
+  ?root_gone:(string -> bool) ->
   Config_loader.t ->
   (environment, error) result
 (** Require existing owned, compatible resources in an assemble-supported state.
     When supplied, [container_id] selects the container by ID instead of its
-    configured name; the image is still selected from project configuration.
-    SELinux detection is lazy. [probe] supplies local status; [selinux]
-    overrides the complete detection operation, allowing invocation-scoped
-    caching. Never mutate resources or print output. *)
+    configured name; the image is still selected from project configuration. A
+    resource left by a moved copy of the project is a [Conflict] described with
+    [root_gone] (default {!Ownership.root_gone}), so a confirmed-gone old root
+    gets the short recovery message. SELinux detection is lazy. [probe] supplies
+    local status; [selinux] overrides the complete detection operation, allowing
+    invocation-scoped caching. Never mutate resources or print output. *)
 
 val never_started : string -> bool
 (** Whether a container in this Podman state has never been started ([created]
@@ -226,8 +236,8 @@ val inspect_removable_container :
     accepted when [root_gone] confirms its old root is gone
     ([specs/deco-cli.md], Resources left by a moved project). When it does not,
     the [Conflict]'s hint says the old root is not confirmed gone
-    ({!Ownership.describe} with [old_root_present]). Without [root_gone] it
-    behaves exactly like {!inspect_owned_container}. *)
+    ({!Ownership.describe} with [`Present]). Without [root_gone] it behaves
+    exactly like {!inspect_owned_container}. *)
 
 val inspect_removable_image :
   ?run:Podman.runner ->

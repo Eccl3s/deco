@@ -169,14 +169,24 @@ let () =
       (* A deleted root is reported as recorded. *)
       let gone = join "gone" in
       (match find [ container ~project:"gone" ~root:gone "c7" ] "gone" with
-      | Error (N.Root { root; error = Project.Filesystem_error _; _ }) ->
-          assert (root = gone)
+      | Error (N.Root { root; error = Project.Filesystem_error _; _ }) as error
+        ->
+          assert (root = gone);
+          (* It may have moved: suggest the new location. *)
+          assert (
+            N.error_to_string (Result.get_error error)
+            = "Project \"gone\" was recorded at " ^ gone
+              ^ ", which no longer exists.\n\
+                \  If it was moved, run deco from its new location, or select \
+                 it with --project-dir.")
       | _ -> assert false);
       (* A root that is a file, or a directory without a configuration. *)
       let file = join "file" in
       write file "";
       (match find [ container ~project:"file" ~root:file "c8" ] "file" with
-      | Error (N.Root { error = Project.Not_directory _; _ }) -> ()
+      | Error (N.Root { error = Project.Not_directory _; _ }) as error ->
+          assert (
+            contains (N.error_to_string (Result.get_error error)) "unusable")
       | _ -> assert false);
       let empty = join "empty" in
       mkdir empty;
@@ -284,3 +294,33 @@ let () =
       match N.load ~run:(listing (ok "nope")) ~load ~name:"alpha" () with
       | Error (N.Podman (Podman.Invalid_response _)) -> ()
       | _ -> assert false)
+
+(* The message is decided by the lookup's error alone, without reading the
+   filesystem again: only a root that realpath found missing is "no longer
+   exists". *)
+let () =
+  let message reason =
+    N.error_to_string
+      (N.Root
+         {
+           name = "p";
+           root = "/still/here";
+           error =
+             Project.Filesystem_error
+               { operation = "realpath"; path = "/still/here"; reason };
+         })
+  in
+  assert (
+    String.starts_with
+      ~prefix:
+        "Project \"p\" was recorded at /still/here, which no longer exists."
+      (message Unix.ENOENT));
+  assert (
+    String.starts_with
+      ~prefix:
+        "Project \"p\" was recorded at /still/here, which no longer exists."
+      (message Unix.ENOTDIR));
+  assert (
+    String.starts_with
+      ~prefix:"Project \"p\" was recorded at /still/here, which is unusable:"
+      (message Unix.EACCES))

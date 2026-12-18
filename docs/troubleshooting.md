@@ -76,11 +76,12 @@ another project's. Named volumes carry no path and are unaffected. Commands
 that use the container, such as `deco shell`, refuse with exit code 4:
 
 ```text
-deco: container my-project-dev-container belongs to a Deco project with the same name at another location
-  dev.deco.project-root: expected "/home/me/src/my-project", found "/home/me/my-project"
-  If the project was moved from /home/me/my-project and that copy no longer exists, run deco assemble to replace this project's old container and image.
-  Otherwise, set [container].name in .deco/config.toml to use a different name.
+deco: container my-project-dev-container was left by this project at /home/me/my-project, which no longer exists.
+  Run deco assemble to replace it, or deco stop --no-hooks to stop it.
 ```
+
+`deco -p NAME` can't find a project whose recorded location no longer exists;
+run Deco from the new location instead.
 
 A container that was running when you moved the project keeps running. To
 stop it, run `deco stop --no-hooks` from the new location. The moved project

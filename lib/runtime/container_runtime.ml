@@ -414,14 +414,14 @@ let check_resources ?run (loaded : Config_loader.t) =
       (fun text -> resource_problems (Podman.host_resources text) resources)
       (Podman.info ?run ())
 
-let describe_conflict ?old_root_present resource conflicts =
+let describe_conflict ?old_root resource conflicts =
   let kind, reference =
     match resource with
     | Image r -> (`Image, r)
     | Container r -> (`Container, r)
     | Volume r -> (`Volume, r)
   in
-  Conflict (Ownership.describe ?old_root_present ~kind ~reference conflicts)
+  Conflict (Ownership.describe ?old_root ~kind ~reference conflicts)
 
 let verify_labels (loaded : Config_loader.t) resource labels =
   match resource with
@@ -430,13 +430,26 @@ let verify_labels (loaded : Config_loader.t) resource labels =
       Ownership.verify ~project:loaded.effective.project.name
         ~project_root:loaded.project.root labels
 
-let verify_ownership (loaded : Config_loader.t) resource labels =
+let verify_ownership ?root_gone (loaded : Config_loader.t) resource labels =
   match verify_labels loaded resource labels with
   | Ok () -> Ok ()
-  | Error conflicts -> Error (describe_conflict resource conflicts)
+  | Error conflicts ->
+      (* A resource left by a moved copy is described by whether its old root
+         is gone: the recovery differs. *)
+      let old_root =
+        match
+          ( root_gone,
+            Ownership.moved ~project:loaded.effective.project.name
+              ~project_root:loaded.project.root labels )
+        with
+        | Some gone, Some root -> if gone root then `Gone else `Present
+        | None, _ | _, None -> `Unchecked
+      in
+      Error (describe_conflict ~old_root resource conflicts)
 
 let inspect ?run ?read_many ?(probe = fun () -> local_selinux ()) ?selinux
-    ?container_id (loaded : Config_loader.t) =
+    ?container_id ?(root_gone = Ownership.root_gone) (loaded : Config_loader.t)
+    =
   let injected_run = run in
   let run = Option.value ~default:(fun argv -> Process.run argv) run in
   let ( let* ) r f = match r with Ok x -> f x | Error e -> Error e in
@@ -464,16 +477,25 @@ let inspect ?run ?read_many ?(probe = fun () -> local_selinux ()) ?selinux
         Error (Conflict "Configured image is missing; run deco assemble")
     | Present i -> Ok i
   in
-  let* () = verify_ownership loaded (Image image_reference) image.labels in
   let* container = wrap (Podman.inspect_container ~run container_reference) in
+  (* The container's ownership is checked first: it is what the caller acts
+     on, and after a move, when both carry the old root, its message is the
+     one that says how to stop it. *)
+  let* () =
+    match container with
+    | Podman.Present c ->
+        verify_ownership ~root_gone loaded (Container container_reference)
+          c.labels
+    | Absent -> Ok ()
+  in
+  let* () =
+    verify_ownership ~root_gone loaded (Image image_reference) image.labels
+  in
   let* container =
     match container with
     | Podman.Absent ->
         Error (Conflict "Container is missing; run deco assemble")
     | Present c -> Ok c
-  in
-  let* () =
-    verify_ownership loaded (Container container_reference) container.labels
   in
   let selinux =
     match selinux with
@@ -500,8 +522,7 @@ let verify_ownership_or_moved ?root_gone (loaded : Config_loader.t) resource
       match (root_gone, Ownership.moved ~project ~project_root labels) with
       | Some gone, Some old_root ->
           if gone old_root then Ok (Some old_root)
-          else
-            Error (describe_conflict ~old_root_present:true resource conflicts)
+          else Error (describe_conflict ~old_root:`Present resource conflicts)
       | None, _ | _, None -> Error (describe_conflict resource conflicts))
 
 let present ?root_gone loaded resource labels value =
