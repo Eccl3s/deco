@@ -129,6 +129,73 @@ let describe ?old_root:(state = `Unchecked) ~kind ~reference conflicts =
         ]
   | None, _ -> labelled [ "  To keep it, " ^ rename ]
 
+let describe_copy ~copies ~keys ~derived ~volumes =
+  let text = Terminal_text.escape in
+  let noun = function `Container -> "container" | `Image -> "image" in
+  let rec join = function
+    | [] -> ""
+    | [ x ] -> x
+    | [ x; y ] -> x ^ " and " ^ y
+    | x :: rest -> x ^ ", " ^ join rest
+  in
+  let roots =
+    List.sort_uniq String.compare (List.map (fun (_, _, r) -> r) copies)
+  in
+  let verb = match copies with [ _ ] -> "belongs" | _ -> "belong" in
+  let first, that =
+    match roots with
+    | [ root ] ->
+        ( join (List.map (fun (k, r, _) -> noun k ^ " " ^ text r) copies)
+          ^ " " ^ verb ^ " to the copy of this project at " ^ text root
+          ^ ", which still exists or cannot be checked.",
+          ("that copy is no longer needed", "in it") )
+    | _ ->
+        ( join
+            (List.map
+               (fun (k, r, root) ->
+                 noun k ^ " " ^ text r ^ " (at " ^ text root ^ ")")
+               copies)
+          ^ " " ^ verb
+          ^ " to copies of this project that still exist or cannot be checked.",
+          ("those copies are no longer needed", "in them") )
+  in
+  let follows =
+    match derived with
+    | [] -> ""
+    | kinds ->
+        " (the default "
+        ^ join (List.map noun kinds)
+        ^ (match kinds with [ _ ] -> " name follows" | _ -> " names follow")
+        ^ " [project].name)"
+  in
+  let needed, where = that in
+  (* The copies use the same volume sources, and any project may use a Deco
+     volume: renaming does not separate them, and removing the old copy's
+     volumes would remove this one's. *)
+  let shared, remove =
+    match volumes with
+    | [] -> ([], "deco remove")
+    | names ->
+        ( [
+            "  Both copies would still share the named "
+            ^ (match names with [ _ ] -> "volume " | _ -> "volumes ")
+            ^ join (List.map text names)
+            ^ "; change their [[mounts.volumes]] sources to separate them.";
+          ],
+          "deco remove --keep-volumes" )
+  in
+  String.concat "\n"
+    ([
+       first;
+       "  To use both, set " ^ join keys ^ " in .deco/config.toml" ^ follows
+       ^ ".";
+     ]
+    @ shared
+    @ [
+        "  Or, if " ^ needed ^ ", run " ^ remove ^ " " ^ where
+        ^ ", then run this command again.";
+      ])
+
 type identity = User_identity.ids = { uid : int; gid : int }
 
 let identity_key = "dev.deco.user-identity"

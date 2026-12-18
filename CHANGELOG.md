@@ -29,6 +29,10 @@ releases may change behaviour.
   location and suggesting `deco assemble`, instead of the label details, when
   that location no longer exists. `deco -p NAME` says when the recorded
   location no longer exists and suggests running from the new one.
+- When the project is a copy of one that still exists, commands report the
+  container and image the copies share in one message, with every
+  configuration key to change, instead of one resource at a time. The message
+  also names the named volumes the copies would still share.
 - Named volumes get only the `dev.deco.managed` label, and Deco accepts any
   volume that carries it. Several projects can share a volume, such as a
   package cache, and a moved project keeps its volumes:

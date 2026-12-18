@@ -414,7 +414,22 @@ let () =
     in
     loop 0
   in
-  let still = "/old/example still exists or cannot be checked" in
+  let still = "still exists or cannot be checked" in
+  (* With the old root present, the whole copy is reported: both configured
+     resources carry it, and their names follow [project].name. The copies
+     would still share the configured volume, so the old copy is removed
+     keeping it. *)
+  let copy =
+    "container example-dev-container and image example-dev-image:latest belong \
+     to the copy of this project at /old/example, which still exists or cannot \
+     be checked.\n\
+    \  To use both, set [project].name in .deco/config.toml (the default \
+     container and image names follow [project].name).\n\
+    \  Both copies would still share the named volume cache; change their \
+     [[mounts.volumes]] sources to separate them.\n\
+    \  Or, if that copy is no longer needed, run deco remove --keep-volumes in \
+     it, then run this command again."
+  in
   let check inspect =
     (match inspect ~run:(run owned) ?root_gone:(Some gone) () with
     | Ok (Podman.Present { Container_runtime.moved_from = None; _ }) -> ()
@@ -425,10 +440,7 @@ let () =
            { Container_runtime.moved_from = Some "/old/example"; _ }) ->
         ()
     | _ -> assert false);
-    assert (
-      contains
-        (conflict (inspect ~run:(run old) ?root_gone:(Some exists) ()))
-        still);
+    assert (conflict (inspect ~run:(run old) ?root_gone:(Some exists) ()) = copy);
     let plain = conflict (inspect ~run:(run old) ?root_gone:None ()) in
     assert (not (contains plain still));
     let other = replace "dev.deco.project" "other" old in
@@ -460,7 +472,26 @@ let () =
     = "container example-dev-container was left by this project at \
        /old/example, which no longer exists.\n\
       \  Run deco assemble to replace it, or deco stop --no-hooks to stop it.");
-  assert (contains (verified ~root_gone:exists ()) still);
+  (* Without run, only this resource is described; with it, the copy. *)
+  assert (
+    contains
+      (verified ~root_gone:exists ())
+      "/old/example still exists or cannot be checked");
+  assert (
+    conflict
+      (Container_runtime.verify_ownership ~run:(run old) ~root_gone:exists
+         loaded (Container_runtime.Container "example-dev-container") old)
+    = copy);
+  (* If the extra inspections fail, the single description remains. *)
+  assert (
+    contains
+      (conflict
+         (Container_runtime.verify_ownership
+            ~run:(fun _ ->
+              Error { Process.operation = "launch"; message = "boom" })
+            ~root_gone:exists loaded
+            (Container_runtime.Container "example-dev-container") old))
+      "/old/example still exists or cannot be checked");
   (* A volume belongs to no project: one left at another root, or by another
      project, is accepted; one Deco did not create is not. *)
   let accepted labels =
@@ -477,3 +508,29 @@ let () =
        (Container_runtime.inspect_owned_volumes
           ~run:(run [ ("dev.deco.project", "example") ])
           loaded))
+
+(* describe_copy: one root or several, explicit and derived names, escaping. *)
+let () =
+  assert (
+    Ownership.describe_copy
+      ~copies:[ (`Image, "img:latest", "/a\027") ]
+      ~keys:[ "[project].name"; "[image].name" ]
+      ~derived:[] ~volumes:[]
+    = "image img:latest belongs to the copy of this project at /a\\x1b, which \
+       still exists or cannot be checked.\n\
+      \  To use both, set [project].name and [image].name in .deco/config.toml.\n\
+      \  Or, if that copy is no longer needed, run deco remove in it, then run \
+       this command again.");
+  assert (
+    Ownership.describe_copy
+      ~copies:[ (`Container, "c", "/a"); (`Image, "i:latest", "/b") ]
+      ~keys:[ "[project].name"; "[container].name" ]
+      ~derived:[ `Image ] ~volumes:[ "db"; "c\027" ]
+    = "container c (at /a) and image i:latest (at /b) belong to copies of this \
+       project that still exist or cannot be checked.\n\
+      \  To use both, set [project].name and [container].name in \
+       .deco/config.toml (the default image name follows [project].name).\n\
+      \  Both copies would still share the named volumes db and c\\x1b; change \
+       their [[mounts.volumes]] sources to separate them.\n\
+      \  Or, if those copies are no longer needed, run deco remove \
+       --keep-volumes in them, then run this command again.")

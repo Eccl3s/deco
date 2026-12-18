@@ -71,6 +71,24 @@ val describe :
     All values are escaped with {!Terminal_text.escape}. Lines are separated by
     ["\n"] with no trailing newline. *)
 
+val describe_copy :
+  copies:([ `Container | `Image ] * string * string) list ->
+  keys:string list ->
+  derived:[ `Container | `Image ] list ->
+  volumes:string list ->
+  string
+(** Explain that this project is a copy of one that still uses its names: each
+    of [copies] (kind, reference, old root; non-empty) was left by a copy of
+    this project whose old root still exists or cannot be checked. The second
+    line says to set [keys] (config keys such as ["[project].name"]) in
+    [.deco/config.toml], noting the kinds in [derived], whose default names
+    follow [[project].name]. When [volumes], the configured named volumes, is
+    not empty, a line says the copies would still share them. The last line
+    suggests removing the old copy with [deco remove], with [--keep-volumes]
+    when [volumes] is not empty, because this copy uses the same volumes, and
+    then running the command again. All values are escaped with
+    {!Terminal_text.escape}; no trailing newline. *)
+
 type identity = User_identity.ids = { uid : int; gid : int }
 
 val identity_label : identity -> string * string

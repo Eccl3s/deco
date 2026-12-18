@@ -126,12 +126,38 @@ let () =
       [];
       ("dev.deco.managed", `String "true") :: labels;
       List.remove_assoc "dev.deco.project" labels;
-      (* A moved project, or another project with the same name elsewhere. *)
-      ("dev.deco.project-root", `String "/old/project")
-      :: List.remove_assoc "dev.deco.project-root" labels;
       ("dev.deco.project", `String "other")
       :: List.remove_assoc "dev.deco.project" labels;
     ];
+  (* A copy of this project whose root still exists: the configured container
+     and image are inspected again so the message reports the whole copy; the
+     image is absent here, so only the container is named. *)
+  (let labels =
+     ("dev.deco.project-root", `String "/old/project")
+     :: List.remove_assoc "dev.deco.project-root" labels
+   in
+   let image = "example-dev-image:latest" in
+   match
+     error false
+       (run
+          [
+            version;
+            (initial, response (container ~labels "running"));
+            (initial, response (container ~labels "running"));
+            ( Podman_command.inspect "image" image,
+              response ~status:(Unix.WEXITED 125) "" );
+            ( Podman_command.exists "image" image,
+              response ~status:(Unix.WEXITED 1) "" );
+          ])
+   with
+   | Stop.Conflict message ->
+       assert (
+         String.starts_with
+           ~prefix:
+             "container example-dev-container belongs to the copy of this \
+              project at /old/project, which still exists"
+           message)
+   | _ -> assert false);
   let absent target =
     [
       (inspect target, response ~status:(Unix.WEXITED 125) "");
@@ -306,6 +332,10 @@ let () =
           events := "stop" :: !events;
           stopped := true;
           response ""
+      | [ "podman"; "--remote=false"; "image"; "inspect"; "--"; _ ] ->
+          Ok { Process.status = Unix.WEXITED 125; stdout = ""; stderr = "" }
+      | [ "podman"; "--remote=false"; "image"; "exists"; "--"; _ ] ->
+          Ok { Process.status = Unix.WEXITED 1; stdout = ""; stderr = "" }
       | _ -> failwith ("Unexpected command: " ^ String.concat " " argv)
     in
     let hook argv =
@@ -347,23 +377,20 @@ let () =
   (match scenario ~root:"/old/project" ~root_gone:gone hooked "exited" with
   | Ok { stopped = false; moved_from = Some "/old/project"; _ }, [], [] -> ()
   | _ -> assert false);
-  (* When the old root is not confirmed gone, the hint names no command: stop
-     must not suggest remove --force. *)
+  (* When the old root is not confirmed gone, the copy is reported, naming no
+     command that would change it: stop must not suggest remove --force. *)
   (match
      scenario ~root:"/old/project" ~root_gone:(fun _ -> false) hooked "running"
    with
   | Error { cause = Stop.Conflict message; stop_completed = false }, [], [] ->
       assert (
-        String.starts_with
-          ~prefix:
-            "container example-dev-container belongs to a Deco project with \
-             the same name at another location"
-          message);
-      assert (
-        contains message
-          "\n\
-          \  /old/project still exists or cannot be checked, so Deco does not \
-           change what was left there.\n");
+        message
+        = "container example-dev-container belongs to the copy of this project \
+           at /old/project, which still exists or cannot be checked.\n\
+          \  To use both, set [project].name in .deco/config.toml (the default \
+           container name follows [project].name).\n\
+          \  Or, if that copy is no longer needed, run deco remove in it, then \
+           run this command again.");
       assert (not (contains message "remove --force"))
   | _ -> assert false);
   (match scenario ~hook_status:(Unix.WEXITED 5) hooked "running" with

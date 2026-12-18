@@ -209,9 +209,37 @@ deco: container my-project-dev-container was left by this project at /home/me/my
   Run deco assemble to replace it, or deco stop --no-hooks to stop it.
 ```
 
-When the old root exists or cannot be checked, the message shows the
-conflicting labels, states that Deco does not change what was left there, and
-suggests a different configured name.
+When the old root exists or cannot be checked, the project is a copy next to
+the original, which still uses the same names. Deco then inspects the
+configured container and image, and reports every one that is a moved
+resource whose old root is not gone in a single message: each resource's kind
+and name, the copy's root (each resource's own root, when they differ), and
+the configuration keys to set in `.deco/config.toml` to use both copies.
+`[project].name` is always listed, because the copies share it.
+`[container].name` and `[image].name` are listed for each reported resource
+whose name is set explicitly; a reported resource whose name defaults from
+`project.name` is noted as following it. Renaming does not separate named
+volumes: the copies use the same `[[mounts.volumes]]` sources, and any
+project may use a Deco volume. So when named volumes are configured, a line
+names them and says to change their sources to separate them. A last line
+suggests removing the old copy if it is no longer needed and then running
+the command again, with `deco remove --keep-volumes` when named volumes are
+configured, because this copy uses the same volumes:
+
+```text
+deco: container my-project-dev-container and image my-project-dev-image:latest belong to the copy of this project at /home/me/my-project, which still exists or cannot be checked.
+  To use both, set [project].name in .deco/config.toml (the default container and image names follow [project].name).
+  Both copies would still share the named volume my-project-cache; change their [[mounts.volumes]] sources to separate them.
+  Or, if that copy is no longer needed, run deco remove --keep-volumes in it, then run this command again.
+```
+
+Only conflicts with such a copy are combined. Other conflicts, and moved
+resources whose old root was not checked, are reported one resource at a
+time.
+
+If those extra inspections fail, the message describes the refused resource
+alone, with its conflicting labels and the statement that Deco does not
+change what was left there.
 
 Named volumes are never moved resources, because they carry no root.
 

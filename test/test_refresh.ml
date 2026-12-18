@@ -399,7 +399,7 @@ let () =
   | Ok o -> assert (o.image_rebuilt && o.container_removed)
   | Error _ -> failwith "refresh with a used moved image failed");
   assert (mutations w = [ "build"; "stop"; "rm"; "create"; "start" ]);
-  (* The old root still exists. *)
+  (* The old root still exists: the whole copy is reported at once. *)
   let w =
     world
       ~image:{ old_image with owned = Moved }
@@ -410,7 +410,9 @@ let () =
   | Error { cause = Conflict message; completed = [] }, [] ->
       assert (
         String.starts_with
-          ~prefix:"image example-dev-image:latest belongs to a Deco project"
+          ~prefix:
+            "container example-dev-container and image \
+             example-dev-image:latest belong to the copy of this project at"
           message)
   | _ -> failwith "expected a conflict");
   assert (mutations w = []);

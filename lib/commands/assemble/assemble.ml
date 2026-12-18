@@ -103,8 +103,8 @@ let run ?execute ?read_many
   let image_moved = ref None and container_moved = ref None in
   let own_or_moved found resource labels =
     match
-      Container_runtime.verify_ownership_or_moved ~root_gone loaded resource
-        labels
+      Container_runtime.verify_ownership_or_moved ~run:read ~root_gone loaded
+        resource labels
     with
     | Ok moved ->
         found := moved;

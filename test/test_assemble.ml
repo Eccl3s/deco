@@ -807,11 +807,35 @@ let () =
       refused "container example-dev-container" summary
         [ info; ie (response ""); ii (); ce (response ""); ci ~labels () ])
     [
-      ( owned_by "/old/project",
-        "belongs to a Deco project with the same name at another location" );
       (owned_by ~project:"other" "/other", "belongs to Deco project \"other\"");
       ( owned_by ~managed:"false" "/project",
         "exists but was not created by Deco" );
+    ];
+  (* A copy of this project whose root still exists: the configured container
+     and image are inspected again, and the copy is reported by what it
+     holds. *)
+  let copy = owned_by "/old/project" in
+  let at =
+    "belongs to the copy of this project at /old/project, which still exists \
+     or cannot be checked."
+  in
+  refused "image example-dev-image:latest" at
+    [
+      info;
+      ie (response "");
+      ii ~labels:copy ();
+      ce (response ~code:1 "");
+      ii ~labels:copy ();
+    ];
+  refused "container example-dev-container" at
+    [
+      info;
+      ie (response "");
+      ii ();
+      ce (response "");
+      ci ~labels:copy ();
+      ci ~labels:copy ();
+      ii ();
     ];
   List.iter
     (fun bad ->

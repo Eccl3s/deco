@@ -856,13 +856,15 @@ let () =
         assert (contains message fragment)
     | _ -> assert false
   in
-  (* The old root is checked with the injected predicate. *)
+  (* The old root is checked with the injected predicate; when it exists, the
+     whole copy is reported. *)
   refused
     ~gone:(fun path ->
       assert (path = "/old/project");
       false)
-    "/old/project still exists or cannot be checked, so Deco does not change \
-     what was left there.";
+    "container example-dev-container and image example-dev-image:latest belong \
+     to the copy of this project at /old/project, which still exists or cannot \
+     be checked.";
   (* Without --force the predicate is never consulted. *)
   refused ~force:false
     ~gone:(fun _ -> failwith "root_gone without --force")

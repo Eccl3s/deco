@@ -108,6 +108,7 @@ type resource =
           [name:tag] or name, a supplied ID, or a named volume's name. *)
 
 val verify_ownership :
+  ?run:Podman.runner ->
   ?root_gone:(string -> bool) ->
   Config_loader.t ->
   resource ->
@@ -119,8 +120,14 @@ val verify_ownership :
     {!Ownership.describe} and names the resource by its reference. For a
     resource left by a moved copy of the project, [root_gone], when given,
     decides whether it is described as [`Gone] or [`Present]; without it the
-    check reads nothing from the host and the description is [`Unchecked]. The
-    single ownership check used before any lifecycle operation. *)
+    check reads nothing from the host and the description is [`Unchecked]. When
+    the old root is present and [run] is given, the configured container and
+    image are inspected with it, and every one left by a copy of this project
+    whose root still exists is reported in one message
+    ({!Ownership.describe_copy}), with the config keys to change: this project
+    is a copy next to the original. If those inspections fail, the message
+    describes this resource alone. The single ownership check used before any
+    lifecycle operation. *)
 
 val inspect :
   ?run:Podman.runner ->
@@ -207,6 +214,7 @@ val inspect_owned_volumes :
     runs when no named volume is configured. Nothing is changed. *)
 
 val verify_ownership_or_moved :
+  ?run:Podman.runner ->
   ?root_gone:(string -> bool) ->
   Config_loader.t ->
   resource ->
@@ -215,8 +223,9 @@ val verify_ownership_or_moved :
 (** {!verify_ownership}, returning [Ok None] for an owned resource. With
     [root_gone], a container or image left by a moved copy of the project
     ({!Ownership.moved}) is [Ok (Some old_root)] when [root_gone] confirms its
-    old root is gone, and a [Conflict] whose hint says the old root is not
-    confirmed gone otherwise. *)
+    old root is gone, and otherwise a [Conflict] that says the old root is not
+    confirmed gone, reporting the whole copy when [run] is given, as
+    {!verify_ownership} does. *)
 
 type 'a removable = {
   resource : 'a;

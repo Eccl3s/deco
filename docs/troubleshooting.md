@@ -104,16 +104,23 @@ From the project's new location:
 Anything installed by hand inside the old container is lost; named volumes
 and the project's files are kept.
 
-If the old copy still exists, `assemble`, `refresh`, `remove` and `stop`
-refuse with exit code 4:
+If the old copy still exists, for example because the project was copied
+rather than moved, Deco commands refuse with exit code 4 and list the
+container, image and named volumes the two copies share:
 
 ```text
-  /home/me/my-project still exists or cannot be checked, so Deco does not change what was left there.
+deco: container my-project-dev-container and image my-project-dev-image:latest belong to the copy of this project at /home/me/my-project, which still exists or cannot be checked.
+  To use both, set [project].name in .deco/config.toml (the default container and image names follow [project].name).
+  Both copies would still share the named volume my-project-cache; change their [[mounts.volumes]] sources to separate them.
+  Or, if that copy is no longer needed, run deco remove --keep-volumes in it, then run this command again.
 ```
 
-Delete or move away the old copy first, or mount its drive if it is on one
-that isn't mounted. If both copies are meant to exist, give this one different
-names in `.deco/config.toml` instead.
+If both copies are meant to exist, set the listed keys in this copy's
+`.deco/config.toml`. Renaming the project doesn't separate named volumes:
+sharing a cache is usually fine, but give a data volume, such as a database's,
+a different source. If the old copy isn't needed, run
+`deco remove --keep-volumes` in it, so this copy keeps its volumes, then
+delete it. If the old copy is on a drive that isn't mounted, mount it first.
 
 ## Settings changed since the container was created
 
