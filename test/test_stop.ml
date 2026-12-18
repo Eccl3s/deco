@@ -57,7 +57,8 @@ let () =
   let inspect target = Podman_command.inspect "container" target in
   let initial = inspect "example-dev-container" in
   let version = (Podman_command.version, response "") in
-  let run ?(batch = false) script =
+  (* No old root is gone unless a test says so. *)
+  let run ?(batch = false) ?(root_gone = fun _ -> false) script =
     let remaining = ref script in
     let read argv =
       match !remaining with
@@ -74,7 +75,7 @@ let () =
     let result =
       Stop.run ~run:read
         ?read_many:(if batch then Some read_many else None)
-        loaded
+        ~root_gone loaded
     in
     assert (!remaining = []);
     result
@@ -256,7 +257,14 @@ let () =
       : Config_loader.t)
   in
   let hooked = load "project.name='example'\nhooks.pre_stop='echo bye'\n" in
-  let container ?(workdir = "/") state =
+  let contains text fragment =
+    let rec loop i =
+      i + String.length fragment <= String.length text
+      && (String.sub text i (String.length fragment) = fragment || loop (i + 1))
+    in
+    loop 0
+  in
+  let container ?(workdir = "/") ?(root = "/project") state =
     Yojson.Basic.to_string
       (`List
          [
@@ -273,7 +281,7 @@ let () =
                          [
                            ("dev.deco.managed", `String "true");
                            ("dev.deco.project", `String "example");
-                           ("dev.deco.project-root", `String "/project");
+                           ("dev.deco.project-root", `String root);
                          ] );
                      ("WorkingDir", `String workdir);
                    ] );
@@ -282,8 +290,8 @@ let () =
              ];
          ])
   in
-  let scenario ?(hooks = true) ?(hook_status = Unix.WEXITED 0) ?workdir loaded
-      state =
+  let scenario ?(hooks = true) ?(hook_status = Unix.WEXITED 0) ?workdir ?root
+      ?(root_gone = fun _ -> false) loaded state =
     let events = ref [] and warnings = ref [] and stopped = ref false in
     let response stdout =
       Ok { Process.status = Unix.WEXITED 0; stdout; stderr = "" }
@@ -292,7 +300,8 @@ let () =
       match argv with
       | [ "podman"; "--remote=false"; "version" ] -> response ""
       | [ "podman"; "--remote=false"; "container"; "inspect"; "--"; _ ] ->
-          response (container ?workdir (if !stopped then "exited" else state))
+          response
+            (container ?workdir ?root (if !stopped then "exited" else state))
       | [ "podman"; "--remote=false"; "stop"; "--"; "cid" ] ->
           events := "stop" :: !events;
           stopped := true;
@@ -307,7 +316,7 @@ let () =
       Ok { Process.status = hook_status; stdout = ""; stderr = "" }
     in
     let result =
-      Stop.run ~run ~hooks ~hook
+      Stop.run ~run ~hooks ~hook ~root_gone
         ~warn:(fun message -> warnings := message :: !warnings)
         loaded
     in
@@ -320,7 +329,42 @@ let () =
   | Ok { stopped = false; _ }, [], [] -> ()
   | _ -> assert false);
   (match scenario ~hooks:false hooked "running" with
-  | Ok { stopped = true; _ }, [ "stop" ], [] -> ()
+  | Ok { stopped = true; moved_from = None; _ }, [ "stop" ], [] -> ()
+  | _ -> assert false);
+  (* A container left by a moved copy whose old root is gone is stopped
+     without its hook, checked at both inspections; one whose old root exists
+     is a conflict. *)
+  let checked = ref [] in
+  let gone path =
+    checked := path :: !checked;
+    true
+  in
+  (match scenario ~root:"/old/project" ~root_gone:gone hooked "running" with
+  | Ok { stopped = true; moved_from = Some "/old/project"; _ }, [ "stop" ], []
+    ->
+      assert (!checked = [ "/old/project"; "/old/project" ])
+  | _ -> assert false);
+  (match scenario ~root:"/old/project" ~root_gone:gone hooked "exited" with
+  | Ok { stopped = false; moved_from = Some "/old/project"; _ }, [], [] -> ()
+  | _ -> assert false);
+  (* When the old root is not confirmed gone, the hint names no command: stop
+     must not suggest remove --force. *)
+  (match
+     scenario ~root:"/old/project" ~root_gone:(fun _ -> false) hooked "running"
+   with
+  | Error { cause = Stop.Conflict message; stop_completed = false }, [], [] ->
+      assert (
+        String.starts_with
+          ~prefix:
+            "container example-dev-container belongs to a Deco project with \
+             the same name at another location"
+          message);
+      assert (
+        contains message
+          "\n\
+          \  /old/project still exists or cannot be checked, so Deco does not \
+           change what was left there.\n");
+      assert (not (contains message "remove --force"))
   | _ -> assert false);
   (match scenario ~hook_status:(Unix.WEXITED 5) hooked "running" with
   | ( Error

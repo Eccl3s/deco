@@ -51,7 +51,10 @@ let () =
     "Stop preview\nNo commands will be run.\n\n"
     ^ "1. Check Podman availability.\n"
     ^ "2. Inspect container example-dev-container and verify project ownership \
-       and supported state.\n" ^ "3. If the container is running, stop it:\n"
+       and supported state.\n"
+    ^ "   A container left by this project at another root is accepted only if \
+       that root no longer exists.\n"
+    ^ "3. If the container is running, stop it:\n"
     ^ "    podman --remote=false stop \\\n      -- '<container-id>'"
     ^ "\n   Already-stopped containers require no mutation.\n"
     ^ "4. After stopping, reinspect the same container and verify its ID, \

@@ -83,6 +83,12 @@ deco: container my-project-dev-container belongs to a Deco project with the same
   Otherwise, set [container].name in .deco/config.toml to use a different name.
 ```
 
+A container that was running when you moved the project keeps running. To
+stop it, run `deco stop --no-hooks` from the new location. The moved project
+isn't trusted there yet, and `--no-hooks` doesn't need trust; Deco runs no
+hook in the old container either way. It stops it only if the old location no
+longer exists.
+
 From the project's new location:
 
 1. Run `deco trust`. The approval belongs to the old location, so the moved
@@ -94,10 +100,11 @@ From the project's new location:
 3. Run `deco assemble` to create a fresh container, which uses the existing
    named volumes.
 
-If the old copy still exists, `deco remove --force` refuses with exit code 4:
+If the old copy still exists, `deco remove --force` and `deco stop` refuse
+with exit code 4:
 
 ```text
-  /home/me/my-project still exists or cannot be checked, so deco remove --force does not remove it.
+  /home/me/my-project still exists or cannot be checked, so Deco does not change what was left there.
 ```
 
 Delete or move away the old copy first, or mount its drive if it is on one

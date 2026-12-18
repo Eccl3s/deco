@@ -14,7 +14,8 @@ let pre_stop_step loaded ~hooks =
         ^ "\n\
           \   A failed hook leaves the container running and stops the \
            operation. If the container cannot run the hook as configured, the \
-           hook is skipped with a warning.")
+           hook is skipped with a warning. It is never run in a container left \
+           at another root.")
       (Hook.command loaded Hook.Pre_stop)
 
 let make ?(hooks = true) (loaded : Config_loader.t) =
@@ -38,7 +39,9 @@ let render plan =
          "Check Podman availability.";
          "Inspect container "
          ^ Command_plan.quote plan.container_name
-         ^ " and verify project ownership and supported state.";
+         ^ " and verify project ownership and supported state.\n\
+           \   A container left by this project at another root is accepted \
+            only if that root no longer exists.";
        ]
       @ Option.to_list plan.pre_stop
       @ [

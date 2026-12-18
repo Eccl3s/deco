@@ -24,6 +24,19 @@ For a running container, `stop` runs `pre_stop` and then stops it, printing
 `Already stopped: <name>` and runs no hook. A missing container, or one this
 project doesn't own, exits with code 4.
 
+After the project directory is moved, `stop` still stops the container left
+at the old location, as long as that location no longer exists. It runs no
+hook in it, because that container was created from the old copy's
+configuration. The moved project isn't trusted at its new location until you
+run `deco trust`, so use `deco stop --no-hooks` before then:
+
+```text
+Stopped my-project-dev-container, left by this project at /home/me/my-project, which no longer exists; no hooks were run.
+```
+
+If the old location still exists, `stop` exits with code 4 and changes
+nothing. See [Moved projects](../troubleshooting.md#moved-projects).
+
 If `pre_stop` fails, the container is left running and `stop` exits with the
 hook's status.
 
@@ -38,7 +51,8 @@ even when the configuration isn't trusted, and prints a warning.
 
 ```sh
 deco stop
-deco stop --no-hooks   # after pulling an unreviewed .deco/ change
+deco stop --no-hooks   # after pulling an unreviewed .deco/ change,
+                       # or after moving the project
 ```
 
 ## See also

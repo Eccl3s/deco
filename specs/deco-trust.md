@@ -275,6 +275,12 @@ configuration they do not trust, and stop or remove a container whose
   `remove --no-hooks --force` on configuration that is not trusted fails with
   exit code `5`. A moved project has no approval at its new root, so it must
   be approved with `deco trust` before `remove --force` can recover it.
+- `stop` also accepts a container left by a moved copy of the project whose
+  old root is gone, and never runs `pre_stop` in it. `stop --no-hooks`
+  therefore stops it without trust, like an owned container; this is how a
+  user stops it from the new root before approving the configuration there.
+  Plain `stop` on configuration that is not trusted fails with exit code `5`
+  and suggests `--no-hooks`, whether or not the container was moved.
 - Named volumes belong to no project, so configuration may name a volume that
   another project created and uses. `remove` therefore requires trust to
   remove named volumes: `remove --no-hooks` on configuration that is not

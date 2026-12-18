@@ -52,8 +52,8 @@ let root_gone path =
 
 let not_gone old_root =
   Terminal_text.escape old_root
-  ^ " still exists or cannot be checked, so deco remove --force does not \
-     remove it."
+  ^ " still exists or cannot be checked, so Deco does not change what was left \
+     there."
 
 let describe ?(old_root_present = false) ~kind ~reference conflicts =
   let text = Terminal_text.escape in

@@ -7,6 +7,11 @@ releases may change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- `deco stop` stops the container left by a moved copy of the project when
+  the old location no longer exists, without running hooks in it.
+
 ### Changed
 
 - Named volumes get only the `dev.deco.managed` label, and Deco accepts any

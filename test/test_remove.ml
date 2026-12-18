@@ -861,8 +861,8 @@ let () =
     ~gone:(fun path ->
       assert (path = "/old/project");
       false)
-    "/old/project still exists or cannot be checked, so deco remove --force \
-     does not remove it.";
+    "/old/project still exists or cannot be checked, so Deco does not change \
+     what was left there.";
   (* Without --force the predicate is never consulted. *)
   refused ~force:false
     ~gone:(fun _ -> failwith "root_gone without --force")

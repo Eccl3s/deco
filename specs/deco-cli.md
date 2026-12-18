@@ -174,9 +174,9 @@ cannot tell a deleted directory from one on storage that is not mounted, so a
 user whose old copy may be on removable or network storage must mount it
 first.
 
-Only `remove --force` accepts moved resources. Every other command, and
-`remove` without `--force`, treats them as conflicts and fails with exit code
-`4`. The conflict message for a moved resource names its old root and
+Only `remove --force` and, for containers only, `stop` accept moved
+resources. Every other command, and `remove` without `--force`, treats them
+as conflicts and fails with exit code `4`. The conflict message for a moved resource names its old root and
 suggests `deco remove --force --keep-volumes` on condition that the old copy
 is gone. Named volumes are never moved resources, because they carry no root.
 
@@ -531,6 +531,26 @@ For a running container, runs `pre_stop` and then stops it. If `pre_stop`
 fails, the container remains running. If the container is already stopped,
 the command succeeds without running the hook. A missing container fails with
 exit code `4`.
+
+`stop` also accepts a container left by a moved copy of the project whose old
+root is gone, as defined in
+[Resources left by a moved project](#resources-left-by-a-moved-project); its
+old root is checked at every inspection. It never runs `pre_stop` in such a
+container, because the container was created from the old copy's
+configuration. Human output names the container and its old root, and states
+that the old root no longer exists and, when it stopped the container, that
+no hooks were run, for example:
+
+```text
+Stopped my-project-dev-container, left by this project at /home/me/my-project, which no longer exists; no hooks were run.
+Already stopped: my-project-dev-container, left by this project at /home/me/my-project, which no longer exists.
+```
+
+When the old root exists or cannot be checked, the container is a conflict
+with exit code `4`, and the message says that Deco does not change it. A
+moved project is not trusted at its new root, so `stop --no-hooks` is the way
+to stop such a container before `deco trust`; see
+[`deco-trust.md`](./deco-trust.md).
 
 `--no-hooks` skips `pre_stop` and lets `stop` run when the configuration is
 not trusted, as defined by [`deco-trust.md`](./deco-trust.md).

@@ -24,11 +24,27 @@ let execute selection dry_run no_hooks =
             loaded
         with
         | Ok outcome ->
-            Printf.printf "%s %s\n"
-              (if outcome.Deco.Stop.stopped then "Stopped"
-               else "Already stopped:")
+            let name =
               loaded.Deco.Config_loader.effective.Config.Effective.container
-                .name;
+                .name
+            in
+            (match outcome with
+            | { Deco.Stop.stopped = true; moved_from = Some old_root; _ } ->
+                Printf.printf
+                  "Stopped %s, left by this project at %s, which no longer \
+                   exists; no hooks were run.\n"
+                  name
+                  (Deco.Terminal_text.escape old_root)
+            | { Deco.Stop.stopped = true; moved_from = None; _ } ->
+                Printf.printf "Stopped %s\n" name
+            | { Deco.Stop.stopped = false; moved_from = Some old_root; _ } ->
+                Printf.printf
+                  "Already stopped: %s, left by this project at %s, which no \
+                   longer exists.\n"
+                  name
+                  (Deco.Terminal_text.escape old_root)
+            | { Deco.Stop.stopped = false; moved_from = None; _ } ->
+                Printf.printf "Already stopped: %s\n" name);
             0
         | Error error ->
             let message, code =

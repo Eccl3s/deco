@@ -39,9 +39,10 @@ val root_gone : string -> bool
     [false]. The only check here that reads the host filesystem. *)
 
 val not_gone : string -> string
-(** The sentence, without indentation or a trailing newline, saying that
-    [remove --force] leaves a moved resource because its old root still exists
-    or cannot be checked. The root is escaped. *)
+(** The sentence, without indentation or a trailing newline, saying that Deco
+    does not change a moved resource because its old root still exists or cannot
+    be checked. It names no command, because [stop] and [remove --force] both
+    use it. The root is escaped. *)
 
 val describe :
   ?old_root_present:bool ->
@@ -59,8 +60,8 @@ val describe :
     belong to a live project. The hint suggests
     [deco remove --force --keep-volumes], which removes the project's old
     container and image, whichever resource is reported. With [old_root_present]
-    (default [false]), for a moved resource that [remove --force] refused, the
-    hint is {!not_gone} instead. All values are escaped with
+    (default [false]), for a moved resource that [stop] or [remove --force]
+    refused, the hint is {!not_gone} instead. All values are escaped with
     {!Terminal_text.escape}. Lines are separated by ["\n"] with no trailing
     newline. *)
 

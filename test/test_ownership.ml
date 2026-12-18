@@ -117,8 +117,8 @@ let () =
          same name at another location\n\
         \  dev.deco.project-root: expected \"/home/user/example\", found \
          \"/old/example\"\n\
-        \  /old/example still exists or cannot be checked, so deco remove \
-         --force does not remove it.\n\
+        \  /old/example still exists or cannot be checked, so Deco does not \
+         change what was left there.\n\
         \  If that copy is still in use, set [container].name in \
          .deco/config.toml to use a different name.");
 
