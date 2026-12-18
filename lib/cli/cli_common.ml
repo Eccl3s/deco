@@ -114,14 +114,21 @@ let load_project_quietly selection =
   | Directory directory -> load (Deco.Project.select ~directory)
   | Named name -> Result.to_option (Deco.Named_project.load ~name ())
 
-let load_trusted_project ?(no_hooks = false) ?(force = false) ~command ~dry_run
-    selection =
-  (* [remove --force] changes containers Deco may not have created, so
-     [--no-hooks] does not waive trust for it (specs/deco-trust.md §6). *)
-  let no_hooks = no_hooks && not force in
+let load_trusted_project ?(no_hooks = false) ?(force = false)
+    ?(keep_volumes = true) ~command ~dry_run selection =
   match load_project selection with
   | Error code -> Error code
   | Ok loaded -> (
+      (* [remove --force] changes containers Deco may not have created, and
+         [remove] removes named volumes any Deco project may have created, so
+         [--no-hooks] does not waive trust for either (specs/deco-trust.md
+         §6). *)
+      let volumes =
+        (not keep_volumes)
+        && Config.Effective.named_volumes loaded.Deco.Config_loader.effective
+           <> []
+      in
+      let no_hooks = no_hooks && (not force) && not volumes in
       match Deco.Trust.check loaded with
       | Error error ->
           prerr_endline ("deco: " ^ Deco.Trust.error_to_string error);
@@ -140,7 +147,8 @@ let load_trusted_project ?(no_hooks = false) ?(force = false) ~command ~dry_run
                 prerr_string (Deco.Trust.dry_run_note ~command);
                 Ok loaded)
               else (
-                prerr_string (Deco.Trust.failure_message ~force ~command status);
+                prerr_string
+                  (Deco.Trust.failure_message ~force ~volumes ~command status);
                 Error 5)))
 
 let report_execution_result = function

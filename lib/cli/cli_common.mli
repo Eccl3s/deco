@@ -43,6 +43,7 @@ val load_project_quietly : selection -> Deco.Config_loader.t option
 val load_trusted_project :
   ?no_hooks:bool ->
   ?force:bool ->
+  ?keep_volumes:bool ->
   command:string ->
   dry_run:bool ->
   selection ->
@@ -57,6 +58,8 @@ val load_trusted_project :
     configuration that is not trusted is then allowed, with
     {!Deco.Trust.no_hooks_warning} instead of a failure or the dry-run note.
     [force] (default [false]) is [remove]'s [--force]: it cancels that waiver,
-    and is passed to {!Deco.Trust.failure_message}. *)
+    and is passed to {!Deco.Trust.failure_message}. So does a configured named
+    volume unless [keep_volumes] ([--keep-volumes], default [true]): any
+    project's Deco volume may be named, so removing one requires trust. *)
 
 val report_execution_result : (Deco.Exec.outcome, Deco.Exec.error) result -> int

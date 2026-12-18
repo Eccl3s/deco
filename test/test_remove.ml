@@ -687,10 +687,11 @@ let () =
   | Error { cause = Remove.Planning _; completed = [] } -> ()
   | _ -> assert false
 
-(* --force removes the container, volumes and image left by a moved copy of the
-   project whose old root is gone, announcing each and running no hook; it
-   refuses them when the old root is not confirmed gone, without --force, and
-   with --keep-volumes. *)
+(* --force removes the container and image left by a moved copy of the project
+   whose old root is gone, announcing each and running no hook, and refuses
+   them when the old root is not confirmed gone or without --force. Named
+   volumes belong to no root: they are removed like owned ones, or kept with
+   --keep-volumes. *)
 let () =
   let source =
     Result.get_ok
@@ -820,10 +821,7 @@ let () =
     let on_moved (m : Remove.moved) =
       events :=
         Printf.sprintf "moved %s %s %s"
-          (match m.kind with
-          | `Container -> "container"
-          | `Image -> "image"
-          | `Volume -> "volume")
+          (match m.kind with `Container -> "container" | `Image -> "image")
           m.name m.old_root
         :: !events
     in
@@ -846,7 +844,6 @@ let () =
         "moved container example-dev-container /old/project";
         "stop";
         "rm container";
-        "moved volume cache /old/project";
         "rm volume";
         "moved image example-dev-image:latest /old/project";
         "rm image";
@@ -870,7 +867,23 @@ let () =
   refused ~force:false
     ~gone:(fun _ -> failwith "root_gone without --force")
     "belongs to a Deco project with the same name at another location";
-  refused ~keep_volumes:true "--keep-volumes cannot keep it";
+  (match scenario ~keep_volumes:true () with
+  | ( Ok
+        {
+          container_removed = true;
+          volumes_removed = [];
+          image_removed = true;
+          _;
+        },
+      [
+        "moved container example-dev-container /old/project";
+        "stop";
+        "rm container";
+        "moved image example-dev-image:latest /old/project";
+        "rm image";
+      ] ) ->
+      ()
+  | _ -> assert false);
   (* A moved container is held to the states Stop.run accepts, before it is
      announced; a stopped one is removed without a stop. *)
   List.iter
@@ -885,28 +898,32 @@ let () =
   refused ~volume_users:{|[{"Id":"other","ImageID":"x","Names":["other"]}]|}
     "other";
   (* A root that reappears after the container is removed stops the run before
-     the volume changes. *)
+     the image changes. *)
   let calls = ref 0 in
   match
     scenario
       ~gone:(fun _ ->
         incr calls;
-        (* Gone for the three initial inspections, the check before the stop
-           and the re-inspection before the removal, then present. *)
+        (* Gone for the two initial inspections, the check before the stop and
+           the inspections before and after the removal, then present. *)
         !calls <= 5)
       ()
   with
   | ( Error
         {
           cause = Remove.Conflict message;
-          completed = [ Remove.Stop_container; Remove.Remove_container ];
+          completed =
+            [
+              Remove.Stop_container;
+              Remove.Remove_container;
+              Remove.Remove_volume;
+            ];
         },
       [
         "moved container example-dev-container /old/project";
         "stop";
         "rm container";
+        "rm volume";
       ] ) ->
-      assert (
-        contains message
-          "volume cache: /old/project still exists or cannot be checked")
+      assert (contains message "/old/project still exists or cannot be checked")
   | _ -> assert false

@@ -444,22 +444,31 @@ Mounts are *create-time*.
 ### Named volumes
 
 A volume's `source` is its name: letters, digits, `_`, `.` and `-`, starting
-with a letter or digit. Deco creates missing volumes with its
-[ownership labels](concepts.md#managed-resources-and-ownership) and refuses,
-with exit code 4, to use one that exists without them.
+with a letter or digit. Deco creates missing volumes with the
+`dev.deco.managed` [label](concepts.md#managed-resources-and-ownership) and
+refuses, with exit code 4, to use one that exists without it. A volume
+belongs to no project, so several projects can share one, such as a package
+cache, and a moved project keeps its volumes.
+
+```toml
+[[mounts.volumes]]
+type = "volume"
+source = "uv-cache"          # the same name in each project shares it
+target = "/home/dev/.cache/uv"
+```
 
 | Command | Named volumes |
 | --- | --- |
 | `deco assemble` | Creates missing ones; reuses existing ones. |
 | `deco refresh` | Keeps them and their contents. |
 | `deco refresh --volumes` | Removes them, then recreates them empty. |
-| `deco remove` | Removes them. |
+| `deco remove` | Removes them, even if another project also configures them. |
 | `deco remove --keep-volumes` | Keeps them and their contents. |
-| `deco remove --force` | Also removes volumes left by this project at a previous location that no longer exists. |
 
 A volume that another container also uses isn't removed: `remove` and
 `refresh --volumes` exit with code 4, naming the container, before changing
-anything.
+anything. Removing named volumes requires
+[trusted](trust-and-security.md) configuration, even with `--no-hooks`.
 
 ## Lifecycle hooks
 

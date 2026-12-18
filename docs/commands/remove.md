@@ -15,7 +15,7 @@ deco remove [--keep-image] [--force] [--keep-volumes] [--no-hooks] [--dry-run] [
 | `--keep-image` | Keep the image, without inspecting it. |
 | `--force` | Stop and remove the other containers that use the image, then remove the image. Also removes the container, image and named volumes left by this project at a previous location that no longer exists. Can't be combined with `--keep-image`. |
 | `--keep-volumes` | Keep the configured named volumes and their contents. |
-| `--no-hooks` | Skip the `pre_stop` hook. The configuration then doesn't need to be trusted. |
+| `--no-hooks` | Skip the `pre_stop` hook. The configuration then doesn't need to be trusted, unless named volumes would be removed. |
 | `-d`, `--dry-run` | Print what would be removed, in order, without querying Podman. |
 | `-p NAME`, `--project=NAME` | Select an assembled project by name; see [Selecting a project](../concepts.md#selecting-a-project). |
 | `--project-dir=PATH` | Select a project directory without searching its parents. |
@@ -30,9 +30,12 @@ deco remove [--keep-image] [--force] [--keep-volumes] [--no-hooks] [--dry-run] [
 4. Remove the image, unless `--keep-image` is given.
 
 It reports each resource as removed or already absent; missing resources
-aren't an error. Only resources that carry this project's
-[ownership labels](../concepts.md#managed-resources-and-ownership) are
-removed. Anything else with a configured name exits with code 4.
+aren't an error. Only a container and image that carry this project's
+[ownership labels](../concepts.md#managed-resources-and-ownership), and named
+volumes created by Deco, are removed. Anything else with a configured name
+exits with code 4. A named volume can be shared with other projects; `remove`
+deletes it unless another existing container uses it, so use `--keep-volumes`
+to keep a shared cache.
 
 Removal is refused with exit code 4 when:
 
@@ -60,19 +63,19 @@ the project's own, `--force` requires trusted configuration even with
 
 ### Recovering a moved project
 
-After the project directory is moved or renamed, its container, image and
-named volumes still carry the old path in their
+After the project directory is moved or renamed, its container and image
+still carry the old path in their
 [ownership labels](../concepts.md#managed-resources-and-ownership). `--force`
 also removes those, but only when the old path no longer exists, so it never
-takes resources from another copy of the project with the same name. Deco
-prints a line for each one before changing it:
+takes resources from another copy of the project with the same name. Named
+volumes carry no path, so `--keep-volumes` keeps them as usual. Deco prints a
+line for each moved resource before changing it:
 
 ```text
 Removing container my-project-dev-container left by this project at /home/me/my-project, which no longer exists.
-Removing volume my-project-cache left by this project at /home/me/my-project, which no longer exists; its data is lost.
 Removing image my-project-dev-image:latest left by this project at /home/me/my-project, which no longer exists.
 Removed container my-project-dev-container
-Removed volume my-project-cache
+Volume removal skipped (--keep-volumes).
 Removed image my-project-dev-image:latest
 ```
 
@@ -82,9 +85,6 @@ Removed image my-project-dev-image:latest
   of a permission error), `remove --force` exits with code 4 before changing
   anything. Deco can't tell a deleted directory from one on a drive that isn't
   mounted, so mount it first if the old copy might be on one.
-- Podman can't relabel a volume, so a volume left by the old copy can't be
-  kept: `--force --keep-volumes` exits with code 4 before changing anything.
-  To keep its data, save it with `podman volume export` first.
 
 See [Moved projects](../troubleshooting.md#moved-projects) for the whole
 workflow.
@@ -104,6 +104,7 @@ deco remove
 deco remove --keep-volumes   # keep caches and data for the next assemble
 deco remove --force          # also remove other containers using the image,
                              # and what this project left at an old location
+deco remove --force --keep-volumes   # recover a moved project, keeping its data
 deco remove --dry-run
 ```
 

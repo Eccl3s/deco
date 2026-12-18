@@ -3,9 +3,19 @@ type conflict = { label : string; expected : string; actual : string list }
     means mismatched, and multiple values mean duplicated. *)
 
 val labels : project:string -> project_root:string -> (string * string) list
-(** The ownership labels every Deco resource carries, in order:
-    [dev.deco.managed], [dev.deco.project] and [dev.deco.project-root]. They are
-    the labels Deco gives the named volumes it creates. *)
+(** The ownership labels every image and container Deco creates carries, in
+    order: [dev.deco.managed], [dev.deco.project] and [dev.deco.project-root].
+*)
+
+val volume_labels : (string * string) list
+(** The labels Deco gives the named volumes it creates: only [dev.deco.managed].
+    A volume belongs to no project or root, so projects may share one and a
+    moved project keeps its volumes. *)
+
+val verify_volume : Podman.labels -> (unit, conflict list) result
+(** Whether a named volume was created by Deco: its only ownership check is
+    {!volume_labels}. Other labels, including the project labels older Deco
+    versions added, are ignored. *)
 
 val verify :
   project:string ->
@@ -46,13 +56,13 @@ val describe :
     with its expected and found values, then a recovery hint. Removal is
     suggested only for a moved project ({!moved}), with [deco remove --force]
     and only on condition that the old copy is gone, because the resource may
-    belong to a live project. The hint says that the command removes the
-    project's old container, image and named volumes, whichever resource is
-    reported, warns that the volumes' data is lost, and suggests
-    [podman volume export]. With [old_root_present] (default [false]), for a
-    moved resource that [remove --force] refused, the hint is {!not_gone}
-    instead. All values are escaped with {!Terminal_text.escape}. Lines are
-    separated by ["\n"] with no trailing newline. *)
+    belong to a live project. The hint suggests
+    [deco remove --force --keep-volumes], which removes the project's old
+    container and image, whichever resource is reported. With [old_root_present]
+    (default [false]), for a moved resource that [remove --force] refused, the
+    hint is {!not_gone} instead. All values are escaped with
+    {!Terminal_text.escape}. Lines are separated by ["\n"] with no trailing
+    newline. *)
 
 type identity = User_identity.ids = { uid : int; gid : int }
 

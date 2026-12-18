@@ -7,6 +7,17 @@ releases may change behaviour.
 
 ## [Unreleased]
 
+### Changed
+
+- Named volumes get only the `dev.deco.managed` label, and Deco accepts any
+  volume that carries it. Several projects can share a volume, such as a
+  package cache, and a moved project keeps its volumes:
+  `deco remove --force --keep-volumes` now recovers it without losing data.
+  Volumes created by earlier versions keep working.
+- Removing named volumes requires trusted configuration:
+  `deco remove --no-hooks` on untrusted configuration fails with exit code 5
+  when a named volume is configured, unless `--keep-volumes` is given.
+
 ## [0.5.0] - 2026-12-13
 
 Installing and cleaning up: `install.sh` installs the signed Linux binary

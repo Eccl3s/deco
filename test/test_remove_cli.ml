@@ -101,6 +101,28 @@ let () =
       let _, err = run [ "remove"; "--no-hooks"; "--force"; "-d" ] 0 in
       assert (contains err "'deco remove' would fail with exit code 5");
       assert (not (Sys.file_exists log));
+      (* Any project's Deco volume may be configured, so removing named
+         volumes requires trust too; --keep-volumes restores the waiver. *)
+      write config
+        "[project]\n\
+         name='example'\n\
+         [[mounts.volumes]]\n\
+         type='volume'\n\
+         source='cache'\n\
+         target='/cache'\n";
+      let out, err = run [ "remove"; "--no-hooks" ] 5 in
+      assert (out = "" && contains err " is not trusted\n");
+      assert (
+        contains err "Or run 'deco remove --no-hooks --keep-volumes' to remove");
+      assert (not (contains err "proceeding"));
+      assert (not (Sys.file_exists log));
+      let _, err = run [ "remove" ] 5 in
+      assert (contains err "--no-hooks --keep-volumes");
+      let _, err = run [ "remove"; "--no-hooks"; "--keep-volumes" ] 3 in
+      assert (String.starts_with ~prefix:warning err);
+      assert (Sys.file_exists log);
+      Unix.unlink log;
+      write config "[project]\nname='example'\n";
       (* Combining --force with --keep-image is a usage error, reported before
          the project is loaded. *)
       let out, err = run [ "remove"; "--force"; "--keep-image" ] 2 in

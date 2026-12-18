@@ -356,7 +356,12 @@ let build ~trust (loaded : Config_loader.t) observed =
               match volume with
               | None -> { name; exists = Some false; owned = None }
               | Some (v : Podman.volume) ->
-                  { name; exists = Some true; owned = Some (owned v.labels) })
+                  {
+                    name;
+                    exists = Some true;
+                    owned =
+                      Some (Result.is_ok (Ownership.verify_volume v.labels));
+                  })
             volumes);
     network =
       {

@@ -7,8 +7,9 @@ let labels ~project ~project_root =
     ("dev.deco.project-root", project_root);
   ]
 
-let verify ~project ~project_root found =
-  let required = labels ~project ~project_root in
+let volume_labels = [ ("dev.deco.managed", "true") ]
+
+let check required found =
   let conflicts =
     List.filter_map
       (fun (label, expected) ->
@@ -22,6 +23,11 @@ let verify ~project ~project_root found =
       required
   in
   match conflicts with [] -> Ok () | xs -> Error xs
+
+let verify ~project ~project_root found =
+  check (labels ~project ~project_root) found
+
+let verify_volume found = check volume_labels found
 
 (* The one definition of a moved resource, shared by [moved] and the hint in
    [describe]. A NUL byte cannot occur in a real path, and [lstat] would report
@@ -99,15 +105,8 @@ let describe ?(old_root_present = false) ~kind ~reference conflicts =
         [
           "  If the project was moved from " ^ text old_root
           ^ " and that copy no longer exists, remove this project's old \
-             container, image and named volumes with:";
-          "    deco remove --force";
-          "  That deletes the data in its named volumes. To keep a copy of \
-           one, first run:";
-          ("    podman volume export --output FILE "
-          ^
-          match kind with
-          | `Volume -> text reference
-          | `Container | `Image -> "VOLUME");
+             container and image, keeping its named volumes, with:";
+          "    deco remove --force --keep-volumes";
           "  Otherwise, " ^ rename;
         ]
     | None -> [ "  To keep it, " ^ rename ]

@@ -80,7 +80,7 @@ let render_changes changes =
         (Terminal_text.escape path))
     changes
 
-let failure_message ?(force = false) ~command status =
+let failure_message ?(force = false) ?(volumes = false) ~command status =
   let root = Terminal_text.escape status.root in
   let headline =
     match status.state with
@@ -97,6 +97,12 @@ let failure_message ?(force = false) ~command status =
     | "remove" when force ->
         [
           "'deco remove --force' requires trust; --no-hooks does not waive it.";
+        ]
+    | "remove" when volumes ->
+        [
+          "Or run 'deco remove --no-hooks --keep-volumes' to remove the \
+           container and image without running hooks; removing named volumes \
+           requires trust.";
         ]
     | "stop" | "remove" ->
         [

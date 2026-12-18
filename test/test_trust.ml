@@ -165,6 +165,15 @@ let () =
         contains forced
           "'deco remove --force' requires trust; --no-hooks does not waive it.\n");
       assert (not (contains forced "Or run"));
+      let volumes = T.failure_message ~volumes:true ~command:"remove" initial in
+      assert (
+        contains volumes
+          "Or run 'deco remove --no-hooks --keep-volumes' to remove the \
+           container and image without running hooks; removing named volumes \
+           requires trust.\n");
+      assert (
+        T.failure_message ~force:true ~volumes:true ~command:"remove" initial
+        = forced);
       assert (
         T.no_hooks_warning added
         = "deco: proceeding without hooks for configuration that is not \

@@ -87,11 +87,9 @@ let () =
     \  dev.deco.project-root: expected \"/home/user/example\", found \
      \"/old/example\"\n\
     \  If the project was moved from /old/example and that copy no longer \
-     exists, remove this project's old container, image and named volumes with:\n\
-    \    deco remove --force\n\
-    \  That deletes the data in its named volumes. To keep a copy of one, \
-     first run:\n\
-    \    podman volume export --output FILE VOLUME\n\
+     exists, remove this project's old container and image, keeping its named \
+     volumes, with:\n\
+    \    deco remove --force --keep-volumes\n\
     \  Otherwise, set [container].name in .deco/config.toml to use a different \
      name.";
   check "moved image"
@@ -102,11 +100,9 @@ let () =
     \  dev.deco.project-root: expected \"/home/user/example\", found \
      \"/old/example\"\n\
     \  If the project was moved from /old/example and that copy no longer \
-     exists, remove this project's old container, image and named volumes with:\n\
-    \    deco remove --force\n\
-    \  That deletes the data in its named volumes. To keep a copy of one, \
-     first run:\n\
-    \    podman volume export --output FILE VOLUME\n\
+     exists, remove this project's old container and image, keeping its named \
+     volumes, with:\n\
+    \    deco remove --force --keep-volumes\n\
     \  Otherwise, set [image].name in .deco/config.toml to use a different \
      name.";
 
@@ -188,9 +184,11 @@ let () =
     describe (replace "dev.deco.project-root" "/old\n\027[2J" owned)
   in
   assert (not (String.contains hostile_moved '\027'));
-  assert (List.length (String.split_on_char '\n' hostile_moved) = 7)
+  assert (List.length (String.split_on_char '\n' hostile_moved) = 5)
 
-(* Volumes carry the three ownership labels and are described as volumes. *)
+(* Images and containers carry the three ownership labels. Volumes carry only
+   dev.deco.managed and accept any other labels, including the project labels
+   of older versions. *)
 let () =
   assert (
     Ownership.labels ~project ~project_root:root
@@ -200,28 +198,27 @@ let () =
         ("dev.deco.project-root", root);
       ]);
   assert (verify (Ownership.labels ~project ~project_root:root) = Ok ());
+  assert (Ownership.volume_labels = [ ("dev.deco.managed", "true") ]);
+  assert (Ownership.verify_volume Ownership.volume_labels = Ok ());
+  assert (Ownership.verify_volume owned = Ok ());
+  assert (
+    Ownership.verify_volume (replace "dev.deco.project" "other" owned) = Ok ());
+  let unmanaged = function
+    | Error [ { Ownership.label = "dev.deco.managed"; _ } ] -> ()
+    | _ -> assert false
+  in
+  unmanaged (Ownership.verify_volume []);
+  unmanaged (Ownership.verify_volume [ ("dev.deco.managed", "false") ]);
+  unmanaged
+    (Ownership.verify_volume
+       [ ("dev.deco.managed", "true"); ("dev.deco.managed", "true") ]);
   check "unmanaged volume"
-    (describe ~kind:`Volume ~reference:"cache" [])
+    (match Ownership.verify_volume [] with
+    | Ok () -> assert false
+    | Error cs -> Ownership.describe ~kind:`Volume ~reference:"cache" cs)
     "volume cache exists but was not created by Deco\n\
     \  dev.deco.managed: expected \"true\", missing\n\
-    \  dev.deco.project: expected \"example\", missing\n\
-    \  dev.deco.project-root: expected \"/home/user/example\", missing\n\
     \  To keep it, set the [[mounts.volumes]] source in .deco/config.toml to \
-     use a different name.";
-  check "moved volume"
-    (describe ~kind:`Volume ~reference:"cache"
-       (replace "dev.deco.project-root" "/old/example" owned))
-    "volume cache belongs to a Deco project with the same name at another \
-     location\n\
-    \  dev.deco.project-root: expected \"/home/user/example\", found \
-     \"/old/example\"\n\
-    \  If the project was moved from /old/example and that copy no longer \
-     exists, remove this project's old container, image and named volumes with:\n\
-    \    deco remove --force\n\
-    \  That deletes the data in its named volumes. To keep a copy of one, \
-     first run:\n\
-    \    podman volume export --output FILE cache\n\
-    \  Otherwise, set the [[mounts.volumes]] source in .deco/config.toml to \
      use a different name."
 
 (* The identity label round-trips through its parser. *)
@@ -415,16 +412,24 @@ let () =
       Container_runtime.inspect_removable_container ~run ?root_gone loaded);
   check (fun ~run ?root_gone () ->
       Container_runtime.inspect_removable_image ~run ?root_gone loaded);
-  check (fun ~run ?root_gone () ->
-      Result.map
-        (function [ ("cache", found) ] -> found | _ -> assert false)
-        (Container_runtime.inspect_removable_volumes ~run ?root_gone loaded));
   (* The owned variants never accept a moved resource, and do not mention
      --force. *)
   let refused result = assert (not (contains (conflict result) still)) in
   refused (Container_runtime.inspect_owned_container ~run:(run old) loaded);
   refused (Container_runtime.inspect_owned_image ~run:(run old) loaded);
-  refused (Container_runtime.inspect_owned_volumes ~run:(run old) loaded);
-  assert (
-    Container_runtime.inspect_owned_volumes ~run:(run owned) loaded
-    |> Result.is_ok)
+  (* A volume belongs to no project: one left at another root, or by another
+     project, is accepted; one Deco did not create is not. *)
+  let accepted labels =
+    match Container_runtime.inspect_owned_volumes ~run:(run labels) loaded with
+    | Ok [ ("cache", Podman.Present _) ] -> ()
+    | _ -> assert false
+  in
+  accepted owned;
+  accepted old;
+  accepted (replace "dev.deco.project" "other" old);
+  accepted Ownership.volume_labels;
+  ignore
+    (conflict
+       (Container_runtime.inspect_owned_volumes
+          ~run:(run [ ("dev.deco.project", "example") ])
+          loaded))

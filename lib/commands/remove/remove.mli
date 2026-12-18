@@ -38,10 +38,9 @@ type dependent = {
     remove. *)
 
 type moved = {
-  kind : [ `Container | `Image | `Volume ];
+  kind : [ `Container | `Image ];
   name : string;
-      (** The configured container name, image reference or volume name; not
-          escaped. *)
+      (** The configured container name or image reference; not escaped. *)
   old_root : string;  (** The recorded project root, confirmed gone. *)
 }
 (** A resource left by a moved copy of the project that [force] is about to
@@ -67,7 +66,8 @@ val run :
     version and selected resource inspections only. All later reads and
     mutations remain sequential and fresh.
 
-    Every configured named volume must be missing or owned. Unless
+    Every configured named volume must be missing or created by Deco
+    ({!Ownership.verify_volume}), whichever project created it. Unless
     [keep_volumes] ([--keep-volumes], default [false]), no container but the
     project container may use an existing one; both are checked before anything
     changes. The existing volumes are then removed after the container and
@@ -82,14 +82,12 @@ val run :
     then repeated, and any container still using the image is {!Image_in_use}.
     [force] never overrides the volume-user check.
 
-    With [force], the configured container, volumes and image may also be left
-    by a moved copy of the project, and are then accepted only while [root_gone]
-    (default {!Ownership.root_gone}) confirms their old root is gone; otherwise
-    they are a {!Conflict} before anything changes. Every inspection checks the
-    old root again, and a moved volume's is checked again just before its
-    removal. [on_moved] is called before each moved resource changes. A moved
+    With [force], the configured container and image may also be left by a moved
+    copy of the project, and are then accepted only while [root_gone] (default
+    {!Ownership.root_gone}) confirms their old root is gone; otherwise they are
+    a {!Conflict} before anything changes. Every inspection checks the old root
+    again. [on_moved] is called before each moved resource changes. A moved
     container in a state {!Container_runtime.supported_state} rejects is a
     {!Conflict} before it changes, as {!Stop.run} treats an owned one;
     otherwise, if running, it is stopped by ID without any hook, and then
-    removed. A moved volume with [keep_volumes] is a {!Conflict} before anything
-    changes, because Podman cannot relabel it. *)
+    removed. *)

@@ -109,10 +109,11 @@ type resource =
 
 val verify_ownership :
   Config_loader.t -> resource -> Podman.labels -> (unit, error) result
-(** Check that [labels] carry the loaded project's ownership labels. Otherwise
-    fail with a [Conflict] whose message comes from {!Ownership.describe} and
-    names the resource by its reference. The single ownership check used before
-    any lifecycle operation. *)
+(** Check that [labels] carry the loaded project's ownership labels, or for a
+    [Volume] only {!Ownership.volume_labels} ({!Ownership.verify_volume}).
+    Otherwise fail with a [Conflict] whose message comes from
+    {!Ownership.describe} and names the resource by its reference. The single
+    ownership check used before any lifecycle operation. *)
 
 val inspect :
   ?run:Podman.runner ->
@@ -190,9 +191,10 @@ val inspect_owned_volumes :
   Config_loader.t ->
   ((string * Podman.volume Podman.presence) list, error) result
 (** Inspect every {!Config.Effective.named_volumes} entry in order and verify
-    the ownership of each one that exists, stopping at the first failure. An
-    unowned volume is a [Conflict] from {!verify_ownership} that names it. No
-    command runs when no named volume is configured. Nothing is changed. *)
+    that each one that exists was created by Deco ({!Ownership.verify_volume}),
+    stopping at the first failure. Any project may use such a volume. An unowned
+    volume is a [Conflict] from {!verify_ownership} that names it. No command
+    runs when no named volume is configured. Nothing is changed. *)
 
 type 'a removable = {
   resource : 'a;
@@ -222,14 +224,6 @@ val inspect_removable_image :
   Config_loader.t ->
   (Podman.image removable Podman.presence, error) result
 (** {!inspect_owned_image}, accepting a moved image like
-    {!inspect_removable_container}. *)
-
-val inspect_removable_volumes :
-  ?run:Podman.runner ->
-  ?root_gone:(string -> bool) ->
-  Config_loader.t ->
-  ((string * Podman.volume removable Podman.presence) list, error) result
-(** {!inspect_owned_volumes}, accepting moved volumes like
     {!inspect_removable_container}. *)
 
 val check_volume_users :

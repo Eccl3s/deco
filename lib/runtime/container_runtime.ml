@@ -423,11 +423,15 @@ let describe_conflict ?old_root_present resource conflicts =
   in
   Conflict (Ownership.describe ?old_root_present ~kind ~reference conflicts)
 
+let verify_labels (loaded : Config_loader.t) resource labels =
+  match resource with
+  | Volume _ -> Ownership.verify_volume labels
+  | Image _ | Container _ ->
+      Ownership.verify ~project:loaded.effective.project.name
+        ~project_root:loaded.project.root labels
+
 let verify_ownership (loaded : Config_loader.t) resource labels =
-  match
-    Ownership.verify ~project:loaded.effective.project.name
-      ~project_root:loaded.project.root labels
-  with
+  match verify_labels loaded resource labels with
   | Ok () -> Ok ()
   | Error conflicts -> Error (describe_conflict resource conflicts)
 
@@ -489,7 +493,7 @@ type 'a removable = { resource : 'a; moved_from : string option }
 let removable_ownership ?root_gone (loaded : Config_loader.t) resource labels =
   let project = loaded.effective.project.name
   and project_root = loaded.project.root in
-  match Ownership.verify ~project ~project_root labels with
+  match verify_labels loaded resource labels with
   | Ok () -> Ok None
   | Error conflicts -> (
       match (root_gone, Ownership.moved ~project ~project_root labels) with
@@ -528,23 +532,6 @@ let inspect_removable_image ?(run = fun argv -> Process.run argv) ?image_id
   | Ok (Podman.Present (image : Podman.image)) ->
       present ?root_gone loaded (Image reference) image.labels image
 
-let inspect_removable_volumes ?(run = fun argv -> Process.run argv) ?root_gone
-    (loaded : Config_loader.t) =
-  let rec go acc = function
-    | [] -> Ok (List.rev acc)
-    | name :: rest -> (
-        match Podman.inspect_volume ~run name with
-        | Error _ as e -> classify ~run e
-        | Ok Podman.Absent -> go ((name, Podman.Absent) :: acc) rest
-        | Ok (Podman.Present (volume : Podman.volume)) -> (
-            match
-              present ?root_gone loaded (Volume name) volume.labels volume
-            with
-            | Error e -> Error e
-            | Ok found -> go ((name, found) :: acc) rest))
-  in
-  go [] (Config.Effective.named_volumes loaded.effective)
-
 let owned = function
   | Podman.Absent -> Podman.Absent
   | Podman.Present { resource; moved_from = _ } -> Podman.Present resource
@@ -555,10 +542,20 @@ let inspect_owned_container ?run ?container_id loaded =
 let inspect_owned_image ?run ?image_id loaded =
   Result.map owned (inspect_removable_image ?run ?image_id loaded)
 
-let inspect_owned_volumes ?run loaded =
-  Result.map
-    (List.map (fun (name, found) -> (name, owned found)))
-    (inspect_removable_volumes ?run loaded)
+let inspect_owned_volumes ?(run = fun argv -> Process.run argv)
+    (loaded : Config_loader.t) =
+  let rec go acc = function
+    | [] -> Ok (List.rev acc)
+    | name :: rest -> (
+        match Podman.inspect_volume ~run name with
+        | Error _ as e -> classify ~run e
+        | Ok Podman.Absent -> go ((name, Podman.Absent) :: acc) rest
+        | Ok (Podman.Present (volume : Podman.volume) as found) -> (
+            match verify_ownership loaded (Volume name) volume.labels with
+            | Error e -> Error e
+            | Ok () -> go ((name, found) :: acc) rest))
+  in
+  go [] (Config.Effective.named_volumes loaded.effective)
 
 let check_volume_users ?(run = fun argv -> Process.run argv) ~except names =
   let rec go acc = function

@@ -1706,10 +1706,6 @@ let () =
             "create";
             "--label";
             "dev.deco.managed=true";
-            "--label";
-            "dev.deco.project=example";
-            "--label";
-            "dev.deco.project-root=/project";
             "--";
             "cache";
           ]);

@@ -17,16 +17,12 @@ let announce (dependent : Deco.Remove.dependent) =
 let announce_moved (moved : Deco.Remove.moved) =
   let escape = Deco.Terminal_text.escape in
   Printf.printf
-    "Removing %s %s left by this project at %s, which no longer exists%s\n"
+    "Removing %s %s left by this project at %s, which no longer exists.\n"
     (match moved.Deco.Remove.kind with
     | `Container -> "container"
-    | `Image -> "image"
-    | `Volume -> "volume")
+    | `Image -> "image")
     (escape moved.Deco.Remove.name)
-    (escape moved.Deco.Remove.old_root)
-    (match moved.Deco.Remove.kind with
-    | `Volume -> "; its data is lost."
-    | `Container | `Image -> ".");
+    (escape moved.Deco.Remove.old_root);
   flush stdout
 
 let[@warning "-42"] execute selection dry_run keep_image force keep_volumes
@@ -37,8 +33,8 @@ let[@warning "-42"] execute selection dry_run keep_image force keep_volumes
     2)
   else
     match
-      Cli_common.load_trusted_project ~no_hooks ~force ~command:"remove"
-        ~dry_run selection
+      Cli_common.load_trusted_project ~no_hooks ~force ~keep_volumes
+        ~command:"remove" ~dry_run selection
     with
     | Error code -> code
     | Ok loaded -> (

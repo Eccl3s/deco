@@ -111,8 +111,8 @@ let render plan =
     | [] -> ""
     | names ->
         "\n\
-        \   Check that each configured named volume is missing or owned; an \
-         unowned one is a conflict:\n"
+        \   Check that each configured named volume is missing or was created \
+         by Deco; any other is a conflict:\n"
         ^ String.concat "\n"
             (List.map
                (fun name ->

@@ -488,7 +488,8 @@ let () =
   assert (contains mounts_json {|"source": "-",|});
   assert (contains mounts_json {|"source": "cache",|});
   (* Each distinct named volume is inspected, sorted by name: absent, owned
-     or foreign. *)
+     or foreign. A volume another project created is owned: volumes belong to
+     no project. *)
   let volume_json project =
     Yojson.Basic.to_string
       (`List [ `Assoc [ ("Name", `String "v"); ("Labels", labels project) ] ])
@@ -528,8 +529,13 @@ let () =
     fake
       ~volumes:
         [
-          ("cache", ok (volume_json "example"));
-          ("foreign", ok (volume_json "other"));
+          ("cache", ok (volume_json "other"));
+          ( "foreign",
+            ok
+              (Yojson.Basic.to_string
+                 (`List
+                    [ `Assoc [ ("Name", `String "v"); ("Labels", `Assoc []) ] ]))
+          );
         ]
       (ok (container "running"))
   in

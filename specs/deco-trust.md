@@ -253,7 +253,8 @@ Run 'deco trust' to review and approve it.
 ```
 
 When `stop` or `remove` fails for this reason, the message must also mention
-`--no-hooks`.
+`--no-hooks`; for `remove` with a configured named volume and without
+`--keep-volumes`, it mentions `--no-hooks --keep-volumes`.
 
 ### Stopping and removing without hooks
 
@@ -274,6 +275,12 @@ configuration they do not trust, and stop or remove a container whose
   `remove --no-hooks --force` on configuration that is not trusted fails with
   exit code `5`. A moved project has no approval at its new root, so it must
   be approved with `deco trust` before `remove --force` can recover it.
+- Named volumes belong to no project, so configuration may name a volume that
+  another project created and uses. `remove` therefore requires trust to
+  remove named volumes: `remove --no-hooks` on configuration that is not
+  trusted fails with exit code `5` when a named volume is configured, unless
+  `--keep-volumes` is also given. The failure message suggests
+  `deco remove --no-hooks --keep-volumes` instead of `--no-hooks` alone.
 - `--no-hooks` is accepted only by `stop` and `remove`. Skipping hooks does
   not make an untrusted configuration safe for commands that create, start,
   or run anything from it.

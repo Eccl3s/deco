@@ -101,8 +101,8 @@ let render t =
       | [] -> []
       | volumes ->
           [
-            "Check that each configured named volume is missing or owned by \
-             this project; an unowned one stops assemble.\n\n"
+            "Check that each configured named volume is missing or was created \
+             by Deco; any other stops assemble.\n\n"
             ^ String.concat "\n"
                 (List.map
                    (fun (name, _) ->
@@ -403,7 +403,10 @@ let make (loaded : Config_loader.t) =
       in
       let volumes =
         List.map
-          (fun name -> (name, Podman_command.create_volume ~labels name))
+          (fun name ->
+            ( name,
+              Podman_command.create_volume ~labels:Ownership.volume_labels name
+            ))
           (Config.Effective.named_volumes c)
       in
       if

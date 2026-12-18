@@ -91,7 +91,9 @@ remove an environment after pulling a change you don't want to approve. They
 print a warning when the configuration isn't trusted. `remove --force` is the
 exception: it stops and removes containers that may not belong to the project,
 and resources left by a moved copy of it, so it requires trust even with
-`--no-hooks`.
+`--no-hooks`. Removing named volumes also requires trust, because any
+project's volume can be named in `.deco/config.toml`: without trust, use
+`deco remove --no-hooks --keep-volumes`.
 
 In scripts and CI, approve explicitly with `deco trust --yes`; without a
 terminal, `deco trust` refuses to ask.
