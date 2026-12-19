@@ -1,6 +1,6 @@
 module U = Deco.User_identity
 
-let () =
+let resolve () =
   let calls = ref 0 in
   let provider () =
     incr calls;
@@ -16,15 +16,18 @@ let () =
   in
   (match U.resolve ~host_ids:provider user with
   | Ok (U.Keep_id { host; container; _ } as identity) ->
-      assert (host.uid = 1000 && container.uid = 1000 && container.gid = 42);
+      Alcotest.(check int) "host UID" 1000 host.uid;
+      Alcotest.(check int) "container UID follows the host" 1000 container.uid;
+      Alcotest.(check int) "configured container GID" 42 container.gid;
       (* The label records the container IDs, not the host's. *)
       assert (U.labelled_ids identity = Some U.{ uid = 1000; gid = 42 })
   | _ -> assert false);
   assert (U.labelled_ids U.Image = None);
   assert (U.labelled_ids U.Root = None);
   assert (U.exec_user U.Image = None);
-  assert (U.exec_user U.Root = Some "0:0");
-  assert (!calls = 1);
+  Alcotest.(check (option string))
+    "root exec user" (Some "0:0") (U.exec_user U.Root);
+  Alcotest.(check int) "host IDs looked up once" 1 !calls;
   assert (
     U.resolve ~host_ids:provider
       { name = None; mode = Config.Image; uid = None; gid = None }
@@ -33,7 +36,7 @@ let () =
     U.resolve ~host_ids:provider
       { name = None; mode = Config.Root; uid = None; gid = None }
     = Ok U.Root);
-  assert (!calls = 1);
+  Alcotest.(check int) "host IDs looked up once" 1 !calls;
   (* Root mode forbids an account and IDs, with the same errors as
      validation. *)
   List.iter
@@ -59,7 +62,7 @@ let () =
           gid = Some Config.Host;
         } );
     ];
-  assert (!calls = 1);
+  Alcotest.(check int) "host IDs looked up once" 1 !calls;
   assert (
     Result.is_error (U.resolve ~host_ids:(fun () -> Error "lookup failed") user));
   assert (
@@ -96,7 +99,7 @@ let () =
       assert (Result.is_error (Config.Validate.check source)))
     [ "user.uid=0"; "user={mode='image',gid='host'}" ]
 
-let () =
+let root_ids () =
   let user : Config.Effective.user =
     {
       name = Some "dev";
@@ -116,7 +119,7 @@ let () =
            ~host_ids:(fun () -> Ok U.{ uid = largest; gid = largest })
            { user with uid = Some (Config.Id largest); gid = Some Config.Host }))
 
-let () =
+let id_bounds () =
   let valid = Config.Validate.valid_id in
   List.iter (fun n -> assert (not (valid n))) [ min_int; -1 ];
   List.iter (fun n -> assert (valid n)) [ 0; 1; 1000 ];
@@ -177,3 +180,15 @@ let () =
   match Config.Validate.check source with
   | Error [ e ] -> assert (e.message = "Expected an ID in 0-4294967294")
   | _ -> assert false
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "user_identity"
+    [
+      ( "user identity",
+        [
+          case "resolve" resolve;
+          case "ID 0 and the largest ID" root_ids;
+          case "ID bounds" id_bounds;
+        ] );
+    ]
