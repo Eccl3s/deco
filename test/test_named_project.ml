@@ -59,8 +59,9 @@ let runner ?(calls = ref []) containers argv =
     ok (Yojson.Basic.to_string (`List containers))
   else failwith ("unexpected command: " ^ String.concat " " argv)
 
-(* Fixture: a temporary directory, removed at exit, holding the project alpha
-   and a symbolic link to it. Cases add their own projects beside them. *)
+(* Fixture: a temporary directory, removed at exit, holding the project alpha,
+   a symbolic link to it, and a second project also named alpha. Cases add
+   their own projects beside them. *)
 let temp =
   let dir = Filename.temp_file "deco-named-project-" "" in
   Unix.unlink dir;
@@ -77,10 +78,12 @@ let find ?calls containers name =
 
 let alpha = join "alpha"
 let link = join "link"
+let second = join "second"
 
 let () =
   project alpha "alpha";
-  Unix.symlink alpha link
+  Unix.symlink alpha link;
+  project second "alpha"
 
 (* No container carries the name. *)
 let no_match () =
@@ -148,8 +151,6 @@ let unusable_root_labels () =
 (* Distinct roots are ambiguous, reported sorted; only invalid root labels are
    reported as such. *)
 let ambiguous_roots () =
-  let second = join "second" in
-  project second "alpha";
   (* Only invalid root labels: reported, and suggests --project-dir. *)
   (match
      find
