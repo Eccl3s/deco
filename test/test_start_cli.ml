@@ -15,11 +15,13 @@ let contains s fragment =
   loop 0
 
 (* Fake Podman for one scenario. [project] is the container's project label,
-   [label_root] its project-root label (default [root]), [init] its init
+   [label_root] its project-root label (default [root]), [image_root] the
+   image's (default [root]), [init] its init
    setting, [before] its state until [marker] exists, [after] its state once
    it does, and [start] the shell action for podman start. *)
-let script ~root ~marker ?(project = "example") ?label_root ?(init = true)
-    ?(missing = false) ?(hook = "exit 96") ~before ~after ~start () =
+let script ~root ~marker ?(project = "example") ?label_root ?image_root
+    ?(init = true) ?(missing = false) ?(hook = "exit 96") ~before ~after ~start
+    () =
   let labels ?(root = root) project =
     Printf.sprintf
       {|{"dev.deco.managed":"true","dev.deco.project":"%s","dev.deco.project-root":%s}|}
@@ -35,7 +37,7 @@ let script ~root ~marker ?(project = "example") ?label_root ?(init = true)
   in
   let image =
     Printf.sprintf {|[{"Id":"iid","Labels":%s,"Config":{"WorkingDir":"/"}}]|}
-      (labels "example")
+      (labels ?root:image_root "example")
   in
   String.concat "\n"
     [
@@ -228,10 +230,30 @@ let () =
               ~before:"exited" ~after:"running" ~start:"exit 97" (),
             4,
             "",
-            "If the project was moved from /old/\\x1b[31mproject and that copy \
-             no longer exists, remove this project's old container, image and \
-             named volumes with:\n\
-            \    deco remove --force\n" );
+            "deco: container example-dev-container was left by this project at \
+             /old/\\x1b[31mproject, which no longer exists.\n\
+            \  Run deco assemble to replace it, or deco stop --no-hooks to \
+             stop it.\n" );
+          (* After a real move both carry the old root: the container, which
+             start acts on, is reported, with how to stop it. *)
+          ( "moved-both",
+            script ~root:temp ~marker ~label_root:"/old/project"
+              ~image_root:"/old/project" ~before:"exited" ~after:"running"
+              ~start:"exit 97" (),
+            4,
+            "",
+            "deco: container example-dev-container was left by this project at \
+             /old/project, which no longer exists.\n\
+            \  Run deco assemble to replace it, or deco stop --no-hooks to \
+             stop it.\n" );
+          ( "moved-image",
+            script ~root:temp ~marker ~image_root:"/old/project"
+              ~before:"exited" ~after:"running" ~start:"exit 97" (),
+            4,
+            "",
+            "deco: image example-dev-image:latest was left by this project at \
+             /old/project, which no longer exists.\n\
+            \  Run deco assemble to replace it.\n" );
           ( "incompatible",
             script ~root:temp ~marker ~init:false ~before:"exited"
               ~after:"running" ~start:"exit 97" (),

@@ -27,6 +27,12 @@ Missing values are shown as `-`, or `null` in JSON. With no managed
 containers it prints `No Deco-managed containers.`, or `[]` with
 `--format json`.
 
+A project root that no longer exists, because the project was moved or
+deleted, is marked `(missing)`, with a line after the table explaining it
+(`root_gone` is `true` in JSON). If the project was moved, run
+`deco assemble` from its new location to replace its container; if it was
+deleted, remove the container with `podman rm`.
+
 `list` reports labels as they are recorded and doesn't check ownership, so an
 entry isn't proof that Deco created the container. It needs Podman: when
 Podman isn't available, it exits with code 3.

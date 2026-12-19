@@ -21,7 +21,8 @@ deco info [--format=human|json] [--project=NAME] [--project-dir=PATH]
 `info` reports, in sections:
 
 - the project's name, root and configuration file
-- the [trust](../trust-and-security.md) state and any changes since approval
+- the [trust](../trust-and-security.md) state, any changes since approval, and
+  an approval of the same configuration at a location that no longer exists
 - whether Podman is available, and its version
 - the image and container: whether they exist, when they were created, whether
   this project owns them, and the container's state
@@ -34,6 +35,13 @@ deco info [--format=human|json] [--project=NAME] [--project-dir=PATH]
 It only reads from Podman and never changes anything, so it's safe to run at
 any time, and it doesn't require trust. Environment variable values and secret
 contents are never shown.
+
+When the image or container was left by this project at a previous
+location, `Owned` says where, and whether that location still exists:
+
+```text
+  Owned:       no (left by this project at /home/me/my-project, which no longer exists; run deco assemble)
+```
 
 `info` exits with code 0 even when resources are missing, not owned or
 incompatible. When Podman isn't available, it still prints the report, with the

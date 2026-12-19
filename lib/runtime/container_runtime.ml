@@ -414,25 +414,126 @@ let check_resources ?run (loaded : Config_loader.t) =
       (fun text -> resource_problems (Podman.host_resources text) resources)
       (Podman.info ?run ())
 
-let describe_conflict ?old_root_present resource conflicts =
+let describe_conflict ?old_root resource conflicts =
   let kind, reference =
     match resource with
     | Image r -> (`Image, r)
     | Container r -> (`Container, r)
     | Volume r -> (`Volume, r)
   in
-  Conflict (Ownership.describe ?old_root_present ~kind ~reference conflicts)
+  Conflict (Ownership.describe ?old_root ~kind ~reference conflicts)
 
-let verify_ownership (loaded : Config_loader.t) resource labels =
+let verify_labels (loaded : Config_loader.t) resource labels =
+  match resource with
+  | Volume _ -> Ownership.verify_volume labels
+  | Image _ | Container _ ->
+      Ownership.verify ~project:loaded.effective.project.name
+        ~project_root:loaded.project.root labels
+
+(* This project is a copy of one whose root still exists: every configured
+   resource that copy left is reported at once, with each config key to
+   change. [None] when the inspections fail or find no such resource. The
+   resources are inspected by their configured names even when the caller
+   selected one by ID: the copy shares names, not IDs, and the ID a caller
+   holds names the resource found under the configured name. *)
+let copy_conflict ~run ~root_gone (loaded : Config_loader.t) =
+  let project = loaded.effective.project.name
+  and project_root = loaded.project.root in
+  let image_reference = Config.Effective.image_reference loaded.effective.image
+  and container_reference = loaded.effective.container.name in
+  let copy kind reference labels =
+    match Ownership.moved ~project ~project_root labels with
+    | Some root when not (root_gone root) -> Some (kind, reference, root)
+    | Some _ | None -> None
+  in
   match
-    Ownership.verify ~project:loaded.effective.project.name
-      ~project_root:loaded.project.root labels
+    ( Podman.inspect_container ~run container_reference,
+      Podman.inspect_image ~run image_reference )
   with
-  | Ok () -> Ok ()
-  | Error conflicts -> Error (describe_conflict resource conflicts)
+  | Ok container, Ok image -> (
+      let copies =
+        List.filter_map Fun.id
+          [
+            (match container with
+            | Podman.Present (c : Podman.container) ->
+                copy `Container container_reference c.labels
+            | Absent -> None);
+            (match image with
+            | Podman.Present (i : Podman.image) ->
+                copy `Image image_reference i.labels
+            | Absent -> None);
+          ]
+      in
+      let explicit = function
+        | `Container ->
+            Option.is_some
+              (Option.bind loaded.source.container (fun c -> c.Config.name))
+        | `Image ->
+            Option.is_some
+              (Option.bind loaded.source.image (fun i -> i.Config.name))
+      in
+      let key = function
+        | `Container -> "[container].name"
+        | `Image -> "[image].name"
+      in
+      match copies with
+      | [] -> None
+      | _ ->
+          let kinds = List.map (fun (kind, _, _) -> kind) copies in
+          Some
+            (Ownership.describe_copy ~copies
+               ~keys:
+                 ("[project].name" :: List.map key (List.filter explicit kinds))
+               ~derived:(List.filter (fun k -> not (explicit k)) kinds)
+               ~volumes:(Config.Effective.named_volumes loaded.effective)))
+  | _ -> None
+
+(* A moved resource whose old root is not confirmed gone: with [run], the
+   whole copy is described; otherwise this resource alone. *)
+let present_conflict ?run ~root_gone loaded resource conflicts =
+  match Option.bind run (fun run -> copy_conflict ~run ~root_gone loaded) with
+  | Some message -> Conflict message
+  | None -> describe_conflict ~old_root:`Present resource conflicts
+
+(* The one classification behind [verify_ownership] and
+   [verify_ownership_or_moved]: owned; left by a moved copy whose old root
+   [root_gone] confirms is gone, with the conflicts that would describe it; or
+   refused, with its conflict. Without [root_gone] a moved resource is refused
+   and described as [`Unchecked]. *)
+type classified =
+  | Owned
+  | Moved_gone of string * Ownership.conflict list
+  | Refused of error
+
+let classify_ownership ?run ?root_gone (loaded : Config_loader.t) resource
+    labels =
+  match verify_labels loaded resource labels with
+  | Ok () -> Owned
+  | Error conflicts -> (
+      match
+        ( root_gone,
+          Ownership.moved ~project:loaded.effective.project.name
+            ~project_root:loaded.project.root labels )
+      with
+      | Some gone, Some root ->
+          if gone root then Moved_gone (root, conflicts)
+          else
+            Refused
+              (present_conflict ?run ~root_gone:gone loaded resource conflicts)
+      | None, _ | _, None -> Refused (describe_conflict resource conflicts))
+
+let verify_ownership ?run ?root_gone loaded resource labels =
+  match classify_ownership ?run ?root_gone loaded resource labels with
+  | Owned -> Ok ()
+  (* The recovery for a moved resource depends on whether its old root is
+     gone. *)
+  | Moved_gone (_, conflicts) ->
+      Error (describe_conflict ~old_root:`Gone resource conflicts)
+  | Refused e -> Error e
 
 let inspect ?run ?read_many ?(probe = fun () -> local_selinux ()) ?selinux
-    ?container_id (loaded : Config_loader.t) =
+    ?container_id ?(root_gone = Ownership.root_gone) (loaded : Config_loader.t)
+    =
   let injected_run = run in
   let run = Option.value ~default:(fun argv -> Process.run argv) run in
   let ( let* ) r f = match r with Ok x -> f x | Error e -> Error e in
@@ -460,16 +561,25 @@ let inspect ?run ?read_many ?(probe = fun () -> local_selinux ()) ?selinux
         Error (Conflict "Configured image is missing; run deco assemble")
     | Present i -> Ok i
   in
-  let* () = verify_ownership loaded (Image image_reference) image.labels in
   let* container = wrap (Podman.inspect_container ~run container_reference) in
+  (* The container's ownership is checked first: it is what the caller acts
+     on, and after a move, when both carry the old root, its message is the
+     one that says how to stop it. *)
+  let* () =
+    match container with
+    | Podman.Present c ->
+        verify_ownership ~run ~root_gone loaded (Container container_reference)
+          c.labels
+    | Absent -> Ok ()
+  in
+  let* () =
+    verify_ownership ~run ~root_gone loaded (Image image_reference) image.labels
+  in
   let* container =
     match container with
     | Podman.Absent ->
         Error (Conflict "Container is missing; run deco assemble")
     | Present c -> Ok c
-  in
-  let* () =
-    verify_ownership loaded (Container container_reference) container.labels
   in
   let selinux =
     match selinux with
@@ -486,26 +596,22 @@ type 'a removable = { resource : 'a; moved_from : string option }
    old root is gone is [Ok (Some old_root)]; one whose old root is not
    confirmed gone (it exists, or [lstat] failed otherwise) is a conflict that
    says so. *)
-let removable_ownership ?root_gone (loaded : Config_loader.t) resource labels =
-  let project = loaded.effective.project.name
-  and project_root = loaded.project.root in
-  match Ownership.verify ~project ~project_root labels with
-  | Ok () -> Ok None
-  | Error conflicts -> (
-      match (root_gone, Ownership.moved ~project ~project_root labels) with
-      | Some gone, Some old_root ->
-          if gone old_root then Ok (Some old_root)
-          else
-            Error (describe_conflict ~old_root_present:true resource conflicts)
-      | None, _ | _, None -> Error (describe_conflict resource conflicts))
+let verify_ownership_or_moved ?run ?root_gone ?(accept = true) loaded resource
+    labels =
+  match classify_ownership ?run ?root_gone loaded resource labels with
+  | Owned -> Ok None
+  | Moved_gone (old_root, _) when accept -> Ok (Some old_root)
+  | Moved_gone (_, conflicts) ->
+      Error (describe_conflict ~old_root:`Gone_untrusted resource conflicts)
+  | Refused e -> Error e
 
-let present ?root_gone loaded resource labels value =
+let present ~run ?root_gone ?accept loaded resource labels value =
   Result.map
     (fun moved_from -> Podman.Present { resource = value; moved_from })
-    (removable_ownership ?root_gone loaded resource labels)
+    (verify_ownership_or_moved ~run ?root_gone ?accept loaded resource labels)
 
 let inspect_removable_container ?(run = fun argv -> Process.run argv)
-    ?container_id ?root_gone (loaded : Config_loader.t) =
+    ?container_id ?root_gone ?accept (loaded : Config_loader.t) =
   let reference =
     Option.value ~default:loaded.effective.container.name container_id
   in
@@ -513,10 +619,11 @@ let inspect_removable_container ?(run = fun argv -> Process.run argv)
   | Error _ as e -> classify ~run e
   | Ok Podman.Absent -> Ok Podman.Absent
   | Ok (Podman.Present (container : Podman.container)) ->
-      present ?root_gone loaded (Container reference) container.labels container
+      present ~run ?root_gone ?accept loaded (Container reference)
+        container.labels container
 
 let inspect_removable_image ?(run = fun argv -> Process.run argv) ?image_id
-    ?root_gone (loaded : Config_loader.t) =
+    ?root_gone ?accept (loaded : Config_loader.t) =
   let reference =
     Option.value
       ~default:(Config.Effective.image_reference loaded.effective.image)
@@ -526,24 +633,8 @@ let inspect_removable_image ?(run = fun argv -> Process.run argv) ?image_id
   | Error _ as e -> classify ~run e
   | Ok Podman.Absent -> Ok Podman.Absent
   | Ok (Podman.Present (image : Podman.image)) ->
-      present ?root_gone loaded (Image reference) image.labels image
-
-let inspect_removable_volumes ?(run = fun argv -> Process.run argv) ?root_gone
-    (loaded : Config_loader.t) =
-  let rec go acc = function
-    | [] -> Ok (List.rev acc)
-    | name :: rest -> (
-        match Podman.inspect_volume ~run name with
-        | Error _ as e -> classify ~run e
-        | Ok Podman.Absent -> go ((name, Podman.Absent) :: acc) rest
-        | Ok (Podman.Present (volume : Podman.volume)) -> (
-            match
-              present ?root_gone loaded (Volume name) volume.labels volume
-            with
-            | Error e -> Error e
-            | Ok found -> go ((name, found) :: acc) rest))
-  in
-  go [] (Config.Effective.named_volumes loaded.effective)
+      present ~run ?root_gone ?accept loaded (Image reference) image.labels
+        image
 
 let owned = function
   | Podman.Absent -> Podman.Absent
@@ -555,10 +646,20 @@ let inspect_owned_container ?run ?container_id loaded =
 let inspect_owned_image ?run ?image_id loaded =
   Result.map owned (inspect_removable_image ?run ?image_id loaded)
 
-let inspect_owned_volumes ?run loaded =
-  Result.map
-    (List.map (fun (name, found) -> (name, owned found)))
-    (inspect_removable_volumes ?run loaded)
+let inspect_owned_volumes ?(run = fun argv -> Process.run argv)
+    (loaded : Config_loader.t) =
+  let rec go acc = function
+    | [] -> Ok (List.rev acc)
+    | name :: rest -> (
+        match Podman.inspect_volume ~run name with
+        | Error _ as e -> classify ~run e
+        | Ok Podman.Absent -> go ((name, Podman.Absent) :: acc) rest
+        | Ok (Podman.Present (volume : Podman.volume) as found) -> (
+            match verify_ownership loaded (Volume name) volume.labels with
+            | Error e -> Error e
+            | Ok () -> go ((name, found) :: acc) rest))
+  in
+  go [] (Config.Effective.named_volumes loaded.effective)
 
 let check_volume_users ?(run = fun argv -> Process.run argv) ~except names =
   let rec go acc = function

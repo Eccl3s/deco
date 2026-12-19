@@ -101,6 +101,33 @@ let () =
       let _, err = run [ "remove"; "--no-hooks"; "--force"; "-d" ] 0 in
       assert (contains err "'deco remove' would fail with exit code 5");
       assert (not (Sys.file_exists log));
+      (* Any project's Deco volume may be configured, so removing named
+         volumes requires trust too; --keep-volumes restores the waiver. *)
+      write config
+        "[project]\n\
+         name='example'\n\
+         [[mounts.volumes]]\n\
+         type='volume'\n\
+         source='cache'\n\
+         target='/cache'\n";
+      let out, err = run [ "remove"; "--no-hooks" ] 5 in
+      assert (out = "" && contains err " is not trusted\n");
+      assert (
+        contains err "Or run 'deco remove --no-hooks --keep-volumes' to remove");
+      assert (not (contains err "proceeding"));
+      assert (not (Sys.file_exists log));
+      let _, err = run [ "remove" ] 5 in
+      assert (contains err "--no-hooks --keep-volumes");
+      (* Already keeping volumes: the suggestion still keeps them, so following
+         it works. *)
+      let _, err = run [ "remove"; "--keep-volumes" ] 5 in
+      assert (
+        contains err "Or run 'deco remove --no-hooks --keep-volumes' to remove");
+      let _, err = run [ "remove"; "--no-hooks"; "--keep-volumes" ] 3 in
+      assert (String.starts_with ~prefix:warning err);
+      assert (Sys.file_exists log);
+      Unix.unlink log;
+      write config "[project]\nname='example'\n";
       (* Combining --force with --keep-image is a usage error, reported before
          the project is loaded. *)
       let out, err = run [ "remove"; "--force"; "--keep-image" ] 2 in
@@ -208,16 +235,23 @@ esac
                else ":")
           in
           write fake script;
+          (* Untrusted configuration never accepts moved resources without
+             --force: it chose their names. *)
+          if mode = "moved-untrusted" then
+            write config "[project]\nname='example'\n# changed\n";
           let out, err =
             run
               ~path:(temp ^ "/fake:/usr/bin:/bin")
               ([ "remove" ]
               @ (if keep then [ "--keep-image" ] else [])
+              @ (if mode = "moved-untrusted" then [ "--no-hooks" ] else [])
               @
               if mode = "force" || mode = "moved-force" then [ "--force" ]
               else [])
               expected
           in
+          if mode = "moved-untrusted" then
+            write config "[project]\nname='example'\n";
           if expected = 0 then (
             assert (err = "");
             assert (
@@ -237,7 +271,7 @@ esac
                    Stopping and removing container z, which uses the image and \
                    is not managed by Deco.\n\
                    Removed container");
-            if mode = "moved-force" then
+            if mode = "moved-force" || mode = "moved" then
               assert (
                 contains out
                   "Removing container example-dev-container left by this \
@@ -249,10 +283,14 @@ esac
                    Removed container"))
           else (
             assert (out = "" && err <> "");
-            if mode = "moved" then
+            (* The old root is gone, so the refusal says to trust first. *)
+            if mode = "moved-untrusted" then
               assert (
-                contains err "at another location"
-                && not (contains err "cannot be checked"));
+                contains err
+                  "deco: container example-dev-container was left by this \
+                   project at /nonexistent-deco-old-root/project, which no \
+                   longer exists.\n\
+                  \  Run deco trust, then deco assemble or deco remove.\n");
             if mode = "dependencies" then (
               assert (
                 contains err "deco:   a (dependent)" && contains err "deco:   z");
@@ -260,7 +298,7 @@ esac
             if mode = "verification" then
               assert (contains err "Completed command: image removal."));
           let calls = In_channel.with_open_bin log In_channel.input_all in
-          if mode = "moved-force" then
+          if mode = "moved-force" || mode = "moved" then
             assert (
               contains calls "stop -- cid\n"
               && contains calls "container rm -- cid\n"
@@ -281,7 +319,8 @@ esac
           ("failure", false, 1);
           ("dependencies", false, 4);
           ("force", false, 0);
-          ("moved", false, 4);
+          ("moved", false, 0);
+          ("moved-untrusted", false, 4);
           ("moved-force", false, 0);
           ("bad-list", false, 1);
           ("verification", false, 1);

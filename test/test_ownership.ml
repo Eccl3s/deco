@@ -87,11 +87,8 @@ let () =
     \  dev.deco.project-root: expected \"/home/user/example\", found \
      \"/old/example\"\n\
     \  If the project was moved from /old/example and that copy no longer \
-     exists, remove this project's old container, image and named volumes with:\n\
-    \    deco remove --force\n\
-    \  That deletes the data in its named volumes. To keep a copy of one, \
-     first run:\n\
-    \    podman volume export --output FILE VOLUME\n\
+     exists, run deco assemble to replace this project's old container and \
+     image.\n\
     \  Otherwise, set [container].name in .deco/config.toml to use a different \
      name.";
   check "moved image"
@@ -102,11 +99,8 @@ let () =
     \  dev.deco.project-root: expected \"/home/user/example\", found \
      \"/old/example\"\n\
     \  If the project was moved from /old/example and that copy no longer \
-     exists, remove this project's old container, image and named volumes with:\n\
-    \    deco remove --force\n\
-    \  That deletes the data in its named volumes. To keep a copy of one, \
-     first run:\n\
-    \    podman volume export --output FILE VOLUME\n\
+     exists, run deco assemble to replace this project's old container and \
+     image.\n\
     \  Otherwise, set [image].name in .deco/config.toml to use a different \
      name.";
 
@@ -115,16 +109,55 @@ let () =
   | Ok () -> assert false
   | Error cs ->
       check "moved, old root present"
-        (Ownership.describe ~old_root_present:true ~kind:`Container
+        (Ownership.describe ~old_root:`Present ~kind:`Container
            ~reference:"example-dev-container" cs)
         "container example-dev-container belongs to a Deco project with the \
          same name at another location\n\
         \  dev.deco.project-root: expected \"/home/user/example\", found \
          \"/old/example\"\n\
-        \  /old/example still exists or cannot be checked, so deco remove \
-         --force does not remove it.\n\
+        \  /old/example still exists or cannot be checked, so Deco does not \
+         change what was left there.\n\
         \  If that copy is still in use, set [container].name in \
-         .deco/config.toml to use a different name.");
+         .deco/config.toml to use a different name.";
+      (* Gone, but accepted only with trust: trust first. *)
+      check "moved image, old root gone, untrusted"
+        (Ownership.describe ~old_root:`Gone_untrusted ~kind:`Image
+           ~reference:"example-dev-image:latest" cs)
+        "image example-dev-image:latest was left by this project at \
+         /old/example, which no longer exists.\n\
+        \  Run deco trust, then deco assemble or deco remove.";
+      (* The old root is confirmed gone: two lines, what to run. *)
+      check "moved container, old root gone"
+        (Ownership.describe ~old_root:`Gone ~kind:`Container
+           ~reference:"example-dev-container" cs)
+        "container example-dev-container was left by this project at \
+         /old/example, which no longer exists.\n\
+        \  Run deco assemble to replace it, or deco stop --no-hooks to stop it.";
+      check "moved image, old root gone"
+        (Ownership.describe ~old_root:`Gone ~kind:`Image
+           ~reference:"example-dev-image:latest" cs)
+        "image example-dev-image:latest was left by this project at \
+         /old/example, which no longer exists.\n\
+        \  Run deco assemble to replace it.";
+      let hostile =
+        match
+          verify (replace "dev.deco.project-root" "/old\n\027[2J" owned)
+        with
+        | Ok () -> assert false
+        | Error cs ->
+            Ownership.describe ~old_root:`Gone ~kind:`Container
+              ~reference:"example-dev-container" cs
+      in
+      assert (not (String.contains hostile '\027'));
+      assert (List.length (String.split_on_char '\n' hostile) = 2));
+  (* Gone changes nothing for a resource that is not moved. *)
+  check "other project, gone ignored"
+    (match verify (replace "dev.deco.project" "other" owned) with
+    | Ok () -> assert false
+    | Error cs ->
+        Ownership.describe ~old_root:`Gone ~kind:`Container
+          ~reference:"example-dev-container" cs)
+    (describe (replace "dev.deco.project" "other" owned));
 
   (* Another project: never suggest removing it. *)
   check "other project"
@@ -188,9 +221,11 @@ let () =
     describe (replace "dev.deco.project-root" "/old\n\027[2J" owned)
   in
   assert (not (String.contains hostile_moved '\027'));
-  assert (List.length (String.split_on_char '\n' hostile_moved) = 7)
+  assert (List.length (String.split_on_char '\n' hostile_moved) = 4)
 
-(* Volumes carry the three ownership labels and are described as volumes. *)
+(* Images and containers carry the three ownership labels. Volumes carry only
+   dev.deco.managed and accept any other labels, including the project labels
+   of older versions. *)
 let () =
   assert (
     Ownership.labels ~project ~project_root:root
@@ -200,28 +235,27 @@ let () =
         ("dev.deco.project-root", root);
       ]);
   assert (verify (Ownership.labels ~project ~project_root:root) = Ok ());
+  assert (Ownership.volume_labels = [ ("dev.deco.managed", "true") ]);
+  assert (Ownership.verify_volume Ownership.volume_labels = Ok ());
+  assert (Ownership.verify_volume owned = Ok ());
+  assert (
+    Ownership.verify_volume (replace "dev.deco.project" "other" owned) = Ok ());
+  let unmanaged = function
+    | Error [ { Ownership.label = "dev.deco.managed"; _ } ] -> ()
+    | _ -> assert false
+  in
+  unmanaged (Ownership.verify_volume []);
+  unmanaged (Ownership.verify_volume [ ("dev.deco.managed", "false") ]);
+  unmanaged
+    (Ownership.verify_volume
+       [ ("dev.deco.managed", "true"); ("dev.deco.managed", "true") ]);
   check "unmanaged volume"
-    (describe ~kind:`Volume ~reference:"cache" [])
+    (match Ownership.verify_volume [] with
+    | Ok () -> assert false
+    | Error cs -> Ownership.describe ~kind:`Volume ~reference:"cache" cs)
     "volume cache exists but was not created by Deco\n\
     \  dev.deco.managed: expected \"true\", missing\n\
-    \  dev.deco.project: expected \"example\", missing\n\
-    \  dev.deco.project-root: expected \"/home/user/example\", missing\n\
     \  To keep it, set the [[mounts.volumes]] source in .deco/config.toml to \
-     use a different name.";
-  check "moved volume"
-    (describe ~kind:`Volume ~reference:"cache"
-       (replace "dev.deco.project-root" "/old/example" owned))
-    "volume cache belongs to a Deco project with the same name at another \
-     location\n\
-    \  dev.deco.project-root: expected \"/home/user/example\", found \
-     \"/old/example\"\n\
-    \  If the project was moved from /old/example and that copy no longer \
-     exists, remove this project's old container, image and named volumes with:\n\
-    \    deco remove --force\n\
-    \  That deletes the data in its named volumes. To keep a copy of one, \
-     first run:\n\
-    \    podman volume export --output FILE cache\n\
-    \  Otherwise, set the [[mounts.volumes]] source in .deco/config.toml to \
      use a different name."
 
 (* The identity label round-trips through its parser. *)
@@ -387,7 +421,22 @@ let () =
     in
     loop 0
   in
-  let still = "/old/example still exists or cannot be checked" in
+  let still = "still exists or cannot be checked" in
+  (* With the old root present, the whole copy is reported: both configured
+     resources carry it, and their names follow [project].name. The copies
+     would still share the configured volume, so the old copy is removed
+     keeping it. *)
+  let copy =
+    "container example-dev-container and image example-dev-image:latest belong \
+     to the copy of this project at /old/example, which still exists or cannot \
+     be checked.\n\
+    \  To use both, set [project].name in .deco/config.toml (the default \
+     container and image names follow [project].name).\n\
+    \  Both copies would still share the named volume cache; change their \
+     [[mounts.volumes]] sources to separate them.\n\
+    \  Or, if that copy is no longer needed, run deco remove --keep-volumes in \
+     it, then run this command again."
+  in
   let check inspect =
     (match inspect ~run:(run owned) ?root_gone:(Some gone) () with
     | Ok (Podman.Present { Container_runtime.moved_from = None; _ }) -> ()
@@ -398,10 +447,7 @@ let () =
            { Container_runtime.moved_from = Some "/old/example"; _ }) ->
         ()
     | _ -> assert false);
-    assert (
-      contains
-        (conflict (inspect ~run:(run old) ?root_gone:(Some exists) ()))
-        still);
+    assert (conflict (inspect ~run:(run old) ?root_gone:(Some exists) ()) = copy);
     let plain = conflict (inspect ~run:(run old) ?root_gone:None ()) in
     assert (not (contains plain still));
     let other = replace "dev.deco.project" "other" old in
@@ -415,16 +461,83 @@ let () =
       Container_runtime.inspect_removable_container ~run ?root_gone loaded);
   check (fun ~run ?root_gone () ->
       Container_runtime.inspect_removable_image ~run ?root_gone loaded);
-  check (fun ~run ?root_gone () ->
-      Result.map
-        (function [ ("cache", found) ] -> found | _ -> assert false)
-        (Container_runtime.inspect_removable_volumes ~run ?root_gone loaded));
   (* The owned variants never accept a moved resource, and do not mention
      --force. *)
   let refused result = assert (not (contains (conflict result) still)) in
   refused (Container_runtime.inspect_owned_container ~run:(run old) loaded);
   refused (Container_runtime.inspect_owned_image ~run:(run old) loaded);
-  refused (Container_runtime.inspect_owned_volumes ~run:(run old) loaded);
+  (* verify_ownership reads the host only with root_gone: without it a moved
+     resource keeps the unchecked hint; with it, the short or present form. *)
+  let verified ?root_gone () =
+    conflict
+      (Container_runtime.verify_ownership ?root_gone loaded
+         (Container_runtime.Container "example-dev-container") old)
+  in
+  assert (contains (verified ()) "If the project was moved from /old/example");
   assert (
-    Container_runtime.inspect_owned_volumes ~run:(run owned) loaded
-    |> Result.is_ok)
+    verified ~root_gone:gone ()
+    = "container example-dev-container was left by this project at \
+       /old/example, which no longer exists.\n\
+      \  Run deco assemble to replace it, or deco stop --no-hooks to stop it.");
+  (* Without run, only this resource is described; with it, the copy. *)
+  assert (
+    contains
+      (verified ~root_gone:exists ())
+      "/old/example still exists or cannot be checked");
+  assert (
+    conflict
+      (Container_runtime.verify_ownership ~run:(run old) ~root_gone:exists
+         loaded (Container_runtime.Container "example-dev-container") old)
+    = copy);
+  (* If the extra inspections fail, the single description remains. *)
+  assert (
+    contains
+      (conflict
+         (Container_runtime.verify_ownership
+            ~run:(fun _ ->
+              Error { Process.operation = "launch"; message = "boom" })
+            ~root_gone:exists loaded
+            (Container_runtime.Container "example-dev-container") old))
+      "/old/example still exists or cannot be checked");
+  (* A volume belongs to no project: one left at another root, or by another
+     project, is accepted; one Deco did not create is not. *)
+  let accepted labels =
+    match Container_runtime.inspect_owned_volumes ~run:(run labels) loaded with
+    | Ok [ ("cache", Podman.Present _) ] -> ()
+    | _ -> assert false
+  in
+  accepted owned;
+  accepted old;
+  accepted (replace "dev.deco.project" "other" old);
+  accepted Ownership.volume_labels;
+  ignore
+    (conflict
+       (Container_runtime.inspect_owned_volumes
+          ~run:(run [ ("dev.deco.project", "example") ])
+          loaded))
+
+(* describe_copy: one root or several, explicit and derived names, escaping. *)
+let () =
+  assert (
+    Ownership.describe_copy
+      ~copies:[ (`Image, "img:latest", "/a\027") ]
+      ~keys:[ "[project].name"; "[image].name" ]
+      ~derived:[] ~volumes:[]
+    = "image img:latest belongs to the copy of this project at /a\\x1b, which \
+       still exists or cannot be checked.\n\
+      \  To use both, set [project].name and [image].name in .deco/config.toml.\n\
+      \  Or, if that copy is no longer needed, run deco remove in it, then run \
+       this command again.");
+  assert (
+    Ownership.describe_copy
+      ~copies:[ (`Container, "c", "/a"); (`Image, "i:latest", "/b") ]
+      ~keys:[ "[project].name"; "[container].name" ]
+      ~derived:[ `Image ] ~volumes:[ "db"; "c\027" ]
+    = "container c (at /a) and image i:latest (at /b) belong to copies of this \
+       project that still exist or cannot be checked.\n\
+      \  To use both, set [project].name and [container].name in \
+       .deco/config.toml (the default image name follows [project].name).\n\
+      \  Both copies would still share the named volumes db and c\\x1b; change \
+       their [[mounts.volumes]] sources to separate them.\n\
+      \  Or, if those copies are no longer needed, run deco remove \
+       --keep-volumes in them, then run this command again.")

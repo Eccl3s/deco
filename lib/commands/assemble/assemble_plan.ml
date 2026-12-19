@@ -63,6 +63,14 @@ let render t =
   let hook name condition =
     Option.map (fun command -> Hook.render_step ~condition name command ^ "\n")
   in
+  let moved =
+    "\n\
+    \   A container or image this project left at another root that no longer \
+     exists is removed before building, keeping its volumes, and then created \
+     again. If only the image was left there, the existing container is \
+     removed too, to be recreated from the rebuilt image; an image another \
+     container uses stops assemble before anything changes."
+  in
   let steps =
     (match t.resources with
       | [] -> []
@@ -76,10 +84,11 @@ let render t =
           ])
     @ [
         (match (t.secrets, t.image_sources) with
-        | [], [] -> "Check for an existing Deco project environment.\n"
+        | [], [] ->
+            "Check for an existing Deco project environment." ^ moved ^ "\n"
         | secrets, images ->
-            "Check for an existing Deco project environment. If the container \
-             is missing, check that each "
+            "Check for an existing Deco project environment." ^ moved
+            ^ "\n   If the container is missing, check that each "
             ^ (match (secrets, images) with
               | _ :: _, [] -> "configured Podman secret exists"
               | [], _ -> "image used by an image mount exists locally"
@@ -101,8 +110,8 @@ let render t =
       | [] -> []
       | volumes ->
           [
-            "Check that each configured named volume is missing or owned by \
-             this project; an unowned one stops assemble.\n\n"
+            "Check that each configured named volume is missing or was created \
+             by Deco; any other stops assemble.\n\n"
             ^ String.concat "\n"
                 (List.map
                    (fun (name, _) ->
@@ -403,7 +412,10 @@ let make (loaded : Config_loader.t) =
       in
       let volumes =
         List.map
-          (fun name -> (name, Podman_command.create_volume ~labels name))
+          (fun name ->
+            ( name,
+              Podman_command.create_volume ~labels:Ownership.volume_labels name
+            ))
           (Config.Effective.named_volumes c)
       in
       if

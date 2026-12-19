@@ -118,7 +118,12 @@ let () =
             Printf.sprintf
               {|"dev.deco.managed":"true","dev.deco.project":"%s","dev.deco.project-root":%s|}
               (if mode = "owner" then "foreign" else "example")
-              (Yojson.Basic.to_string (`String temp))
+              (Yojson.Basic.to_string
+                 (`String
+                    (match mode with
+                    | "moved" | "moved-noop" -> temp ^ "/old\027[31m"
+                    | "moved-present" -> temp ^ "/fake"
+                    | _ -> temp)))
           in
           let fixture state =
             Printf.sprintf
@@ -140,7 +145,7 @@ let () =
                  ^ (if mode = "verify" then "bad" else fixture "exited")
                  ^ "'; else printf '%s' '"
                  ^ fixture
-                     (if mode = "noop" then "exited"
+                     (if mode = "noop" || mode = "moved-noop" then "exited"
                       else if mode = "paused" then "paused"
                       else "running")
                  ^ "'; fi")
@@ -152,11 +157,29 @@ let () =
             run ~path:(temp ^ "/fake:/usr/bin:/bin") [ "stop" ] expected
           in
           if expected = 0 then assert (out = output && err = "")
+          else if mode = "moved-present" then (
+            assert (out = "");
+            assert (
+              contains err
+                ("  " ^ temp
+               ^ "/fake still exists or cannot be checked, so Deco does not \
+                  change what was left there.\n"));
+            assert (not (contains err "remove --force")))
           else (
             assert (out = "" && err <> "");
             assert (contains err "Stop command completed" = (mode = "verify"))))
         [
           ("running", 0, "Stopped example-dev-container\n");
+          (* Left at an old root that is gone; its ESC byte arrives escaped. *)
+          ( "moved",
+            0,
+            "Stopped example-dev-container, left by this project at " ^ temp
+            ^ "/old\\x1b[31m, which no longer exists; no hooks were run.\n" );
+          ( "moved-noop",
+            0,
+            "Already stopped: example-dev-container, left by this project at "
+            ^ temp ^ "/old\\x1b[31m, which no longer exists.\n" );
+          ("moved-present", 4, "");
           ("noop", 0, "Already stopped: example-dev-container\n");
           ("owner", 4, "");
           ("missing", 4, "");

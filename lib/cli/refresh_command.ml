@@ -23,11 +23,18 @@ let[@warning "-42"] execute selection dry_run keep_image volumes =
         let runners = Build_output.runners ~label:"Starting" ~image in
         (* Report each stage as it completes so the output follows the real
            order. The status line is closed before the final line. *)
+        (* A moved container's removal was already announced. *)
+        let moved_container = ref false in
+        let on_moved (m : Deco.Remove.moved) =
+          if m.Deco.Remove.kind = `Container then moved_container := true;
+          Cli_common.announce_moved m
+        in
         let progress = function
           | Deco.Refresh.Image_rebuilt ->
               print_endline ("Rebuilt image " ^ image)
           | Deco.Refresh.Image_kept ->
               print_endline ("Kept image " ^ image ^ " (--keep-image)")
+          | Deco.Refresh.Container_removed _ when !moved_container -> ()
           | Deco.Refresh.Container_removed { stopped = true } ->
               print_endline ("Stopped and removed container " ^ container)
           | Deco.Refresh.Container_removed { stopped = false } ->
@@ -52,7 +59,7 @@ let[@warning "-42"] execute selection dry_run keep_image volumes =
               ~execute:runners.Build_output.execute
               ~hook:runners.Build_output.hook
               ~warn:(fun message -> prerr_endline ("deco: " ^ message))
-              ~progress ~volumes loaded ~keep_image
+              ~progress ~volumes ~on_moved loaded ~keep_image
           with e ->
             runners.Build_output.close false;
             raise e

@@ -76,7 +76,9 @@ let render plan =
     ^ quote plan.container_name ^ " and image " ^ quote plan.image_reference
     ^ ".\n\
       \   Verify project ownership of existing resources before changing \
-       anything."
+       anything.\n\
+      \   A container or image this project left at another root is accepted \
+       only if that root no longer exists, and replaced like an owned one."
     ^ (if plan.keep_image then
          "\n   The image must already exist; a missing image is a conflict."
        else "")
@@ -111,8 +113,8 @@ let render plan =
     | [] -> ""
     | names ->
         "\n\
-        \   Check that each configured named volume is missing or owned; an \
-         unowned one is a conflict:\n"
+        \   Check that each configured named volume is missing or was created \
+         by Deco; any other is a conflict:\n"
         ^ String.concat "\n"
             (List.map
                (fun name ->

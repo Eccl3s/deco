@@ -1,4 +1,8 @@
-type outcome = { container_id : string; stopped : bool }
+type outcome = {
+  container_id : string;
+  stopped : bool;
+  moved_from : string option;
+}
 
 type cause =
   | Planning of string
@@ -10,15 +14,19 @@ type cause =
 type error = { cause : cause; stop_completed : bool }
 
 let run ?run ?read_many ?container_id ?(check_availability = true)
-    ?(hooks = true) ?hook ?(warn = fun (_ : string) -> ()) loaded =
+    ?(hooks = true) ?(root_gone = Ownership.root_gone) ?hook
+    ?(warn = fun (_ : string) -> ()) loaded =
   let injected_run = run in
   let run = Option.value ~default:(fun argv -> Process.run argv) run in
   let stop_completed = ref false in
   let fail cause = Error { cause; stop_completed = !stop_completed } in
   let ( let* ) r f = match r with Ok x -> f x | Error e -> Error e in
-  let inspect ?container_id () =
+  (* A container left by a moved copy of the project whose old root is gone
+     is accepted too, at every inspection. *)
+  let inspect ?(run = run) ?container_id () =
     match
-      Container_runtime.inspect_owned_container ~run ?container_id loaded
+      Container_runtime.inspect_removable_container ~run ?container_id
+        ~root_gone loaded
     with
     | Ok value -> Ok value
     | Error (Container_runtime.Podman e) -> fail (Podman e)
@@ -52,19 +60,11 @@ let run ?run ?read_many ?container_id ?(check_availability = true)
     | Ok () -> Ok ()
     | Error e -> fail (Podman e)
   in
-  let* initial =
-    match
-      Container_runtime.inspect_owned_container ~run:initial_run ?container_id
-        loaded
-    with
-    | Ok value -> Ok value
-    | Error (Container_runtime.Podman e) -> fail (Podman e)
-    | Error (Container_runtime.Conflict e) -> fail (Conflict e)
-  in
-  let* container =
+  let* initial = inspect ~run:initial_run ?container_id () in
+  let* container, moved_from =
     match initial with
     | Podman.Absent -> fail (Conflict "Container is missing")
-    | Present container -> Ok container
+    | Present { resource; moved_from } -> Ok (resource, moved_from)
   in
   if
     match container_id with
@@ -74,10 +74,15 @@ let run ?run ?read_many ?container_id ?(check_availability = true)
   else if not (Container_runtime.supported_state container.state) then
     fail (Conflict "Unsupported container state")
   else if container.state <> "running" then
-    Ok { container_id = container.id; stopped = false }
+    Ok { container_id = container.id; stopped = false; moved_from }
   else
     let* () =
-      if (not hooks) || Hook.configured loaded Hook.Pre_stop = None then Ok ()
+      (* A moved container was created from the old copy's configuration, so
+         this configuration's hook is not run in it. *)
+      if
+        (not hooks) || moved_from <> None
+        || Hook.configured loaded Hook.Pre_stop = None
+      then Ok ()
       else
         match Container_runtime.hook_incompatibilities loaded container with
         | [] -> (
@@ -106,11 +111,11 @@ let run ?run ?read_many ?container_id ?(check_availability = true)
     let* current = inspect ~container_id:container.id () in
     match current with
     | Podman.Absent -> fail (Runtime "Container disappeared after stop")
-    | Present current ->
+    | Present { resource = current; _ } ->
         if current.id <> container.id then
           fail (Conflict "Container ID changed after stop")
         else if
           current.state = "running"
           || not (Container_runtime.supported_state current.state)
         then fail (Runtime "Container is not stopped after stop")
-        else Ok { container_id = container.id; stopped = true }
+        else Ok { container_id = container.id; stopped = true; moved_from }

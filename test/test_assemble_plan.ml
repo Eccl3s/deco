@@ -1155,8 +1155,8 @@ let () =
   assert (List.map fst plan.Assemble_plan.volumes = [ "cache" ]);
   assert (
     contains
-      "Check that each configured named volume is missing or owned by this \
-       project; an unowned one stops assemble.\n\n\
+      "Check that each configured named volume is missing or was created by \
+       Deco; any other stops assemble.\n\n\
       \    podman --remote=false volume inspect -- cache\n");
   let index text =
     let rec loop i =

@@ -62,6 +62,23 @@ let () =
       let root = Filename.concat temp "plain" in
       let loaded, status = project root "project.name='plain'\n" in
       let review = Deco.Trust_review.render ~now:0. status loaded in
+      (* An earlier approval at a root that is gone is shown after the trust
+         state, escaped. *)
+      (let earlier =
+         Deco.Trust_review.render ~now:7200.
+           {
+             status with
+             earlier = Some { root = "/old\027p"; trusted_at = 0. };
+           }
+           loaded
+       in
+       if
+         not
+           (contains earlier
+              "  Trust state:    untrusted\n\
+              \  Prior approval: /old\\x1bp, 1970-01-01 00:00 UTC (2 hours \
+               ago); that location no longer exists\n")
+       then failwith earlier);
       let expected =
         String.concat "\n"
           [

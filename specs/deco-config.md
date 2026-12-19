@@ -602,9 +602,10 @@ only ASCII letters, digits, `_`, `.`, and `-`, as Podman requires of volume
 names; in particular it must not be a path.
 
 Named `volume` mounts are first-class Deco resources. Deco creates missing
-configured named volumes with the same ownership labels used for images.
-Existing configured named volumes must either be absent or carry
-matching Deco ownership labels; otherwise Deco exits with a resource conflict
+configured named volumes with the `dev.deco.managed` label only, so they
+belong to no project: several projects may share one, such as a package
+cache, and a moved project keeps its volumes. Existing configured named
+volumes must either be absent or carry that label; otherwise Deco exits with a resource conflict
 before mutating engine resources. `deco remove` removes configured owned named
 volumes by default, `deco remove --keep-volumes` preserves them, and
 `deco refresh --volumes` removes and recreates them before creating the

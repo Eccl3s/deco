@@ -35,6 +35,12 @@ val read : dir:string -> root:string -> record option * string option
     [root] is treated as absent, and the second component explains why. The file
     is left as it is. *)
 
+val records : dir:string -> record list
+(** Every usable record in [dir], in file name order: each [*.json] file that
+    parses as {!read} requires and is stored at the {!record_path} of its own
+    [project_root]. Anything else, including a missing [dir], is skipped
+    silently. *)
+
 val approve :
   dir:string ->
   root:string ->

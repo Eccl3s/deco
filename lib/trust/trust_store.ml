@@ -126,6 +126,30 @@ let read ~dir ~root =
           ignored message
       | exception Yojson.Basic.Util.Type_error (message, _) -> ignored message)
 
+let records ~dir =
+  match Sys.readdir dir with
+  | exception Sys_error _ -> []
+  | names ->
+      Array.to_list names |> List.sort String.compare
+      |> List.filter_map (fun name ->
+          if not (Filename.check_suffix name ".json") then None
+          else
+            let path = Filename.concat dir name in
+            match
+              of_json
+                (Yojson.Basic.from_string
+                   (In_channel.with_open_bin path In_channel.input_all))
+            with
+            (* A record counts only at the path its root names, as [read]
+                  requires. *)
+            | record when record_path ~dir ~root:record.project_root = path ->
+                Some record
+            | _ -> None
+            | exception
+                ( Sys_error _ | Failure _ | Yojson.Json_error _
+                | Yojson.Basic.Util.Type_error _ ) ->
+                None)
+
 let unix_error path error = Error (path ^ ": " ^ Unix.error_message error)
 
 (* Create [path] and missing parents with mode 0700, leaving existing

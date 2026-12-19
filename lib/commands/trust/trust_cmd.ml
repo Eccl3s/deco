@@ -61,6 +61,10 @@ let run ?store_dir ?(now = Unix.gettimeofday) ?(interactive = false)
       line "Root:           %s" safe_root;
       line "Digest:         %s" status.digest.digest;
       line "Last approved:  %s" latest;
+      Option.iter
+        (fun e ->
+          line "Prior approval: %s" (Trust.describe_earlier ~now:(now ()) e))
+        status.earlier;
       if status.changes <> [] then (
         line "Changes:";
         List.iter (line "%s") (Trust.render_changes status.changes));

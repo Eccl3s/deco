@@ -71,43 +71,57 @@ never removes a volume that another container uses.
 ## Moved projects
 
 Ownership labels record the project's absolute path, so after moving or
-renaming the project directory, its existing container, image and named
-volumes look like another project's. Deco refuses to change them and says how
-to recover:
+renaming the project directory, its existing container and image look like
+another project's. Named volumes carry no path and are unaffected. Commands
+that use the container, such as `deco shell`, refuse with exit code 4:
 
 ```text
-deco: container my-project-dev-container belongs to a Deco project with the same name at another location
-  dev.deco.project-root: expected "/home/me/src/my-project", found "/home/me/my-project"
-  If the project was moved from /home/me/my-project and that copy no longer exists, remove this project's old container, image and named volumes with:
-    deco remove --force
-  That deletes the data in its named volumes. To keep a copy of one, first run:
-    podman volume export --output FILE VOLUME
-  Otherwise, set [container].name in .deco/config.toml to use a different name.
+deco: container my-project-dev-container was left by this project at /home/me/my-project, which no longer exists.
+  Run deco assemble to replace it, or deco stop --no-hooks to stop it.
 ```
+
+`deco list` marks such projects' roots `(missing)`, and `deco info` shows
+where the container and image were left. `deco -p NAME` can't find a project
+whose recorded location no longer exists; run Deco from the new location
+instead.
+
+A container that was running when you moved the project keeps running. To
+stop it, run `deco stop --no-hooks` from the new location. The moved project
+isn't trusted there yet, and `--no-hooks` doesn't need trust; Deco runs no
+hook in the old container either way. It stops it only if the old location no
+longer exists.
 
 From the project's new location:
 
-1. If a named volume holds data you want, save it with
-   `podman volume export --output FILE VOLUME`. Deco can't keep a volume left
-   at the old location, because Podman can't change its labels.
-2. Run `deco trust`. The approval belongs to the old location, so the moved
-   project needs a new one, and `deco remove --force` requires it.
-3. Run `deco remove --force`. It removes the container, named volumes and
-   image left at the old location, without running hooks, and only if that
-   location no longer exists. See
-   [Recovering a moved project](commands/remove.md#recovering-a-moved-project).
-4. Run `deco assemble` to create fresh resources. To restore saved data, use
-   `podman volume import VOLUME FILE` after `assemble` has created the volume.
+1. Run `deco trust`. The approval belongs to the old location, so the moved
+   project needs a new one. Deco mentions that the same configuration was
+   approved at the old location, but it still asks.
+2. Run `deco assemble`. It removes the container and image left at the old
+   location, without running hooks in the old container, rebuilds the image
+   (usually from the layer cache), and creates a new container that uses the
+   existing named volumes. `post_create` runs again, as for any new container.
+   See [After moving the project](commands/assemble.md#after-moving-the-project).
 
-If the old copy still exists, `deco remove --force` refuses with exit code 4:
+Anything installed by hand inside the old container is lost; named volumes
+and the project's files are kept.
+
+If the old copy still exists, for example because the project was copied
+rather than moved, Deco commands refuse with exit code 4 and list the
+container, image and named volumes the two copies share:
 
 ```text
-  /home/me/my-project still exists or cannot be checked, so deco remove --force does not remove it.
+deco: container my-project-dev-container and image my-project-dev-image:latest belong to the copy of this project at /home/me/my-project, which still exists or cannot be checked.
+  To use both, set [project].name in .deco/config.toml (the default container and image names follow [project].name).
+  Both copies would still share the named volume my-project-cache; change their [[mounts.volumes]] sources to separate them.
+  Or, if that copy is no longer needed, run deco remove --keep-volumes in it, then run this command again.
 ```
 
-Delete or move away the old copy first, or mount its drive if it is on one
-that isn't mounted. If both copies are meant to exist, give this one different
-names in `.deco/config.toml` instead.
+If both copies are meant to exist, set the listed keys in this copy's
+`.deco/config.toml`. Renaming the project doesn't separate named volumes:
+sharing a cache is usually fine, but give a data volume, such as a database's,
+a different source. If the old copy isn't needed, run
+`deco remove --keep-volumes` in it, so this copy keeps its volumes, then
+delete it. If the old copy is on a drive that isn't mounted, mount it first.
 
 ## Settings changed since the container was created
 

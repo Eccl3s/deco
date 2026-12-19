@@ -7,8 +7,9 @@ let labels ~project ~project_root =
     ("dev.deco.project-root", project_root);
   ]
 
-let verify ~project ~project_root found =
-  let required = labels ~project ~project_root in
+let volume_labels = [ ("dev.deco.managed", "true") ]
+
+let check required found =
   let conflicts =
     List.filter_map
       (fun (label, expected) ->
@@ -23,10 +24,15 @@ let verify ~project ~project_root found =
   in
   match conflicts with [] -> Ok () | xs -> Error xs
 
+let verify ~project ~project_root found =
+  check (labels ~project ~project_root) found
+
+let verify_volume found = check volume_labels found
+
 (* The one definition of a moved resource, shared by [moved] and the hint in
    [describe]. A NUL byte cannot occur in a real path, and [lstat] would report
    such a path missing, so it never names an old root. *)
-let old_root = function
+let moved_root = function
   | [ { label = "dev.deco.project-root"; actual = [ root ]; _ } ]
     when (not (Filename.is_relative root)) && not (String.contains root '\000')
     ->
@@ -36,7 +42,7 @@ let old_root = function
 let moved ~project ~project_root found =
   match verify ~project ~project_root found with
   | Ok () -> None
-  | Error conflicts -> old_root conflicts
+  | Error conflicts -> moved_root conflicts
 
 let root_gone path =
   match Unix.lstat path with
@@ -46,10 +52,10 @@ let root_gone path =
 
 let not_gone old_root =
   Terminal_text.escape old_root
-  ^ " still exists or cannot be checked, so deco remove --force does not \
-     remove it."
+  ^ " still exists or cannot be checked, so Deco does not change what was left \
+     there."
 
-let describe ?(old_root_present = false) ~kind ~reference conflicts =
+let describe ?old_root:(state = `Unchecked) ~kind ~reference conflicts =
   let text = Terminal_text.escape in
   let quoted s = "\"" ^ text s ^ "\"" in
   let noun, key =
@@ -89,31 +95,114 @@ let describe ?(old_root_present = false) ~kind ~reference conflicts =
   let rename =
     "set " ^ key ^ " in .deco/config.toml to use a different name."
   in
-  let hints =
-    match old_root conflicts with
-    | Some old_root when old_root_present ->
+  let labelled hints =
+    String.concat "\n"
+      (((noun ^ " " ^ text reference ^ " " ^ summary) :: details) @ hints)
+  in
+  match (moved_root conflicts, state) with
+  | Some old_root, `Gone ->
+      (* The old copy is confirmed gone: say what happened and what to run,
+         without the label details. Volumes are never moved resources, so
+         only a container or an image reaches this. *)
+      String.concat "\n"
+        [
+          noun ^ " " ^ text reference ^ " was left by this project at "
+          ^ text old_root ^ ", which no longer exists.";
+          (match kind with
+          | `Container ->
+              "  Run deco assemble to replace it, or deco stop --no-hooks to \
+               stop it."
+          | `Image | `Volume -> "  Run deco assemble to replace it.");
+        ]
+  | Some old_root, `Gone_untrusted ->
+      (* The same, for a command that accepts it only with trust. *)
+      String.concat "\n"
+        [
+          noun ^ " " ^ text reference ^ " was left by this project at "
+          ^ text old_root ^ ", which no longer exists.";
+          "  Run deco trust, then deco assemble or deco remove.";
+        ]
+  | Some old_root, `Present ->
+      labelled
         [
           "  " ^ not_gone old_root; "  If that copy is still in use, " ^ rename;
         ]
-    | Some old_root ->
+  | Some old_root, `Unchecked ->
+      labelled
         [
           "  If the project was moved from " ^ text old_root
-          ^ " and that copy no longer exists, remove this project's old \
-             container, image and named volumes with:";
-          "    deco remove --force";
-          "  That deletes the data in its named volumes. To keep a copy of \
-           one, first run:";
-          ("    podman volume export --output FILE "
-          ^
-          match kind with
-          | `Volume -> text reference
-          | `Container | `Image -> "VOLUME");
+          ^ " and that copy no longer exists, run deco assemble to replace \
+             this project's old container and image.";
           "  Otherwise, " ^ rename;
         ]
-    | None -> [ "  To keep it, " ^ rename ]
+  | None, _ -> labelled [ "  To keep it, " ^ rename ]
+
+let describe_copy ~copies ~keys ~derived ~volumes =
+  let text = Terminal_text.escape in
+  let noun = function `Container -> "container" | `Image -> "image" in
+  let rec join = function
+    | [] -> ""
+    | [ x ] -> x
+    | [ x; y ] -> x ^ " and " ^ y
+    | x :: rest -> x ^ ", " ^ join rest
+  in
+  let roots =
+    List.sort_uniq String.compare (List.map (fun (_, _, r) -> r) copies)
+  in
+  let verb = match copies with [ _ ] -> "belongs" | _ -> "belong" in
+  let first, that =
+    match roots with
+    | [ root ] ->
+        ( join (List.map (fun (k, r, _) -> noun k ^ " " ^ text r) copies)
+          ^ " " ^ verb ^ " to the copy of this project at " ^ text root
+          ^ ", which still exists or cannot be checked.",
+          ("that copy is no longer needed", "in it") )
+    | _ ->
+        ( join
+            (List.map
+               (fun (k, r, root) ->
+                 noun k ^ " " ^ text r ^ " (at " ^ text root ^ ")")
+               copies)
+          ^ " " ^ verb
+          ^ " to copies of this project that still exist or cannot be checked.",
+          ("those copies are no longer needed", "in them") )
+  in
+  let follows =
+    match derived with
+    | [] -> ""
+    | kinds ->
+        " (the default "
+        ^ join (List.map noun kinds)
+        ^ (match kinds with [ _ ] -> " name follows" | _ -> " names follow")
+        ^ " [project].name)"
+  in
+  let needed, where = that in
+  (* The copies use the same volume sources, and any project may use a Deco
+     volume: renaming does not separate them, and removing the old copy's
+     volumes would remove this one's. *)
+  let shared, remove =
+    match volumes with
+    | [] -> ([], "deco remove")
+    | names ->
+        ( [
+            "  Both copies would still share the named "
+            ^ (match names with [ _ ] -> "volume " | _ -> "volumes ")
+            ^ join (List.map text names)
+            ^ "; change their [[mounts.volumes]] sources to separate them.";
+          ],
+          "deco remove --keep-volumes" )
   in
   String.concat "\n"
-    (((noun ^ " " ^ text reference ^ " " ^ summary) :: details) @ hints)
+    ([
+       first;
+       "  To use both, set " ^ join keys ^ " in .deco/config.toml" ^ follows
+       ^ ".";
+     ]
+    @ shared
+    @ [
+        "  Or, if " ^ needed ^ ", run " ^ remove ^ " " ^ where
+        ^ ", then run this command again.";
+      ])
 
 type identity = User_identity.ids = { uid : int; gid : int }
 

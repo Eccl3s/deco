@@ -82,16 +82,11 @@ let render plan =
                " and image " ^ Command_plan.quote reference ^ ".")
          ^ "\n\
            \   Verify project ownership and supported container state before \
-            changing selected resources."
-         ^ (if plan.force then
-              "\n\
-              \   With --force, accept a container, image or named volume left \
-               by this project at another root only if that root no longer \
-               exists;\n\
-              \   it is removed like an owned one, a moved container is \
-               stopped without running hooks, and a moved volume cannot be \
-               kept with --keep-volumes."
-            else "")
+            changing selected resources." ^ "\n   "
+         ^ (if plan.force then "With --force, accept"
+            else "If the configuration is trusted, accept")
+         ^ " a container or image left by this project at another root only if \
+            that root no longer exists; it is removed like an owned one."
          ^
          match plan.volumes with
          | [] -> ""
@@ -105,8 +100,8 @@ let render plan =
                  names
              in
              "\n\
-             \   Check that each configured named volume is missing or owned; \
-              an unowned one is a conflict:\n"
+             \   Check that each configured named volume is missing or was \
+              created by Deco; any other is a conflict:\n"
              ^ String.concat "\n" (lines (Podman_command.inspect "volume"))
              ^
              if plan.keep_volumes then ""

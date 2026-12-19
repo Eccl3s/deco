@@ -86,8 +86,8 @@ was killed by a signal, Deco returns `1` and reports it on stderr.
 
 ## Managed resources and ownership
 
-Deco labels every image, container and named volume it creates with the
-project's name and its absolute root directory:
+Deco labels every image and container it creates with the project's name and
+its absolute root directory:
 
 | Label | Value |
 | --- | --- |
@@ -97,19 +97,22 @@ project's name and its absolute root directory:
 
 Containers using the `keep-id` [user mode](configuration.md#user) also
 record the user and group IDs they were created with, in
-`dev.deco.user-identity`.
+`dev.deco.user-identity`. Named volumes get only `dev.deco.managed`: they
+belong to no project, so projects can share them and a moved project keeps
+them.
 
 Deco finds its resources by their configured names and only changes them when
 these labels match the current project. If something with the same name
 belongs to another project, or wasn't created by Deco, the command stops with
 exit code 4 and explains which label differs. Deco never adopts or replaces a
-resource it doesn't own; the only exception is `deco remove --force`, which
-removes resources left by a moved copy of the project once the old copy is
-gone. See
+resource it doesn't own; the only exception is the container and image left
+by a moved copy of the project, which `assemble`, `refresh`, `stop` and
+`remove` accept once the old copy is gone. See
 [Resource conflicts](troubleshooting.md#resource-conflicts).
 
 Because the labels record the absolute root, moving or renaming a project
-directory makes its existing resources look like another project's; see
+directory makes its existing container and image look like another
+project's; see
 [Moved projects](troubleshooting.md#moved-projects) for how to recover.
 
 ## Create-time settings

@@ -57,6 +57,8 @@ val run :
   ?warn:(string -> unit) ->
   ?progress:(progress -> unit) ->
   ?volumes:bool ->
+  ?root_gone:(string -> bool) ->
+  ?on_moved:(Remove.moved -> unit) ->
   Config_loader.t ->
   keep_image:bool ->
   (outcome, error) result
@@ -74,6 +76,13 @@ val run :
     [progress] is called as each stage completes; [Container_started] comes
     before the replacement's hooks. The previous image is left in place, and no
     output is written.
+
+    A container or image left by a moved copy of the project is accepted while
+    [root_gone] (default {!Ownership.root_gone}) confirms its old root is gone,
+    and replaced like an owned one: the moved container is removed by
+    {!Remove.run} with [accept_moved], stopped without hooks, and [on_moved] is
+    called before it changes. With [keep_image], a moved image is a [Conflict]
+    before any change, because the replacement must not use it.
 
     Configured resource limits are checked with
     {!Container_runtime.check_resources} right after the availability check; a

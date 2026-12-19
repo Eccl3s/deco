@@ -53,6 +53,11 @@ A project is in one of three states, which `deco trust --show` and
 Deco keeps the last 16 approvals for each project, so switching back to a
 branch whose `.deco/` you already approved doesn't need a new approval.
 
+Approvals belong to a project directory, so a moved project is `untrusted`
+at its new location. If the same configuration was approved at a directory
+that no longer exists, the error, the `deco trust` review and `deco info`
+show it as `Prior approval`, but you still have to approve it again.
+
 ### What an approval covers
 
 An approval covers every file, directory and symlink under `.deco/`, and the
@@ -91,7 +96,10 @@ remove an environment after pulling a change you don't want to approve. They
 print a warning when the configuration isn't trusted. `remove --force` is the
 exception: it stops and removes containers that may not belong to the project,
 and resources left by a moved copy of it, so it requires trust even with
-`--no-hooks`.
+`--no-hooks`. Removing named volumes also requires trust, because any
+project's volume can be named in `.deco/config.toml`: without trust, use
+`deco remove --no-hooks --keep-volumes`. After a move, `remove` doesn't
+accept what the old location left until you run `deco trust` at the new one.
 
 In scripts and CI, approve explicitly with `deco trust --yes`; without a
 terminal, `deco trust` refuses to ask.

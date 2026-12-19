@@ -106,13 +106,20 @@ let () =
             ])
         [ None; Some "xterm-256color" ];
       assert (not (Sys.file_exists log));
-      (* Human output: sorted table, missing values shown as -. *)
+      (* Human output: sorted table, missing values shown as -. The listed
+         roots do not exist on this host, so they are marked missing, with one
+         line after the table. *)
       List.iter
         (fun term ->
           let out, err = run ?term [ "list" ] 0 in
           assert (err = "");
           let lines = String.split_on_char '\n' out in
-          assert (List.length lines = 8);
+          assert (List.length lines = 9);
+          assert (
+            List.nth lines 7
+            = "(missing): the project root no longer exists. If the project \
+               was moved, run deco assemble from its new location; otherwise \
+               remove the container with podman rm.");
           let row n fragments =
             List.iter
               (fun f -> assert (contains (List.nth lines n) f))
@@ -125,11 +132,15 @@ let () =
               "alpha-dev";
               "running";
               "localhost/alpha:latest";
-              "/src/alpha";
+              "/src/alpha (missing)";
             ];
           row 4
             [
-              "zeta"; "zeta-dev"; "exited"; "localhost/zeta:latest"; "/src/zeta";
+              "zeta";
+              "zeta-dev";
+              "exited";
+              "localhost/zeta:latest";
+              "/src/zeta (missing)";
             ];
           row 5 [ "│ -"; "stray"; "running" ];
           assert (not (contains out "c1")))
@@ -149,6 +160,8 @@ let () =
               let field name json = Yojson.Basic.Util.member name json in
               assert (field "container_id" a = `String "c1");
               assert (field "project_root" a = `String "/src/alpha");
+              assert (field "root_gone" a = `Bool true);
+              assert (field "root_gone" stray = `Null);
               assert (field "image_id" a = `String "i1");
               assert (field "state" z = `String "exited");
               assert (field "project" stray = `Null);

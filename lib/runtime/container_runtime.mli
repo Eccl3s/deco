@@ -108,11 +108,26 @@ type resource =
           [name:tag] or name, a supplied ID, or a named volume's name. *)
 
 val verify_ownership :
-  Config_loader.t -> resource -> Podman.labels -> (unit, error) result
-(** Check that [labels] carry the loaded project's ownership labels. Otherwise
-    fail with a [Conflict] whose message comes from {!Ownership.describe} and
-    names the resource by its reference. The single ownership check used before
-    any lifecycle operation. *)
+  ?run:Podman.runner ->
+  ?root_gone:(string -> bool) ->
+  Config_loader.t ->
+  resource ->
+  Podman.labels ->
+  (unit, error) result
+(** Check that [labels] carry the loaded project's ownership labels, or for a
+    [Volume] only {!Ownership.volume_labels} ({!Ownership.verify_volume}).
+    Otherwise fail with a [Conflict] whose message comes from
+    {!Ownership.describe} and names the resource by its reference. For a
+    resource left by a moved copy of the project, [root_gone], when given,
+    decides whether it is described as [`Gone] or [`Present]; without it the
+    check reads nothing from the host and the description is [`Unchecked]. When
+    the old root is present and [run] is given, the configured container and
+    image are inspected with it, and every one left by a copy of this project
+    whose root still exists is reported in one message
+    ({!Ownership.describe_copy}), with the config keys to change: this project
+    is a copy next to the original. If those inspections fail, the message
+    describes this resource alone. The single ownership check used before any
+    lifecycle operation. *)
 
 val inspect :
   ?run:Podman.runner ->
@@ -120,14 +135,17 @@ val inspect :
   ?probe:(unit -> bool option) ->
   ?selinux:(unit -> (bool, Podman.error) result) ->
   ?container_id:string ->
+  ?root_gone:(string -> bool) ->
   Config_loader.t ->
   (environment, error) result
 (** Require existing owned, compatible resources in an assemble-supported state.
     When supplied, [container_id] selects the container by ID instead of its
-    configured name; the image is still selected from project configuration.
-    SELinux detection is lazy. [probe] supplies local status; [selinux]
-    overrides the complete detection operation, allowing invocation-scoped
-    caching. Never mutate resources or print output. *)
+    configured name; the image is still selected from project configuration. A
+    resource left by a moved copy of the project is a [Conflict] described with
+    [root_gone] (default {!Ownership.root_gone}), so a confirmed-gone old root
+    gets the short recovery message. SELinux detection is lazy. [probe] supplies
+    local status; [selinux] overrides the complete detection operation, allowing
+    invocation-scoped caching. Never mutate resources or print output. *)
 
 val never_started : string -> bool
 (** Whether a container in this Podman state has never been started ([created]
@@ -190,9 +208,27 @@ val inspect_owned_volumes :
   Config_loader.t ->
   ((string * Podman.volume Podman.presence) list, error) result
 (** Inspect every {!Config.Effective.named_volumes} entry in order and verify
-    the ownership of each one that exists, stopping at the first failure. An
-    unowned volume is a [Conflict] from {!verify_ownership} that names it. No
-    command runs when no named volume is configured. Nothing is changed. *)
+    that each one that exists was created by Deco ({!Ownership.verify_volume}),
+    stopping at the first failure. Any project may use such a volume. An unowned
+    volume is a [Conflict] from {!verify_ownership} that names it. No command
+    runs when no named volume is configured. Nothing is changed. *)
+
+val verify_ownership_or_moved :
+  ?run:Podman.runner ->
+  ?root_gone:(string -> bool) ->
+  ?accept:bool ->
+  Config_loader.t ->
+  resource ->
+  Podman.labels ->
+  (string option, error) result
+(** {!verify_ownership}, returning [Ok None] for an owned resource. With
+    [root_gone], a container or image left by a moved copy of the project
+    ({!Ownership.moved}) is [Ok (Some old_root)] when [root_gone] confirms its
+    old root is gone, and otherwise a [Conflict] that says the old root is not
+    confirmed gone, reporting the whole copy when [run] is given, as
+    {!verify_ownership} does. With [accept] [false] (default [true]), one whose
+    old root is gone is a [Conflict] instead, described with [`Gone_untrusted]:
+    the caller accepts it only with trust. *)
 
 type 'a removable = {
   resource : 'a;
@@ -205,6 +241,7 @@ val inspect_removable_container :
   ?run:Podman.runner ->
   ?container_id:string ->
   ?root_gone:(string -> bool) ->
+  ?accept:bool ->
   Config_loader.t ->
   (Podman.container removable Podman.presence, error) result
 (** {!inspect_owned_container}, except that with [root_gone] (normally
@@ -212,24 +249,18 @@ val inspect_removable_container :
     accepted when [root_gone] confirms its old root is gone
     ([specs/deco-cli.md], Resources left by a moved project). When it does not,
     the [Conflict]'s hint says the old root is not confirmed gone
-    ({!Ownership.describe} with [old_root_present]). Without [root_gone] it
-    behaves exactly like {!inspect_owned_container}. *)
+    ({!Ownership.describe} with [`Present]). [accept] is passed to
+    {!verify_ownership_or_moved}. Without [root_gone] it behaves exactly like
+    {!inspect_owned_container}. *)
 
 val inspect_removable_image :
   ?run:Podman.runner ->
   ?image_id:string ->
   ?root_gone:(string -> bool) ->
+  ?accept:bool ->
   Config_loader.t ->
   (Podman.image removable Podman.presence, error) result
 (** {!inspect_owned_image}, accepting a moved image like
-    {!inspect_removable_container}. *)
-
-val inspect_removable_volumes :
-  ?run:Podman.runner ->
-  ?root_gone:(string -> bool) ->
-  Config_loader.t ->
-  ((string * Podman.volume removable Podman.presence) list, error) result
-(** {!inspect_owned_volumes}, accepting moved volumes like
     {!inspect_removable_container}. *)
 
 val check_volume_users :

@@ -31,8 +31,9 @@ let replace ~pattern ~by text =
   Buffer.contents buffer
 
 (* Fake Podman keeping state in marker files next to the call log. MODE selects
-   the scenario: ok, nocontainer, noimage, foreign, buildfail, startfail, or
-   appear (another running container takes the name right after removal). *)
+   the scenario: ok, nocontainer, noimage, foreign, buildfail, startfail,
+   appear (another running container takes the name right after removal), or
+   moved (the old container was left at a root that no longer exists). *)
 let script =
   {|#!/bin/sh
 shift
@@ -55,7 +56,11 @@ container_json() {
     ID=cid; IMG=iid
     if test -f "$L.stopped"; then S=exited; else S=running; fi
   fi
-  printf '[{"Id":"%s","Image":"%s","Config":{"Labels":{%s},"User":"","WorkingDir":"/"},"HostConfig":{"Init":true,"UsernsMode":""},"State":{"Status":"%s"},"Mounts":[]}]' "$ID" "$IMG" "$LABELS" "$S"
+  CL=$LABELS
+  if test "$MODE" = moved && test ! -f "$L.created"; then
+    CL='"dev.deco.managed":"true","dev.deco.project":"@PROJECT@","dev.deco.project-root":"/nonexistent-deco-old-root/project"'
+  fi
+  printf '[{"Id":"%s","Image":"%s","Config":{"Labels":{%s},"User":"","WorkingDir":"/"},"HostConfig":{"Init":true,"UsernsMode":""},"State":{"Status":"%s"},"Mounts":[]}]' "$ID" "$IMG" "$CL" "$S"
 }
 case "$1 $2" in
  'version ') exit 0;;
@@ -215,6 +220,18 @@ let () =
         out
         = "Rebuilt image example-dev-image:latest\n\
            Stopped and removed container example-dev-container\n\
+           Created and started example-dev-container\n");
+      assert (mutations () = [ "build"; "stop"; "rm"; "create"; "start" ]);
+
+      (* A container left at a root that no longer exists is announced once,
+         without the usual removal line. *)
+      install "moved";
+      let out, _ = run [ "refresh" ] 0 in
+      assert (
+        out
+        = "Rebuilt image example-dev-image:latest\n\
+           Removing container example-dev-container left by this project at \
+           /nonexistent-deco-old-root/project, which no longer exists.\n\
            Created and started example-dev-container\n");
       assert (mutations () = [ "build"; "stop"; "rm"; "create"; "start" ]);
 

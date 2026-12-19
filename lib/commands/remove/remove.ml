@@ -25,14 +25,15 @@ type error = { cause : cause; completed : mutation list }
 type dependent = { id : string; names : string list; managed : bool }
 
 type moved = {
-  kind : [ `Container | `Image | `Volume ];
+  kind : [ `Container | `Image ];
   name : string;
   old_root : string;
 }
 
 let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?(force = false)
-    ?(on_dependent = fun _ -> ()) ?(on_moved = fun _ -> ())
-    ?(root_gone = Ownership.root_gone) ?hook ?warn loaded ~keep_image =
+    ?(accept_moved = force) ?(on_dependent = fun _ -> ())
+    ?(on_moved = fun _ -> ()) ?(root_gone = Ownership.root_gone) ?hook ?warn
+    loaded ~keep_image =
   let gone = root_gone in
   let injected_run = run in
   let run = Option.value ~default:(fun argv -> Process.run argv) run in
@@ -45,17 +46,20 @@ let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?(force = false)
     | Error (Container_runtime.Podman e) -> fail (Podman e)
     | Error (Container_runtime.Conflict e) -> fail (Conflict e)
   in
-  (* Only [--force] accepts resources left by a moved copy of the project, and
-     only while their old root is confirmed gone; every inspection checks it
-     again. *)
-  let root_gone = if force then Some gone else None in
+  (* Resources left by a moved copy of the project are accepted only with
+     [accept_moved], and only while their old root is confirmed gone; every
+     inspection checks it again. Without [accept_moved] the old root is still
+     checked, so the refusal can say what to do. *)
+  let accept = accept_moved in
   let container ?(run = run) ?container_id () =
     owned
       (Container_runtime.inspect_removable_container ~run ?container_id
-         ?root_gone loaded)
+         ~root_gone:gone ~accept loaded)
   in
   let image ?(run = run) () =
-    owned (Container_runtime.inspect_removable_image ~run ?root_gone loaded)
+    owned
+      (Container_runtime.inspect_removable_image ~run ~root_gone:gone ~accept
+         loaded)
   in
   (* Just before a moved resource changes: confirm again that its old root is
      gone, then announce it. *)
@@ -66,10 +70,7 @@ let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?(force = false)
     else
       fail
         (Conflict
-           ((match kind with
-              | `Container -> "container "
-              | `Image -> "image "
-              | `Volume -> "volume ")
+           ((match kind with `Container -> "container " | `Image -> "image ")
            ^ Terminal_text.escape name ^ ": "
            ^ Ownership.not_gone old_root))
   in
@@ -104,44 +105,18 @@ let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?(force = false)
   let* initial_image =
     if keep_image then Ok Podman.Absent else image ~run:initial_run ()
   in
-  (* Every named volume must be missing, owned or, with [--force], left by a
-     moved copy whose old root is gone; those to remove must not be used by
-     any container but the project container, which is removed first. *)
+  (* Every named volume must be missing or created by Deco; those to remove
+     must not be used by any container but the project container, which is
+     removed first. *)
   let* existing_volumes =
-    owned (Container_runtime.inspect_removable_volumes ~run ?root_gone loaded)
-  in
-  let* () =
-    (* Podman cannot relabel a volume, so a moved one cannot be kept. *)
-    match
-      List.find_map
-        (function
-          | name, Podman.Present { Container_runtime.moved_from = Some old; _ }
-            ->
-              Some (name, old)
-          | _, (Podman.Present _ | Podman.Absent) -> None)
-        existing_volumes
-    with
-    | Some (name, old_root) when keep_volumes ->
-        let name = Terminal_text.escape name in
-        fail
-          (Conflict
-             ("volume " ^ name ^ " was left by this project at "
-             ^ Terminal_text.escape old_root
-             ^ ", which no longer exists, and --keep-volumes cannot keep it: \
-                Podman cannot relabel a volume.\n\
-               \  To save its data, run: podman volume export --output FILE "
-             ^ name ^ "\n  Then run deco remove --force without --keep-volumes."
-             ))
-    | Some _ | None -> Ok ()
+    owned (Container_runtime.inspect_owned_volumes ~run loaded)
   in
   let volumes_to_remove =
     if keep_volumes then []
     else
       List.filter_map
         (function
-          | name, Podman.Present { Container_runtime.moved_from; _ } ->
-              Some (name, moved_from)
-          | _, Podman.Absent -> None)
+          | name, Podman.Present _ -> Some name | _, Podman.Absent -> None)
         existing_volumes
   in
   let* () =
@@ -151,7 +126,7 @@ let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?(force = false)
            (match initial_container with
            | Podman.Present { resource = c; _ } -> [ c.Podman.id ]
            | Absent -> [])
-         (List.map fst volumes_to_remove))
+         volumes_to_remove)
   in
   let* stopped, container_removed =
     match initial_container with
@@ -218,13 +193,8 @@ let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?(force = false)
   in
   let* volumes_removed =
     List.fold_left
-      (fun acc (name, moved_from) ->
+      (fun acc name ->
         let* removed = acc in
-        let* () =
-          match moved_from with
-          | None -> Ok ()
-          | Some old_root -> confirm_moved `Volume name old_root
-        in
         let* () = mutate Remove_volume (Podman_command.remove_volume name) in
         match Podman.inspect_volume ~run name with
         | Ok Podman.Absent -> Ok (removed @ [ name ])

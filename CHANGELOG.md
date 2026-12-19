@@ -7,6 +7,52 @@ releases may change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- After the project directory is moved, `deco assemble` and `deco refresh`
+  replace the container and image left at the old location, keeping named
+  volumes, as long as that location no longer exists. Recovering a moved
+  project is `deco trust` followed by `deco assemble`.
+- `deco remove` removes resources left by a moved copy of the project without
+  `--force` when the configuration is trusted.
+- `deco info` shows where a container or image left by a moved copy of the
+  project was left, and whether that location still exists (`moved_from` in
+  JSON). `deco list` marks project roots that no longer exist as `(missing)`
+  (`root_gone` in JSON).
+- When a project isn't trusted, the error, the `deco trust` review,
+  `deco trust --show` and `deco info` mention an approval of the same
+  configuration at a location that no longer exists, as after a move
+  (`earlier_approval` in `deco info` JSON). Trust is still required.
+- `test/moved_podman.py`, an opt-in live check of moved, moved-back,
+  symlinked and copied projects and of a renamed parent directory.
+- `deco stop` stops the container left by a moved copy of the project when
+  the old location no longer exists, without running hooks in it.
+
+### Changed
+
+- Commands that refuse a container or image left by a moved copy of the
+  project, such as `deco shell`, print a two-line message naming the old
+  location and suggesting `deco assemble`, instead of the label details, when
+  that location no longer exists. `deco -p NAME` says when the recorded
+  location no longer exists and suggests running from the new one.
+- `deco remove --no-hooks` on untrusted configuration says to run
+  `deco trust` first when it refuses a container or image left at a location
+  that no longer exists, and the untrusted error for `deco remove` no longer
+  suggests `--no-hooks` after a move. `deco refresh` announces a moved
+  container's removal once.
+- When the project is a copy of one that still exists, commands report the
+  container and image the copies share in one message, with every
+  configuration key to change, instead of one resource at a time. The message
+  also names the named volumes the copies would still share.
+- Named volumes get only the `dev.deco.managed` label, and Deco accepts any
+  volume that carries it. Several projects can share a volume, such as a
+  package cache, and a moved project keeps its volumes:
+  `deco remove --force --keep-volumes` now recovers it without losing data.
+  Volumes created by earlier versions keep working.
+- Removing named volumes requires trusted configuration:
+  `deco remove --no-hooks` on untrusted configuration fails with exit code 5
+  when a named volume is configured, unless `--keep-volumes` is given.
+
 ## [0.5.0] - 2026-12-13
 
 Installing and cleaning up: `install.sh` installs the signed Linux binary

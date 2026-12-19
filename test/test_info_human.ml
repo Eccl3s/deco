@@ -25,6 +25,7 @@ let () =
               [
                 ("config.toml", "modified"); ("build/Containerfile", "removed");
               ];
+            earlier = None;
           };
       podman = { available = true; version = Some "5.7.0" };
       image =
@@ -35,6 +36,7 @@ let () =
           exists = Some true;
           created = Some created;
           owned = Some true;
+          moved_from = None;
         };
       container =
         {
@@ -45,6 +47,7 @@ let () =
           podman_state = Some "exited";
           created = Some (created +. 3600.);
           owned = Some true;
+          moved_from = None;
           compatible = Some false;
           incompatibilities =
             [ "Container init is disabled"; "Working directory differs" ];
@@ -418,4 +421,91 @@ Ignored planned settings (not applied yet):
       "  /s\\x09t -> /workspace (bind, read-write, relabel private)";
       "  x\\x1by";
       "    - added evil\\x1b[2J";
-    ]
+    ];
+  (* A resource left by a moved copy of the project says where, and whether
+     that copy is gone; JSON reports the same as moved_from. *)
+  let moved gone : Info.report =
+    {
+      full with
+      image =
+        {
+          full.image with
+          owned = Some false;
+          moved_from = Some { root = "/old\027p"; gone };
+        };
+      container =
+        {
+          full.container with
+          owned = Some false;
+          moved_from = Some { root = "/old\027p"; gone = true };
+        };
+    }
+  in
+  let lines report =
+    String.split_on_char '\n' (Info.render_human ~now ~ignored:[] report)
+  in
+  let gone = lines (moved true) and present = lines (moved false) in
+  assert (
+    List.mem
+      "  Owned:       no (left by this project at /old\\x1bp, which no longer \
+       exists; run deco assemble)"
+      gone);
+  assert (
+    List.mem
+      "  Owned:       no (left by this project at /old\\x1bp, which still \
+       exists or cannot be checked)"
+      present);
+  let json = Info.render_json (moved false) in
+  let contains fragment =
+    let rec loop i =
+      i + String.length fragment <= String.length json
+      && (String.sub json i (String.length fragment) = fragment || loop (i + 1))
+    in
+    loop 0
+  in
+  assert (contains {|"moved_from": { "root": "/old\u001bp", "gone": false }|});
+  assert (contains {|"moved_from": { "root": "/old\u001bp", "gone": true }|});
+  let plain = Info.render_json full in
+  assert (
+    List.length
+      (List.filter
+         (fun line ->
+           String.trim line = {|"moved_from": null,|}
+           || String.trim line = {|"moved_from": null|})
+         (String.split_on_char '\n' plain))
+    = 2);
+  (* An earlier approval at a missing root is shown in the trust section, and
+     in JSON as earlier_approval. *)
+  let earlier : Info.report =
+    {
+      full with
+      trust =
+        Option.map
+          (fun (t : Info.trust) ->
+            {
+              t with
+              state = "untrusted";
+              trusted_at = None;
+              changed = [];
+              earlier = Some { root = "/old\027"; trusted_at = created };
+            })
+          full.trust;
+    }
+  in
+  let human = Info.render_human ~now ~ignored:[] earlier in
+  if
+    not
+      (List.mem
+         "  Prior approval: /old\\x1b, 2026-11-11 09:14 UTC (9 days ago); that \
+          location no longer exists"
+         (String.split_on_char '\n' human))
+  then failwith human;
+  let json = Yojson.Basic.from_string (Info.render_json earlier) in
+  let open Yojson.Basic.Util in
+  assert (
+    json |> member "trust" |> member "earlier_approval"
+    = `Assoc
+        [
+          ("root", `String "/old\027");
+          ("trusted_at", `String "2026-11-11T09:14:02Z");
+        ])

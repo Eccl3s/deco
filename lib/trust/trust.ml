@@ -1,4 +1,5 @@
 type state = Trusted | Changed | Untrusted
+type earlier = { root : string; trusted_at : float }
 
 type status = {
   state : state;
@@ -7,6 +8,7 @@ type status = {
   digest : Trust_digest.t;
   trusted_at : float option;
   changes : (string * Trust_digest.change) list;
+  earlier : earlier option;
   warnings : string list;
 }
 
@@ -32,14 +34,43 @@ let digest (loaded : Config_loader.t) =
 
 let ( let* ) = Result.bind
 
-let check ?store_dir:dir (loaded : Config_loader.t) =
+(* The most recent approval of [digest] recorded for another root that is
+   confirmed gone: the project was probably moved from there. *)
+let find_earlier ~dir ~root_gone ~root digest =
+  Trust_store.records ~dir
+  |> List.filter_map (fun (r : Trust_store.record) ->
+      if r.project_root = root then None
+      else
+        match
+          List.find_opt
+            (fun (a : Trust_store.approval) -> a.digest = digest)
+            r.approved
+        with
+        | Some a when root_gone r.project_root ->
+            Some
+              ({ root = r.project_root; trusted_at = a.trusted_at } : earlier)
+        | Some _ | None -> None)
+  |> List.fold_left
+       (fun (best : earlier option) (e : earlier) ->
+         match best with
+         | Some b when b.trusted_at >= e.trusted_at -> best
+         | _ -> Some e)
+       None
+
+let check ?store_dir:dir ?(root_gone = Ownership.root_gone)
+    (loaded : Config_loader.t) =
   let root = loaded.project.Project.root in
   let* dir = store_dir dir in
   let* deco_dir, digest = digest loaded in
   let record, warning = Trust_store.read ~dir ~root in
   let warnings = Option.to_list warning in
   let status state trusted_at changes =
-    Ok { state; root; deco_dir; digest; trusted_at; changes; warnings }
+    let earlier =
+      match state with
+      | Trusted | Changed -> None
+      | Untrusted -> find_earlier ~dir ~root_gone ~root digest.digest
+    in
+    Ok { state; root; deco_dir; digest; trusted_at; changes; earlier; warnings }
   in
   let approved =
     match record with Some record -> record.Trust_store.approved | None -> []
@@ -67,6 +98,12 @@ let approve ?store_dir:dir ~deco_version ~now (loaded : Config_loader.t) =
     (Trust_store.approve ~dir ~root:loaded.project.Project.root
        ~name:loaded.effective.project.name ~deco_version ~now digest)
 
+let describe_earlier ~now (e : earlier) =
+  Terminal_text.escape e.root
+  ^ ", "
+  ^ Timestamp.to_human ~now e.trusted_at
+  ^ "; that location no longer exists"
+
 let state_to_string = function
   | Trusted -> "trusted"
   | Changed -> "changed"
@@ -80,7 +117,7 @@ let render_changes changes =
         (Terminal_text.escape path))
     changes
 
-let failure_message ?(force = false) ~command status =
+let failure_message ?(force = false) ?(volumes = false) ~command status =
   let root = Terminal_text.escape status.root in
   let headline =
     match status.state with
@@ -90,6 +127,17 @@ let failure_message ?(force = false) ~command status =
     | Trusted | Untrusted ->
         Printf.sprintf "configuration for %s is not trusted" root
   in
+  let earlier =
+    match status.earlier with
+    | None -> []
+    | Some e ->
+        [
+          Printf.sprintf
+            "The same configuration was approved at %s, which no longer \
+             exists; if the project was moved, approve it here."
+            (Terminal_text.escape e.root);
+        ]
+  in
   let hints =
     "Run 'deco trust' to review and approve it."
     ::
@@ -97,6 +145,15 @@ let failure_message ?(force = false) ~command status =
     | "remove" when force ->
         [
           "'deco remove --force' requires trust; --no-hooks does not waive it.";
+        ]
+    (* The project was probably moved: remove would refuse what the old
+       location left until the configuration is trusted. *)
+    | "remove" when Option.is_some status.earlier -> []
+    | "remove" when volumes ->
+        [
+          "Or run 'deco remove --no-hooks --keep-volumes' to remove the \
+           container and image without running hooks; removing named volumes \
+           requires trust.";
         ]
     | "stop" | "remove" ->
         [
@@ -109,7 +166,8 @@ let failure_message ?(force = false) ~command status =
   String.concat ""
     (List.map
        (fun line -> line ^ "\n")
-       ((("deco: " ^ headline) :: render_changes status.changes) @ hints))
+       ((("deco: " ^ headline) :: render_changes status.changes)
+       @ earlier @ hints))
 
 let no_hooks_warning status =
   Printf.sprintf

@@ -26,11 +26,19 @@ type outcome = {
 }
 
 let compatibility = Container_runtime.compatibility
+let step argv = String.concat " " (List.filteri (fun i _ -> i < 3) argv)
+let stopped_step = step (Podman_command.stop "")
+let container_removed_step = step (Podman_command.remove_container "")
+let image_removed_step = step (Podman_command.remove_image "")
+let volume_created_step = step (Podman_command.create_volume ~labels:[] "")
+let created_step = step [ "podman"; "--remote=false"; "create" ]
+let built_step = step [ "podman"; "--remote=false"; "build" ]
 
 let run ?execute ?read_many
     ?(probe = fun () -> Container_runtime.local_selinux ()) ?hook
     ?(warn = fun (_ : string) -> ()) ?(on_ready = fun (_ : outcome) -> Ok ())
-    loaded =
+    ?(root_gone = Ownership.root_gone)
+    ?(on_moved = fun (_ : Remove.moved) -> ()) loaded =
   let concurrent = Option.is_some read_many || Option.is_none execute in
   let injected = execute in
   let execute =
@@ -70,9 +78,7 @@ let run ?execute ?read_many
     | Ok r -> (
         match r.status with
         | Unix.WEXITED 0 ->
-            completed :=
-              String.concat " " (List.filteri (fun i _ -> i < 3) argv)
-              :: !completed;
+            completed := step argv :: !completed;
             Ok r
         | _ -> fail (Runtime (Podman.message r)))
   in
@@ -90,10 +96,26 @@ let run ?execute ?read_many
   (* The container is named by its configured name even in the steps that
      inspect it by ID: those inspect the container assemble just created under
      that name, and the name is what a recovery hint should show. *)
-  let own_image = own (Container_runtime.Image plan.Assemble_plan.image_name)
-  and own_container =
-    own
-      (Container_runtime.Container loaded.Config_loader.effective.container.name)
+  let image_resource = Container_runtime.Image plan.Assemble_plan.image_name
+  and container_resource =
+    Container_runtime.Container loaded.Config_loader.effective.container.name
+  in
+  let own_image = own image_resource
+  and own_container = own container_resource in
+  (* The initial inspections also accept a resource left by a moved copy of
+     the project whose old root is gone, recording its old root; it is
+     replaced before anything else changes. *)
+  let image_moved = ref None and container_moved = ref None in
+  let own_or_moved found resource labels =
+    match
+      Container_runtime.verify_ownership_or_moved ~run:read ~root_gone loaded
+        resource labels
+    with
+    | Ok moved ->
+        found := moved;
+        Ok ()
+    | Error (Container_runtime.Conflict e) -> fail (Conflict e)
+    | Error (Container_runtime.Podman e) -> fail (Podman e)
   in
   (* The planned command for [operation] with its placeholders resolved. The
      plan holds every operation exactly once, so the lookup cannot fail. *)
@@ -158,13 +180,94 @@ let run ?execute ?read_many
   let inspect_image ~initial =
     inspect ~initial ~operation:"image inspect" ~decode:Podman.decode_image
       ~lookup:(fun ~run name -> Podman.inspect_image ~run name)
-      ~owned:(fun (i : Podman.image) -> own_image i.labels)
+      ~owned:(fun (i : Podman.image) ->
+        if initial then own_or_moved image_moved image_resource i.labels
+        else own_image i.labels)
   in
   let inspect_container ~initial =
     inspect ~initial ~operation:"container inspect"
       ~decode:Podman.decode_container
       ~lookup:(fun ~run name -> Podman.inspect_container ~run name)
-      ~owned:(fun (c : Podman.container) -> own_container c.labels)
+      ~owned:(fun (c : Podman.container) ->
+        if initial then own_or_moved container_moved container_resource c.labels
+        else own_container c.labels)
+  in
+  let in_use (users : Podman.container_summary list) =
+    Conflict
+      ("Image "
+      ^ Terminal_text.escape plan.Assemble_plan.image_name
+      ^ " left at another root is still used by other containers: "
+      ^ String.concat ", "
+          (List.map
+             (fun (c : Podman.container_summary) ->
+               Terminal_text.escape
+                 (match c.names with name :: _ -> name | [] -> c.id))
+             users)
+      ^ "\n  Remove them, or run deco remove --force --keep-volumes.")
+  in
+  (* Before anything changes: a moved image that will be removed must not be
+     used by any container but the project container, which is removed with
+     it. *)
+  let check_moved_image_users image container =
+    match (!image_moved, image) with
+    | Some _, Some (i : Podman.image) -> (
+        let project =
+          match container with
+          | Some (c : Podman.container) -> [ c.id ]
+          | None -> []
+        in
+        match Podman.list_containers ~run:read () with
+        | Error e -> fail (Podman e)
+        | Ok containers -> (
+            match
+              List.filter
+                (fun (c : Podman.container_summary) ->
+                  c.image_id = i.id && not (List.mem c.id project))
+                containers
+            with
+            | [] -> Ok ()
+            | users -> fail (in_use users)))
+    | (None | Some _), _ -> Ok ()
+  in
+  (* Remove what a moved copy left, keeping named volumes: the container,
+     whether moved or owned, and the image only if it is the moved resource.
+     An owned container is removed as [remove] removes it, running
+     [pre_stop], because it must be recreated from the rebuilt image; a moved
+     one is stopped without hooks. On success the container is gone, so the
+     result is [(image, None)] when the image was kept and [(None, None)]
+     when it was removed. On failure only the stop and the container and
+     image removals can have completed: volumes are kept and dependents are
+     never touched without [force]. *)
+  let replace_moved image =
+    let keep_image = !image_moved = None in
+    (* Recorded as [mutation] records the same commands. *)
+    let record (m : Remove.mutation) =
+      match m with
+      | Remove.Stop_container -> completed := stopped_step :: !completed
+      | Remove_container -> completed := container_removed_step :: !completed
+      | Remove_image -> completed := image_removed_step :: !completed
+      | Remove_volume | Stop_dependent | Remove_dependent -> ()
+    in
+    match
+      Remove.run ~run:(execute Process.Capture) ~accept_moved:true
+        ~keep_volumes:true ~root_gone ~on_moved ?hook ~warn loaded ~keep_image
+    with
+    | Ok (o : Remove.outcome) ->
+        if o.stopped then record Stop_container;
+        if o.container_removed then record Remove_container;
+        if o.image_removed then record Remove_image;
+        Ok ((if keep_image then image else None), None)
+    | Error error -> (
+        List.iter record error.completed;
+        match error.cause with
+        | Remove.Planning e -> fail (Planning e)
+        | Podman e -> fail (Podman e)
+        | Conflict e -> fail (Conflict e)
+        | Runtime e -> fail (Runtime e)
+        | Hook failure -> fail (Hook failure)
+        (* Checked before, unless a container started using the image
+           since. *)
+        | Image_in_use users -> fail (in_use users))
   in
   (* Only the initial inspections may find a resource absent. *)
   let present = function
@@ -295,7 +398,9 @@ let run ?execute ?read_many
   let* container =
     inspect_container ~initial:true (command Container_inspect)
   in
-  let* () = ready image container in
+  let moved = !image_moved <> None || !container_moved <> None in
+  (* A container that is about to be replaced need not fit the image. *)
+  let* () = if moved then Ok () else ready image container in
   (* Every configured named volume must be missing or owned, whether or not a
      container will be created. *)
   let* volumes =
@@ -308,7 +413,7 @@ let run ?execute ?read_many
      a build, and a missing image mount source only when starting it; check
      both before building anything. *)
   let* () =
-    if Option.is_some container then Ok ()
+    if Option.is_some container && not moved then Ok ()
     else
       match
         Result.bind (Container_runtime.check_secrets ~run:read loaded)
@@ -317,6 +422,10 @@ let run ?execute ?read_many
       | Ok () -> Ok ()
       | Error (Container_runtime.Conflict e) -> fail (Conflict e)
       | Error (Container_runtime.Podman e) -> fail (Podman e)
+  in
+  let* () = check_moved_image_users image container in
+  let* image, container =
+    if moved then replace_moved image else Ok (image, container)
   in
   let* image = ensure_image image in
   (* A container that an earlier run created but never started still owes

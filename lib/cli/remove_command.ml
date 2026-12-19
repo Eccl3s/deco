@@ -13,22 +13,6 @@ let announce (dependent : Deco.Remove.dependent) =
      else " and is not managed by Deco.");
   flush stdout
 
-(* Printed before a resource left by a moved copy of the project changes. *)
-let announce_moved (moved : Deco.Remove.moved) =
-  let escape = Deco.Terminal_text.escape in
-  Printf.printf
-    "Removing %s %s left by this project at %s, which no longer exists%s\n"
-    (match moved.Deco.Remove.kind with
-    | `Container -> "container"
-    | `Image -> "image"
-    | `Volume -> "volume")
-    (escape moved.Deco.Remove.name)
-    (escape moved.Deco.Remove.old_root)
-    (match moved.Deco.Remove.kind with
-    | `Volume -> "; its data is lost."
-    | `Container | `Image -> ".");
-  flush stdout
-
 let[@warning "-42"] execute selection dry_run keep_image force keep_volumes
     no_hooks =
   let open Config.Effective in
@@ -37,11 +21,11 @@ let[@warning "-42"] execute selection dry_run keep_image force keep_volumes
     2)
   else
     match
-      Cli_common.load_trusted_project ~no_hooks ~force ~command:"remove"
-        ~dry_run selection
+      Cli_common.load_project_trust ~no_hooks ~force ~keep_volumes
+        ~command:"remove" ~dry_run selection
     with
     | Error code -> code
-    | Ok loaded -> (
+    | Ok (loaded, trusted) -> (
         if dry_run then (
           match
             Deco.Remove_plan.make ~hooks:(not no_hooks) ~keep_volumes ~force
@@ -59,8 +43,12 @@ let[@warning "-42"] execute selection dry_run keep_image force keep_volumes
               ~read_many:(fun commands ->
                 Deco.Process.run_many ~forward_signals:true commands)
               ~run:(fun argv -> Deco.Process.run ~forward_signals:true argv)
-              ~hooks:(not no_hooks) ~keep_volumes ~force ~on_dependent:announce
-              ~on_moved:announce_moved
+              ~hooks:(not no_hooks) ~keep_volumes
+              ~force
+                (* Trusted configuration chose these names, so resources left
+                   by a moved copy are accepted without --force. *)
+              ~accept_moved:(force || trusted) ~on_dependent:announce
+              ~on_moved:Cli_common.announce_moved
               ~warn:(fun message -> prerr_endline ("deco: " ^ message))
               loaded ~keep_image
           with

@@ -114,14 +114,38 @@ let load_project_quietly selection =
   | Directory directory -> load (Deco.Project.select ~directory)
   | Named name -> Result.to_option (Deco.Named_project.load ~name ())
 
-let load_trusted_project ?(no_hooks = false) ?(force = false) ~command ~dry_run
-    selection =
-  (* [remove --force] changes containers Deco may not have created, so
-     [--no-hooks] does not waive trust for it (specs/deco-trust.md §6). *)
-  let no_hooks = no_hooks && not force in
+(* Printed before a resource left by a moved copy of the project changes. *)
+let announce_moved (moved : Deco.Remove.moved) =
+  let escape = Deco.Terminal_text.escape in
+  Printf.printf
+    "Removing %s %s left by this project at %s, which no longer exists.\n"
+    (match moved.Deco.Remove.kind with
+    | `Container -> "container"
+    | `Image -> "image")
+    (escape moved.Deco.Remove.name)
+    (escape moved.Deco.Remove.old_root);
+  flush stdout
+
+let load_project_trust ?(no_hooks = false) ?(force = false)
+    ?(keep_volumes = true) ~command ~dry_run selection =
   match load_project selection with
   | Error code -> Error code
   | Ok loaded -> (
+      (* [remove --force] changes containers Deco may not have created, and
+         [remove] removes named volumes any Deco project may have created, so
+         [--no-hooks] does not waive trust for either (specs/deco-trust.md
+         §6). *)
+      let volumes =
+        (not keep_volumes)
+        && Config.Effective.named_volumes loaded.Deco.Config_loader.effective
+           <> []
+      in
+      let no_hooks = no_hooks && (not force) && not volumes in
+      (* The suggested command keeps volumes whenever any are configured, so
+         it works whether or not this one passed --keep-volumes. *)
+      let suggest_keep_volumes =
+        Config.Effective.named_volumes loaded.Deco.Config_loader.effective <> []
+      in
       match Deco.Trust.check loaded with
       | Error error ->
           prerr_endline ("deco: " ^ Deco.Trust.error_to_string error);
@@ -131,17 +155,25 @@ let load_trusted_project ?(no_hooks = false) ?(force = false) ~command ~dry_run
             (fun warning -> prerr_endline ("deco: " ^ warning))
             status.Deco.Trust.warnings;
           match status.Deco.Trust.state with
-          | Deco.Trust.Trusted -> Ok loaded
+          | Deco.Trust.Trusted -> Ok (loaded, true)
           | Deco.Trust.Changed | Deco.Trust.Untrusted ->
               if no_hooks then (
                 prerr_string (Deco.Trust.no_hooks_warning status);
-                Ok loaded)
+                Ok (loaded, false))
               else if dry_run then (
                 prerr_string (Deco.Trust.dry_run_note ~command);
-                Ok loaded)
+                Ok (loaded, false))
               else (
-                prerr_string (Deco.Trust.failure_message ~force ~command status);
+                prerr_string
+                  (Deco.Trust.failure_message ~force
+                     ~volumes:suggest_keep_volumes ~command status);
                 Error 5)))
+
+let load_trusted_project ?no_hooks ?force ?keep_volumes ~command ~dry_run
+    selection =
+  Result.map fst
+    (load_project_trust ?no_hooks ?force ?keep_volumes ~command ~dry_run
+       selection)
 
 let report_execution_result = function
   | Ok outcome -> (

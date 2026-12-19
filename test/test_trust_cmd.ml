@@ -82,6 +82,27 @@ let () =
       assert (contains out "Digest:         blake2b-256:");
       assert (contains out "Last approved:  -\n");
       assert (not (contains out "Changes:"));
+      assert (not (contains out "Prior approval"));
+      (* An approval of the same digest at a root that no longer exists is
+         shown, without making the project trusted. *)
+      let gone_root = Filename.concat temp "moved-away" in
+      (match T.check ~store_dir (load ()) with
+      | Ok status -> (
+          match
+            Deco.Trust_store.approve ~dir:store_dir ~root:gone_root ~name:"demo"
+              ~deco_version:"test" ~now:3600. status.digest
+          with
+          | Ok () -> ()
+          | Error e -> failwith e)
+      | Error e -> failwith (T.error_to_string e));
+      let _, out, _ = run C.Show in
+      assert (contains out "State:          untrusted\n");
+      assert (
+        contains out
+          ("Prior approval: " ^ gone_root
+         ^ ", 1970-01-01 01:00 UTC (1 hour ago); that location no longer exists\n"
+          ));
+      assert (Deco.Trust_store.revoke ~dir:store_dir ~root:gone_root = Ok true);
       let result, out, _ = run C.Revoke in
       assert (result = Ok ());
       assert (out = "Configuration was not trusted: " ^ root ^ "\n");
