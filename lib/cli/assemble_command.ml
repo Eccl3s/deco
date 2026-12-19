@@ -77,22 +77,35 @@ let assemble selection dry_run =
                   ("deco: Container " ^ loaded.effective.container.name
                  ^ " was left running.")
             | Deco.Assemble.Planning _ | Conflict _ | Runtime _ | Podman _ ->
-                if error.completed <> [] then
+                let did step = List.mem step error.completed in
+                (* What a moved copy left, removed before the failure. *)
+                (match
+                   ( did Deco.Assemble.container_removed_step,
+                     did Deco.Assemble.image_removed_step,
+                     did Deco.Assemble.stopped_step )
+                 with
+                | true, true, _ ->
+                    prerr_endline
+                      "deco: The old container and image were removed."
+                | true, false, _ ->
+                    prerr_endline "deco: The old container was removed."
+                | false, true, _ ->
+                    prerr_endline "deco: The old image was removed."
+                | false, false, true ->
+                    prerr_endline "deco: The old container was stopped."
+                | false, false, false -> ());
+                if did Deco.Assemble.created_step then
                   prerr_endline
-                    ("deco: "
-                    ^
-                    if List.mem "podman --remote=false create" error.completed
-                    then
-                      "Container " ^ loaded.effective.container.name
-                      ^ " was created but could not be prepared."
-                    else if
-                      List.mem "podman --remote=false build" error.completed
-                    then
-                      "Image build completed; the environment could not be \
-                       prepared."
-                    else
-                      "Named volumes were created; the container could not be \
-                       created."));
+                    ("deco: Container " ^ loaded.effective.container.name
+                   ^ " was created but could not be prepared.")
+                else if did Deco.Assemble.built_step then
+                  prerr_endline
+                    "deco: Image build completed; the environment could not be \
+                     prepared."
+                else if did Deco.Assemble.volume_created_step then
+                  prerr_endline
+                    "deco: Named volumes were created; the container could not \
+                     be created.");
             code)
 
 let command =

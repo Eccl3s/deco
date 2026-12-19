@@ -213,16 +213,19 @@ approval, each marked as added, modified, or removed and sorted byte-wise by
 path. Changed entry paths are escaped for terminal output as in `deco list`.
 
 When the state is `untrusted`, the state a move produces, Deco also looks for
-an *earlier approval at a missing root*: an approval of the current trust digest in the record of
-another project root that is confirmed gone, as defined for moved resources
+an *earlier approval at a missing root*: an approval of the current trust
+digest in the record of another project root that is confirmed gone, as defined for moved resources
 in `deco-cli.md` (`lstat` fails with `ENOENT` or `ENOTDIR`). It reads every
 record file in the trust store for this; a file that would be treated as
 absent is skipped without a warning. When several match, the most recent
 approval is used. An earlier approval suggests the project was moved, but it
 is informational only: it never changes the trust state, and the project
 still needs its own approval. A different root holding identical contents is
-not proof that the user means to trust this copy. A `changed` project
-already has a record at its root, so Deco does not look for one.
+not proof that the user means to trust this copy. The digest of a file
+outside `.deco/`, such as a `build.containerfile` elsewhere in the project,
+includes its absolute path ([section 3](#3-trust-digest)), so a move changes
+such a project's digest and no earlier approval is found for it. A `changed`
+project already has a record at its root, so Deco does not look for one.
 
 Records for roots that no longer exist are never removed automatically, so
 this lookup reads a store that only grows. That costs one parse per record

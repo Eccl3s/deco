@@ -118,6 +118,11 @@ let () =
       assert (not (Sys.file_exists log));
       let _, err = run [ "remove" ] 5 in
       assert (contains err "--no-hooks --keep-volumes");
+      (* Already keeping volumes: the suggestion still keeps them, so following
+         it works. *)
+      let _, err = run [ "remove"; "--keep-volumes" ] 5 in
+      assert (
+        contains err "Or run 'deco remove --no-hooks --keep-volumes' to remove");
       let _, err = run [ "remove"; "--no-hooks"; "--keep-volumes" ] 3 in
       assert (String.starts_with ~prefix:warning err);
       assert (Sys.file_exists log);

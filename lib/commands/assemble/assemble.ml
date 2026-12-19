@@ -26,6 +26,13 @@ type outcome = {
 }
 
 let compatibility = Container_runtime.compatibility
+let step argv = String.concat " " (List.filteri (fun i _ -> i < 3) argv)
+let stopped_step = step (Podman_command.stop "")
+let container_removed_step = step (Podman_command.remove_container "")
+let image_removed_step = step (Podman_command.remove_image "")
+let volume_created_step = step (Podman_command.create_volume ~labels:[] "")
+let created_step = step [ "podman"; "--remote=false"; "create" ]
+let built_step = step [ "podman"; "--remote=false"; "build" ]
 
 let run ?execute ?read_many
     ?(probe = fun () -> Container_runtime.local_selinux ()) ?hook
@@ -71,9 +78,7 @@ let run ?execute ?read_many
     | Ok r -> (
         match r.status with
         | Unix.WEXITED 0 ->
-            completed :=
-              String.concat " " (List.filteri (fun i _ -> i < 3) argv)
-              :: !completed;
+            completed := step argv :: !completed;
             Ok r
         | _ -> fail (Runtime (Podman.message r)))
   in
@@ -198,7 +203,7 @@ let run ?execute ?read_many
                Terminal_text.escape
                  (match c.names with name :: _ -> name | [] -> c.id))
              users)
-      ^ "\n  Remove them, or run deco remove --force.")
+      ^ "\n  Remove them, or run deco remove --force --keep-volumes.")
   in
   (* Before anything changes: a moved image that will be removed must not be
      used by any container but the project container, which is removed with
@@ -235,20 +240,23 @@ let run ?execute ?read_many
      never touched without [force]. *)
   let replace_moved image =
     let keep_image = !image_moved = None in
+    (* Recorded as [mutation] records the same commands. *)
     let record (m : Remove.mutation) =
       match m with
-      | Remove.Stop_container ->
-          completed := "podman --remote=false stop" :: !completed
-      | Remove_container ->
-          completed := "podman --remote=false container" :: !completed
-      | Remove_image -> completed := "podman --remote=false image" :: !completed
+      | Remove.Stop_container -> completed := stopped_step :: !completed
+      | Remove_container -> completed := container_removed_step :: !completed
+      | Remove_image -> completed := image_removed_step :: !completed
       | Remove_volume | Stop_dependent | Remove_dependent -> ()
     in
     match
       Remove.run ~run:(execute Process.Capture) ~accept_moved:true
         ~keep_volumes:true ~root_gone ~on_moved ?hook ~warn loaded ~keep_image
     with
-    | Ok _ -> Ok ((if keep_image then image else None), None)
+    | Ok (o : Remove.outcome) ->
+        if o.stopped then record Stop_container;
+        if o.container_removed then record Remove_container;
+        if o.image_removed then record Remove_image;
+        Ok ((if keep_image then image else None), None)
     | Error error -> (
         List.iter record error.completed;
         match error.cause with

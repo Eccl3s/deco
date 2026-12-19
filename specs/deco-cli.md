@@ -471,7 +471,11 @@ the project whose old root is gone
 ([Resources left by a moved project](#resources-left-by-a-moved-project)),
 `assemble` replaces it. With its other checks, before anything changes, a
 moved image used by any container other than the project container is a
-conflict with exit code `4` that names those containers. Then, before
+conflict with exit code `4` that names those containers and suggests removing
+them, or `deco remove --force --keep-volumes`, which keeps the named volumes
+`assemble` would have kept. If `assemble` fails after removing the old
+container or image, it says so on stderr, before any line about the build or
+named volumes. Then, before
 building, it removes the container, the moved one stopped without hooks; an
 owned container is removed too, with `pre_stop`, because it must be recreated
 from the rebuilt image. It removes the image only if the image is the moved

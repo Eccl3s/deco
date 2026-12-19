@@ -79,7 +79,7 @@ val failure_message :
     run [deco trust]. For [stop] and [remove] it also mentions [--no-hooks]; for
     [remove] with [force] ([--force], default [false]) it says instead that
     [--no-hooks] does not waive trust for [--force]. For [remove] with [volumes]
-    (it would remove named volumes, default [false]) and without [force], it
+    (named volumes are configured, default [false]) and without [force], it
     suggests [--no-hooks --keep-volumes] instead, and says that removing named
     volumes requires trust. For [remove] with [status.earlier] (the project was
     probably moved), [--no-hooks] is not mentioned, because [remove] accepts

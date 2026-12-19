@@ -351,6 +351,41 @@ let () =
   assert (mutations w = [ "stop"; "rm"; "rmi"; "build"; "create"; "start" ]);
   assert ((Option.get w.container).owner = Owned);
   assert ((Option.get w.image).owned = Owned);
+  (* A failure after the replacement reports the old resources' removal, by
+     the step names the CLI looks for, before the failed build. *)
+  let w =
+    world
+      ~image:{ old_image with owned = Moved }
+      ~container:{ (running ()) with owner = Moved }
+      ~fail_build:true ()
+  in
+  (match assemble w with
+  | Error { cause = Runtime _; completed }, _ ->
+      assert (
+        completed
+        = [
+            Assemble.stopped_step;
+            Assemble.container_removed_step;
+            Assemble.image_removed_step;
+          ])
+  | _ -> failwith "expected a build failure after the replacement");
+  assert (
+    [
+      Assemble.stopped_step;
+      Assemble.container_removed_step;
+      Assemble.image_removed_step;
+      Assemble.volume_created_step;
+      Assemble.built_step;
+      Assemble.created_step;
+    ]
+    = [
+        "podman --remote=false stop";
+        "podman --remote=false container";
+        "podman --remote=false image";
+        "podman --remote=false volume";
+        "podman --remote=false build";
+        "podman --remote=false create";
+      ]);
   (* Only the container moved: the owned image is kept. *)
   let w =
     world ~image:old_image ~container:{ (running ()) with owner = Moved } ()
@@ -382,7 +417,7 @@ let () =
         message
         = "Image example-dev-image:latest left at another root is still used \
            by other containers: scratch\n\
-          \  Remove them, or run deco remove --force.")
+          \  Remove them, or run deco remove --force --keep-volumes.")
   | _ -> failwith "expected an image-in-use conflict");
   assert (mutations w = []);
   assert ((Option.get w.container).state = "running");

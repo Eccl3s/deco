@@ -141,6 +141,11 @@ let load_project_trust ?(no_hooks = false) ?(force = false)
            <> []
       in
       let no_hooks = no_hooks && (not force) && not volumes in
+      (* The suggested command keeps volumes whenever any are configured, so
+         it works whether or not this one passed --keep-volumes. *)
+      let suggest_keep_volumes =
+        Config.Effective.named_volumes loaded.Deco.Config_loader.effective <> []
+      in
       match Deco.Trust.check loaded with
       | Error error ->
           prerr_endline ("deco: " ^ Deco.Trust.error_to_string error);
@@ -160,7 +165,8 @@ let load_project_trust ?(no_hooks = false) ?(force = false)
                 Ok (loaded, false))
               else (
                 prerr_string
-                  (Deco.Trust.failure_message ~force ~volumes ~command status);
+                  (Deco.Trust.failure_message ~force
+                     ~volumes:suggest_keep_volumes ~command status);
                 Error 5)))
 
 let load_trusted_project ?no_hooks ?force ?keep_volumes ~command ~dry_run

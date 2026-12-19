@@ -37,10 +37,11 @@ type t = private {
           [podman image exists] before a container is created. *)
   volumes : (string * string list) list;
       (** Each {!Config.Effective.named_volumes} entry with the
-          [podman volume create] command, carrying the project's
-          {!Ownership.labels}, that creates it when it is missing just before
-          the container is created. Every configured volume is inspected, and
-          must be absent or owned, on every run. *)
+          [podman volume create] command, carrying only
+          {!Ownership.volume_labels}, that creates it when it is missing just
+          before the container is created. Every configured volume is inspected,
+          and must be absent or created by Deco ({!Ownership.verify_volume}), on
+          every run. *)
   resources : (string * string) list;
       (** {!Config.Effective.configured_resources}: checked against
           [podman info] on every run, before anything is inspected or built. The

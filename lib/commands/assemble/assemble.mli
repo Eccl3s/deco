@@ -12,6 +12,27 @@ type cause =
       (** A hook failed after the container was started; it is left running. *)
 
 type error = { cause : cause; completed : string list }
+(** [completed] names each mutation that succeeded before the failure, in order,
+    by the first three words of its command; the names below are the ones a
+    caller can look for. *)
+
+val stopped_step : string
+(** The old container was stopped while replacing what a moved copy left. *)
+
+val container_removed_step : string
+(** The old container was removed while replacing what a moved copy left. *)
+
+val image_removed_step : string
+(** The old image was removed while replacing what a moved copy left. *)
+
+val volume_created_step : string
+(** A named volume was created. *)
+
+val built_step : string
+(** The image was built. *)
+
+val created_step : string
+(** The container was created. *)
 
 type outcome = {
   image_id : string;

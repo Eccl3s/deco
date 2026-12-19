@@ -495,25 +495,41 @@ let present_conflict ?run ~root_gone loaded resource conflicts =
   | Some message -> Conflict message
   | None -> describe_conflict ~old_root:`Present resource conflicts
 
-let verify_ownership ?run ?root_gone (loaded : Config_loader.t) resource labels
-    =
+(* The one classification behind [verify_ownership] and
+   [verify_ownership_or_moved]: owned; left by a moved copy whose old root
+   [root_gone] confirms is gone, with the conflicts that would describe it; or
+   refused, with its conflict. Without [root_gone] a moved resource is refused
+   and described as [`Unchecked]. *)
+type classified =
+  | Owned
+  | Moved_gone of string * Ownership.conflict list
+  | Refused of error
+
+let classify_ownership ?run ?root_gone (loaded : Config_loader.t) resource
+    labels =
   match verify_labels loaded resource labels with
-  | Ok () -> Ok ()
+  | Ok () -> Owned
   | Error conflicts -> (
-      (* A resource left by a moved copy is described by whether its old root
-         is gone: the recovery differs. *)
       match
         ( root_gone,
           Ownership.moved ~project:loaded.effective.project.name
             ~project_root:loaded.project.root labels )
       with
       | Some gone, Some root ->
-          if gone root then
-            Error (describe_conflict ~old_root:`Gone resource conflicts)
+          if gone root then Moved_gone (root, conflicts)
           else
-            Error
+            Refused
               (present_conflict ?run ~root_gone:gone loaded resource conflicts)
-      | None, _ | _, None -> Error (describe_conflict resource conflicts))
+      | None, _ | _, None -> Refused (describe_conflict resource conflicts))
+
+let verify_ownership ?run ?root_gone loaded resource labels =
+  match classify_ownership ?run ?root_gone loaded resource labels with
+  | Owned -> Ok ()
+  (* The recovery for a moved resource depends on whether its old root is
+     gone. *)
+  | Moved_gone (_, conflicts) ->
+      Error (describe_conflict ~old_root:`Gone resource conflicts)
+  | Refused e -> Error e
 
 let inspect ?run ?read_many ?(probe = fun () -> local_selinux ()) ?selinux
     ?container_id ?(root_gone = Ownership.root_gone) (loaded : Config_loader.t)
@@ -580,24 +596,14 @@ type 'a removable = { resource : 'a; moved_from : string option }
    old root is gone is [Ok (Some old_root)]; one whose old root is not
    confirmed gone (it exists, or [lstat] failed otherwise) is a conflict that
    says so. *)
-let verify_ownership_or_moved ?run ?root_gone ?(accept = true)
-    (loaded : Config_loader.t) resource labels =
-  let project = loaded.effective.project.name
-  and project_root = loaded.project.root in
-  match verify_labels loaded resource labels with
-  | Ok () -> Ok None
-  | Error conflicts -> (
-      match (root_gone, Ownership.moved ~project ~project_root labels) with
-      | Some gone, Some old_root ->
-          if gone old_root then
-            if accept then Ok (Some old_root)
-            else
-              Error
-                (describe_conflict ~old_root:`Gone_untrusted resource conflicts)
-          else
-            Error
-              (present_conflict ?run ~root_gone:gone loaded resource conflicts)
-      | None, _ | _, None -> Error (describe_conflict resource conflicts))
+let verify_ownership_or_moved ?run ?root_gone ?(accept = true) loaded resource
+    labels =
+  match classify_ownership ?run ?root_gone loaded resource labels with
+  | Owned -> Ok None
+  | Moved_gone (old_root, _) when accept -> Ok (Some old_root)
+  | Moved_gone (_, conflicts) ->
+      Error (describe_conflict ~old_root:`Gone_untrusted resource conflicts)
+  | Refused e -> Error e
 
 let present ~run ?root_gone ?accept loaded resource labels value =
   Result.map
