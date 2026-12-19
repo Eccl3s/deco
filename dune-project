@@ -18,5 +18,5 @@
  (synopsis "Repeatable, project-local development containers in Podman")
  (description "Repeatable, project-local development containers in Podman") 
  (license "GPL-3.0-or-later")
- (depends (ocaml (>= 5.5.2)) (otoml (>= 2.0.0)) (cmdliner (>= 2.1.1)) (yojson (>= 2.0)) (printbox (>= 0.12)) (printbox-text (>= 0.12)))
+ (depends (ocaml (>= 5.5.2)) (otoml (>= 2.0.0)) (cmdliner (>= 2.1.1)) (yojson (>= 2.0)) (printbox (>= 0.12)) (printbox-text (>= 0.12)) (alcotest (and :with-test (>= 1.9.0))))
  (tags ("dev-tools" "podman")))
