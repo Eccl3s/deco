@@ -98,7 +98,8 @@ exception: it stops and removes containers that may not belong to the project,
 and resources left by a moved copy of it, so it requires trust even with
 `--no-hooks`. Removing named volumes also requires trust, because any
 project's volume can be named in `.deco/config.toml`: without trust, use
-`deco remove --no-hooks --keep-volumes`.
+`deco remove --no-hooks --keep-volumes`. After a move, `remove` doesn't
+accept what the old location left until you run `deco trust` at the new one.
 
 In scripts and CI, approve explicitly with `deco trust --yes`; without a
 terminal, `deco trust` refuses to ask.

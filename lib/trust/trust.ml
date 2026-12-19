@@ -146,6 +146,9 @@ let failure_message ?(force = false) ?(volumes = false) ~command status =
         [
           "'deco remove --force' requires trust; --no-hooks does not waive it.";
         ]
+    (* The project was probably moved: remove would refuse what the old
+       location left until the configuration is trusted. *)
+    | "remove" when Option.is_some status.earlier -> []
     | "remove" when volumes ->
         [
           "Or run 'deco remove --no-hooks --keep-volumes' to remove the \

@@ -216,6 +216,7 @@ val inspect_owned_volumes :
 val verify_ownership_or_moved :
   ?run:Podman.runner ->
   ?root_gone:(string -> bool) ->
+  ?accept:bool ->
   Config_loader.t ->
   resource ->
   Podman.labels ->
@@ -225,7 +226,9 @@ val verify_ownership_or_moved :
     ({!Ownership.moved}) is [Ok (Some old_root)] when [root_gone] confirms its
     old root is gone, and otherwise a [Conflict] that says the old root is not
     confirmed gone, reporting the whole copy when [run] is given, as
-    {!verify_ownership} does. *)
+    {!verify_ownership} does. With [accept] [false] (default [true]), one whose
+    old root is gone is a [Conflict] instead, described with [`Gone_untrusted]:
+    the caller accepts it only with trust. *)
 
 type 'a removable = {
   resource : 'a;
@@ -238,6 +241,7 @@ val inspect_removable_container :
   ?run:Podman.runner ->
   ?container_id:string ->
   ?root_gone:(string -> bool) ->
+  ?accept:bool ->
   Config_loader.t ->
   (Podman.container removable Podman.presence, error) result
 (** {!inspect_owned_container}, except that with [root_gone] (normally
@@ -245,13 +249,15 @@ val inspect_removable_container :
     accepted when [root_gone] confirms its old root is gone
     ([specs/deco-cli.md], Resources left by a moved project). When it does not,
     the [Conflict]'s hint says the old root is not confirmed gone
-    ({!Ownership.describe} with [`Present]). Without [root_gone] it behaves
-    exactly like {!inspect_owned_container}. *)
+    ({!Ownership.describe} with [`Present]). [accept] is passed to
+    {!verify_ownership_or_moved}. Without [root_gone] it behaves exactly like
+    {!inspect_owned_container}. *)
 
 val inspect_removable_image :
   ?run:Podman.runner ->
   ?image_id:string ->
   ?root_gone:(string -> bool) ->
+  ?accept:bool ->
   Config_loader.t ->
   (Podman.image removable Podman.presence, error) result
 (** {!inspect_owned_image}, accepting a moved image like

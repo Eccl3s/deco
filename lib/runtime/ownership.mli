@@ -45,7 +45,7 @@ val not_gone : string -> string
     use it. The root is escaped. *)
 
 val describe :
-  ?old_root:[ `Unchecked | `Gone | `Present ] ->
+  ?old_root:[ `Unchecked | `Gone | `Gone_untrusted | `Present ] ->
   kind:[ `Image | `Container | `Volume ] ->
   reference:string ->
   conflict list ->
@@ -65,6 +65,10 @@ val describe :
       lines: the resource was left by this project at its old root, which no
       longer exists, then [deco assemble] to replace it and, for a container,
       [deco stop --no-hooks] to stop it. No label details are shown.
+    - [`Gone_untrusted]: the old root is confirmed gone, but the command accepts
+      the resource only with trust ([remove --no-hooks] on untrusted
+      configuration): the second line is [deco trust], then [deco assemble] or
+      [deco remove].
     - [`Present]: a command refused it because the old root still exists or
       cannot be checked; the hint is {!not_gone}, then a different name.
 

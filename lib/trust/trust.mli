@@ -81,10 +81,12 @@ val failure_message :
     [--no-hooks] does not waive trust for [--force]. For [remove] with [volumes]
     (it would remove named volumes, default [false]) and without [force], it
     suggests [--no-hooks --keep-volumes] instead, and says that removing named
-    volumes requires trust. With [status.earlier], a line before the
-    instructions says the same configuration was approved at that escaped root,
-    which no longer exists. Each line ends with a newline; the first starts with
-    ["deco: "]. *)
+    volumes requires trust. For [remove] with [status.earlier] (the project was
+    probably moved), [--no-hooks] is not mentioned, because [remove] accepts
+    what the old location left only with trust. With [status.earlier], a line
+    before the instructions says the same configuration was approved at that
+    escaped root, which no longer exists. Each line ends with a newline; the
+    first starts with ["deco: "]. *)
 
 val no_hooks_warning : status -> string
 (** The stderr warning for [stop] or [remove] with [--no-hooks] when the

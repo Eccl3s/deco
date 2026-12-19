@@ -119,6 +119,13 @@ let () =
          change what was left there.\n\
         \  If that copy is still in use, set [container].name in \
          .deco/config.toml to use a different name.";
+      (* Gone, but accepted only with trust: trust first. *)
+      check "moved image, old root gone, untrusted"
+        (Ownership.describe ~old_root:`Gone_untrusted ~kind:`Image
+           ~reference:"example-dev-image:latest" cs)
+        "image example-dev-image:latest was left by this project at \
+         /old/example, which no longer exists.\n\
+        \  Run deco trust, then deco assemble or deco remove.";
       (* The old root is confirmed gone: two lines, what to run. *)
       check "moved container, old root gone"
         (Ownership.describe ~old_root:`Gone ~kind:`Container

@@ -580,8 +580,8 @@ type 'a removable = { resource : 'a; moved_from : string option }
    old root is gone is [Ok (Some old_root)]; one whose old root is not
    confirmed gone (it exists, or [lstat] failed otherwise) is a conflict that
    says so. *)
-let verify_ownership_or_moved ?run ?root_gone (loaded : Config_loader.t)
-    resource labels =
+let verify_ownership_or_moved ?run ?root_gone ?(accept = true)
+    (loaded : Config_loader.t) resource labels =
   let project = loaded.effective.project.name
   and project_root = loaded.project.root in
   match verify_labels loaded resource labels with
@@ -589,19 +589,23 @@ let verify_ownership_or_moved ?run ?root_gone (loaded : Config_loader.t)
   | Error conflicts -> (
       match (root_gone, Ownership.moved ~project ~project_root labels) with
       | Some gone, Some old_root ->
-          if gone old_root then Ok (Some old_root)
+          if gone old_root then
+            if accept then Ok (Some old_root)
+            else
+              Error
+                (describe_conflict ~old_root:`Gone_untrusted resource conflicts)
           else
             Error
               (present_conflict ?run ~root_gone:gone loaded resource conflicts)
       | None, _ | _, None -> Error (describe_conflict resource conflicts))
 
-let present ~run ?root_gone loaded resource labels value =
+let present ~run ?root_gone ?accept loaded resource labels value =
   Result.map
     (fun moved_from -> Podman.Present { resource = value; moved_from })
-    (verify_ownership_or_moved ~run ?root_gone loaded resource labels)
+    (verify_ownership_or_moved ~run ?root_gone ?accept loaded resource labels)
 
 let inspect_removable_container ?(run = fun argv -> Process.run argv)
-    ?container_id ?root_gone (loaded : Config_loader.t) =
+    ?container_id ?root_gone ?accept (loaded : Config_loader.t) =
   let reference =
     Option.value ~default:loaded.effective.container.name container_id
   in
@@ -609,11 +613,11 @@ let inspect_removable_container ?(run = fun argv -> Process.run argv)
   | Error _ as e -> classify ~run e
   | Ok Podman.Absent -> Ok Podman.Absent
   | Ok (Podman.Present (container : Podman.container)) ->
-      present ~run ?root_gone loaded (Container reference) container.labels
-        container
+      present ~run ?root_gone ?accept loaded (Container reference)
+        container.labels container
 
 let inspect_removable_image ?(run = fun argv -> Process.run argv) ?image_id
-    ?root_gone (loaded : Config_loader.t) =
+    ?root_gone ?accept (loaded : Config_loader.t) =
   let reference =
     Option.value
       ~default:(Config.Effective.image_reference loaded.effective.image)
@@ -623,7 +627,8 @@ let inspect_removable_image ?(run = fun argv -> Process.run argv) ?image_id
   | Error _ as e -> classify ~run e
   | Ok Podman.Absent -> Ok Podman.Absent
   | Ok (Podman.Present (image : Podman.image)) ->
-      present ~run ?root_gone loaded (Image reference) image.labels image
+      present ~run ?root_gone ?accept loaded (Image reference) image.labels
+        image
 
 let owned = function
   | Podman.Absent -> Podman.Absent

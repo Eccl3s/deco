@@ -236,6 +236,18 @@ let () =
              The same configuration was approved at /gone/newer, which no \
              longer exists; if the project was moved, approve it here.\n\
              Run 'deco trust' to review and approve it.\n");
+      (* remove would refuse what the old location left until trusted, so
+         --no-hooks is not suggested; stop accepts it, so it still is. *)
+      List.iter
+        (fun volumes ->
+          let message = T.failure_message ~volumes ~command:"remove" status in
+          assert (not (contains message "--no-hooks"));
+          assert (contains message "approve it here"))
+        [ false; true ];
+      assert (
+        contains
+          (T.failure_message ~command:"stop" status)
+          "Or run 'deco stop --no-hooks'");
       assert (
         contains
           (T.failure_message ~command:"shell"

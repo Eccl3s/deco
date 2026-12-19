@@ -865,10 +865,13 @@ let () =
     "container example-dev-container and image example-dev-image:latest belong \
      to the copy of this project at /old/project, which still exists or cannot \
      be checked.";
-  (* Without --force the predicate is never consulted. *)
+  (* Without --force (accept_moved defaults to it), a moved resource is
+     refused before anything changes: with its old root gone, the message says
+     to trust the configuration first. *)
   refused ~force:false
-    ~gone:(fun _ -> failwith "root_gone without --force")
-    "belongs to a Deco project with the same name at another location";
+    "container example-dev-container was left by this project at /old/project, \
+     which no longer exists.\n\
+    \  Run deco trust, then deco assemble or deco remove.";
   (match scenario ~keep_volumes:true () with
   | ( Ok
         {

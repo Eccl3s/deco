@@ -35,6 +35,11 @@ releases may change behaviour.
   location and suggesting `deco assemble`, instead of the label details, when
   that location no longer exists. `deco -p NAME` says when the recorded
   location no longer exists and suggests running from the new one.
+- `deco remove --no-hooks` on untrusted configuration says to run
+  `deco trust` first when it refuses a container or image left at a location
+  that no longer exists, and the untrusted error for `deco remove` no longer
+  suggests `--no-hooks` after a move. `deco refresh` announces a moved
+  container's removal once.
 - When the project is a copy of one that still exists, commands report the
   container and image the copies share in one message, with every
   configuration key to change, instead of one resource at a time. The message

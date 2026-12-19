@@ -185,7 +185,9 @@ These commands accept moved resources whose old root is gone:
 - `stop` stops a moved container; it does not accept a moved image.
 - `remove` removes them with `--force`, or without it when the configuration
   is trusted. Untrusted configuration chose the names, so `remove --no-hooks`
-  without `--force` treats them as conflicts.
+  without `--force` treats them as conflicts; when the old root is gone, the
+  message says to run `deco trust`, then `deco assemble` or `deco remove`
+  (`deco-trust.md` §6).
 
 `start`, `exec`, `shell` and `run` treat moved resources as conflicts and fail
 with exit code `4`. A command that accepts moved resources never runs a hook

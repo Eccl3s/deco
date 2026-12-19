@@ -280,7 +280,10 @@ Run 'deco trust' to review and approve it.
 
 When `stop` or `remove` fails for this reason, the message must also mention
 `--no-hooks`; for `remove` with a configured named volume and without
-`--keep-volumes`, it mentions `--no-hooks --keep-volumes`.
+`--keep-volumes`, it mentions `--no-hooks --keep-volumes`. `remove` mentions
+neither when there is an earlier approval at a missing root: the project was
+probably moved, and `remove --no-hooks` would refuse what the old location
+left, as described below.
 
 ### Stopping and removing without hooks
 
@@ -303,7 +306,13 @@ configuration they do not trust, and stop or remove a container whose
   be approved with `deco trust` before `remove --force` can recover it.
   Without `--force`, `remove` accepts resources left by a moved copy only when
   the configuration is trusted; `remove --no-hooks` on configuration that is
-  not trusted treats them as conflicts.
+  not trusted treats them as conflicts. When the old root is gone, that
+  conflict says to trust the configuration first:
+
+  ```text
+  deco: container my-project-dev-container was left by this project at /home/me/my-project, which no longer exists.
+    Run deco trust, then deco assemble or deco remove.
+  ```
 - `stop` also accepts a container left by a moved copy of the project whose
   old root is gone, and never runs `pre_stop` in it. `stop --no-hooks`
   therefore stops it without trust, like an owned container; this is how a

@@ -86,7 +86,9 @@ val run :
     With [accept_moved] (default [force]), the configured container and image
     may also be left by a moved copy of the project, and are then accepted only
     while [root_gone] (default {!Ownership.root_gone}) confirms their old root
-    is gone; otherwise they are a {!Conflict} before anything changes. Every
+    is gone; otherwise they are a {!Conflict} before anything changes. Without
+    it, one whose old root is gone is a {!Conflict} that says to trust the
+    configuration first ({!Ownership.describe} with [`Gone_untrusted]). Every
     inspection checks the old root again. [on_moved] is called before each moved
     resource changes. A moved container in a state
     {!Container_runtime.supported_state} rejects is a {!Conflict} before it

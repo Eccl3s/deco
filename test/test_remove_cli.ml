@@ -278,10 +278,14 @@ esac
                    Removed container"))
           else (
             assert (out = "" && err <> "");
+            (* The old root is gone, so the refusal says to trust first. *)
             if mode = "moved-untrusted" then
               assert (
-                contains err "at another location"
-                && not (contains err "cannot be checked"));
+                contains err
+                  "deco: container example-dev-container was left by this \
+                   project at /nonexistent-deco-old-root/project, which no \
+                   longer exists.\n\
+                  \  Run deco trust, then deco assemble or deco remove.\n");
             if mode = "dependencies" then (
               assert (
                 contains err "deco:   a (dependent)" && contains err "deco:   z");

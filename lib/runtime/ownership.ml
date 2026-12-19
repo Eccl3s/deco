@@ -114,6 +114,14 @@ let describe ?old_root:(state = `Unchecked) ~kind ~reference conflicts =
                stop it."
           | `Image | `Volume -> "  Run deco assemble to replace it.");
         ]
+  | Some old_root, `Gone_untrusted ->
+      (* The same, for a command that accepts it only with trust. *)
+      String.concat "\n"
+        [
+          noun ^ " " ^ text reference ^ " was left by this project at "
+          ^ text old_root ^ ", which no longer exists.";
+          "  Run deco trust, then deco assemble or deco remove.";
+        ]
   | Some old_root, `Present ->
       labelled
         [

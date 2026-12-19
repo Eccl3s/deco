@@ -48,15 +48,18 @@ let run ?run ?read_many ?(hooks = true) ?(keep_volumes = false) ?(force = false)
   in
   (* Resources left by a moved copy of the project are accepted only with
      [accept_moved], and only while their old root is confirmed gone; every
-     inspection checks it again. *)
-  let root_gone = if accept_moved then Some gone else None in
+     inspection checks it again. Without [accept_moved] the old root is still
+     checked, so the refusal can say what to do. *)
+  let accept = accept_moved in
   let container ?(run = run) ?container_id () =
     owned
       (Container_runtime.inspect_removable_container ~run ?container_id
-         ?root_gone loaded)
+         ~root_gone:gone ~accept loaded)
   in
   let image ?(run = run) () =
-    owned (Container_runtime.inspect_removable_image ~run ?root_gone loaded)
+    owned
+      (Container_runtime.inspect_removable_image ~run ~root_gone:gone ~accept
+         loaded)
   in
   (* Just before a moved resource changes: confirm again that its old root is
      gone, then announce it. *)
