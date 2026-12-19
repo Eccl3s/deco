@@ -1,10 +1,11 @@
 open Deco
 
-let () =
+let escape () =
   let check input expected =
-    let actual = Terminal_text.escape input in
-    if actual <> expected then
-      failwith (Printf.sprintf "%S: got %S, expected %S" input actual expected)
+    Alcotest.(check string)
+      (Printf.sprintf "escape %S" input)
+      expected
+      (Terminal_text.escape input)
   in
   List.iter
     (fun (input, expected) -> check input expected)
@@ -28,3 +29,7 @@ let () =
       ("\xff", "\\xff");
       ("a\xe2\x80", "a\\xe2\\x80");
     ]
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "terminal_text" [ ("terminal text", [ case "escape" escape ]) ]

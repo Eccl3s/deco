@@ -1,7 +1,7 @@
 let decode extra =
   Config.Decode.from_string_with_ignored ("project.name='example'\n" ^ extra)
 
-let () =
+let supported_settings () =
   let config, paths =
     Result.get_ok
       (decode
@@ -52,7 +52,7 @@ let () =
 
 (* Security options and the environment are supported settings, so they are no
    longer listed. *)
-let () =
+let security_and_environment () =
   assert (
     Config.Decode.planned_settings
       "project.name='example'\n\
@@ -74,7 +74,7 @@ let () =
     = [])
 
 (* Planned rows are accepted in [[table]] array syntax as well as inline. *)
-let () =
+let planned_table_arrays () =
   let _, paths =
     Result.get_ok
       (decode
@@ -100,3 +100,15 @@ let () =
           type='volume'")
     = paths);
   assert (Result.is_error (decode "[[mounts.volumes]]\ntarget='/v'\ntypo=true"))
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "planned"
+    [
+      ( "planned settings",
+        [
+          case "supported settings" supported_settings;
+          case "security and environment" security_and_environment;
+          case "planned table arrays" planned_table_arrays;
+        ] );
+    ]

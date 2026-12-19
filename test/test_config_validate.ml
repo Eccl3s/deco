@@ -13,7 +13,7 @@ let errors value =
       errors
   | Ok () -> failwith "Expected validation error"
 
-let () =
+let valid_configurations () =
   valid (config "");
   List.iter
     (fun suffix -> valid (config suffix))
@@ -65,7 +65,7 @@ let () =
           user.mode='keep-id'\n\
           build.args.'a.b'=''")
   in
-  assert (List.length es = 4);
+  Alcotest.(check int) "every error is reported" 4 (List.length es);
   let paths = List.map (fun (e : Config.Validate.error) -> e.path) es in
   assert (
     paths
@@ -78,11 +78,11 @@ let () =
   assert (
     String.starts_with ~prefix:"build.args.\"a.b\":"
       (Config.Validate.error_to_string (List.hd es)));
-  assert (
-    Config.Validate.error_to_string { path = []; message = "problem" }
-    = "problem")
+  Alcotest.(check string)
+    "error without a path" "problem"
+    (Config.Validate.error_to_string { path = []; message = "problem" })
 
-let () =
+let invalid_values () =
   ignore (errors (config "container.shell='/bin/../sh'"));
   ignore (errors (config "build.args.''='x'"));
   (* Image syntax is checked; identity bounds remain deferred. *)
@@ -91,7 +91,7 @@ let () =
   (* Lexical paths need only be absolute and exclude dot components. *)
   valid (config "container={shell='/',workdir='/a//b/'}")
 
-let () =
+let name_lengths () =
   let named n suffix =
     decode ("project.name='" ^ String.make n 'a' ^ "'\n" ^ suffix)
   in
@@ -102,7 +102,8 @@ let () =
         (fun n ->
           match errors (named n suffix) with
           | [ e ] ->
-              assert (e.path = [ "container"; "name" ]);
+              Alcotest.(check (list string))
+                "e.path" [ "container"; "name" ] e.path;
               assert (
                 String.starts_with
                   ~prefix:"Derived container name exceeds 128 characters"
@@ -116,7 +117,7 @@ let () =
   | [ e ] -> assert (e.path = [ "project"; "name" ])
   | _ -> failwith "Unexpected cascading diagnostic"
 
-let () =
+let image_names () =
   let image name = config ("image.name='" ^ name ^ "'") in
   List.iter
     (fun name -> valid (image name))
@@ -160,13 +161,15 @@ let () =
   List.iter
     (fun tag -> ignore (errors (config ("image.tag='" ^ tag ^ "'"))))
     [ ""; " "; "-a"; ".a"; "a/b"; "a:b"; String.make 129 'a' ];
-  assert (List.length (errors (config "image={name='Bad',tag=''}")) = 2);
+  Alcotest.(check int)
+    "two image errors" 2
+    (List.length (errors (config "image={name='Bad',tag=''}")));
   ignore (errors (decode "project.name='Demo'"));
   valid (decode "project.name='Demo'\nimage.name='demo'")
 
 (* Action names match [A-Za-z][A-Za-z0-9_-]* and are case-sensitive;
    commands must not be blank or contain NUL bytes. *)
-let () =
+let action_names () =
   List.iter
     (fun suffix -> valid (config suffix))
     [
@@ -200,7 +203,7 @@ let () =
     ]
 
 (* Container security options follow the spec's syntax rules. *)
-let () =
+let security_options () =
   List.iter
     (fun suffix -> valid (config suffix))
     [
@@ -236,7 +239,7 @@ let () =
 
 (* Environment variable names follow [A-Za-z_][A-Za-z0-9_]*; values are literal
    but must not contain NUL; env file paths must not be blank. *)
-let () =
+let environment () =
   List.iter
     (fun suffix -> valid (config suffix))
     [
@@ -260,7 +263,7 @@ let () =
     ]
 
 (* DNS entries must be literal IP addresses, in any network mode. *)
-let () =
+let dns () =
   List.iter
     (fun suffix -> valid (config suffix))
     [
@@ -284,7 +287,7 @@ let () =
 
 (* Published ports: ranges, bind literals, duplicate (bind, host, protocol)
    tuples, and host mode. *)
-let () =
+let published_ports () =
   List.iter
     (fun suffix -> valid (config suffix))
     [
@@ -326,13 +329,14 @@ let () =
          "network.ports=[{host=1,container=1},{host=2,container=2},{host=1,container=3}]")
   with
   | Error [ e ] ->
-      assert (
-        e.message = "Duplicates network.ports[0]: same bind, host and protocol")
+      Alcotest.(check string)
+        "e.message" "Duplicates network.ports[0]: same bind, host and protocol"
+        e.message
   | _ -> assert false
 
 (* Namespace modes are passed literally but must not be blank or contain NUL;
    a user namespace is rejected in keep-id mode, which sets its own. *)
-let () =
+let namespaces () =
   List.iter
     (fun suffix -> valid (config suffix))
     [
@@ -359,7 +363,7 @@ let () =
 (* Resource limits: cpus is a positive finite number; sizes are positive
    integers without leading zeros and an optional b, k, m or g suffix;
    memory_swap is -1 or at least memory and requires it; pids is positive. *)
-let () =
+let resource_limits () =
   List.iter
     (fun suffix -> valid (config suffix))
     [
@@ -429,7 +433,7 @@ let () =
 (* Secrets: names and relative targets must not contain the --secret
    separators; env secrets take a variable name and no file options; mount
    secrets take a container path or target name, IDs and an octal mode. *)
-let () =
+let secrets () =
   List.iter
     (fun suffix -> valid (config suffix))
     [
@@ -475,7 +479,7 @@ let () =
 
 (* Mount entries: per-type required and rejected keys, container paths,
    unique targets including the workspace, and value formats. *)
-let () =
+let mount_entries () =
   List.iter
     (fun suffix -> valid (config suffix))
     [
@@ -568,6 +572,36 @@ let () =
           mounts.volumes=[{target='/a',type='tmpfs'},{target='/w',type='tmpfs'},{target='/a',type='tmpfs'}]")
   with
   | Error [ a; b ] ->
-      assert (a.message = "Duplicates mounts.workspace.target");
-      assert (b.message = "Duplicates mounts.volumes[0].target")
+      Alcotest.(check string)
+        "a.message" "Duplicates mounts.workspace.target" a.message;
+      Alcotest.(check string)
+        "b.message" "Duplicates mounts.volumes[0].target" b.message
   | _ -> assert false
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "config_validate"
+    [
+      ( "schema",
+        [
+          case "valid configurations" valid_configurations;
+          case "invalid values" invalid_values;
+        ] );
+      ( "names",
+        [
+          case "project and derived names" name_lengths;
+          case "image names" image_names;
+          case "action names" action_names;
+        ] );
+      ( "container",
+        [
+          case "security options" security_options;
+          case "environment and env files" environment;
+          case "namespace modes" namespaces;
+          case "resource limits" resource_limits;
+          case "secrets" secrets;
+        ] );
+      ( "network",
+        [ case "DNS entries" dns; case "published ports" published_ports ] );
+      ("mounts", [ case "mount entries" mount_entries ]);
+    ]

@@ -1,6 +1,6 @@
 let is_ip = Config.Ip_literal.is_ip
 
-let () =
+let ip_literals () =
   List.iter
     (fun value -> assert (Config.Ip_literal.is_ipv4 value && is_ip value))
     [ "0.0.0.0"; "1.1.1.1"; "192.0.2.53"; "255.255.255.255"; "10.0.0.1" ];
@@ -53,7 +53,7 @@ let () =
       "1:2:3:4:5:6:7:1.2.3.4";
     ]
 
-let () =
+let loopback () =
   List.iter
     (fun value -> assert (Config.Ip_literal.is_loopback value))
     [ "127.0.0.1"; "127.255.0.9"; "::1"; "0:0:0:0:0:0:0:1"; "::0:1"; "0::1" ];
@@ -71,4 +71,12 @@ let () =
       "localhost";
       "127.1";
       "";
+    ]
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "ip_literal"
+    [
+      ( "ip literal",
+        [ case "IPv4 and IPv6" ip_literals; case "loopback" loopback ] );
     ]
