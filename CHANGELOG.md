@@ -23,6 +23,8 @@ releases may change behaviour.
   `deco trust --show` and `deco info` mention an approval of the same
   configuration at a location that no longer exists, as after a move
   (`earlier_approval` in `deco info` JSON). Trust is still required.
+- `test/moved_podman.py`, an opt-in live check of moved, moved-back,
+  symlinked and copied projects and of a renamed parent directory.
 - `deco stop` stops the container left by a moved copy of the project when
   the old location no longer exists, without running hooks in it.
 
