@@ -24,25 +24,28 @@ let load text =
    }
     : Config_loader.t)
 
-let () =
-  assert (Create_settings.label = "dev.deco.create-digest");
+let digest () =
+  Alcotest.(check string)
+    "label name" "dev.deco.create-digest" Create_settings.label;
   (* Stable, and formatted like the trust digest. *)
   let empty = Create_settings.digest [] in
   assert (empty = Create_settings.digest []);
   let prefix = "blake2b-256:" in
   assert (String.starts_with ~prefix empty);
   let hex = String.sub empty 12 (String.length empty - 12) in
-  assert (String.length hex = 64);
+  Alcotest.(check int) "hex digits" 64 (String.length hex);
   assert (
     String.for_all (function '0' .. '9' | 'a' .. 'f' -> true | _ -> false) hex);
   (* Known answers, computed independently, guard the persisted encoding: any
      drift would make every labelled container incompatible. *)
-  assert (
-    empty
-    = "blake2b-256:0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8");
-  assert (
-    Create_settings.digest [ ("container.cap_drop", "ALL") ]
-    = "blake2b-256:587eb695f312145d7d6f45fef290546f139b18a17792f8612e1c98218c8f714b");
+  Alcotest.(check string)
+    "empty"
+    "blake2b-256:0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8"
+    empty;
+  Alcotest.(check string)
+    "known answer"
+    "blake2b-256:587eb695f312145d7d6f45fef290546f139b18a17792f8612e1c98218c8f714b"
+    (Create_settings.digest [ ("container.cap_drop", "ALL") ]);
   (* Order does not matter; content does. *)
   let a = [ ("container.cap_drop", "ALL"); ("network.mode", "pasta") ] in
   assert (Create_settings.digest a = Create_settings.digest (List.rev a));
@@ -75,7 +78,7 @@ let () =
   assert (Create_settings.of_loaded loaded = empty)
 
 (* Security options contribute only when they change podman create. *)
-let () =
+let security_options () =
   let prefixed values =
     String.concat ""
       (List.map
@@ -134,7 +137,7 @@ let () =
 
 (* List values are length-prefixed, so the digest does not rely on validation
    rejecting NUL: one entry containing NUL cannot collide with two entries. *)
-let () =
+let length_prefixes () =
   let base = load "project.name='x'\n" in
   let with_options security_options =
     Create_settings.of_loaded
@@ -152,7 +155,7 @@ let () =
 
 (* Env files (canonical paths) and the environment (name, value pairs)
    contribute in configured order, only when configured. *)
-let () =
+let environment () =
   let prefixed values =
     String.concat ""
       (List.map
@@ -209,7 +212,7 @@ let () =
 
 (* Protected workspace paths contribute their sources and targets, in order,
    when there are any. *)
-let () =
+let protected_paths () =
   let prefixed values =
     String.concat ""
       (List.map
@@ -250,7 +253,7 @@ let () =
 
 (* The network mode contributes only when set, and DNS servers only when
    configured, in configured order. *)
-let () =
+let network () =
   let prefixed values =
     String.concat ""
       (List.map
@@ -272,7 +275,10 @@ let () =
       assert (fields text = []);
       assert (digest text = empty))
     [ "network={}"; "network.dns=[]" ];
-  assert (fields "network.mode='pasta'" = [ ("network.mode", "pasta") ]);
+  Alcotest.(check (list (pair string string)))
+    "network mode"
+    [ ("network.mode", "pasta") ]
+    (fields "network.mode='pasta'");
   assert (
     fields "network={mode='bridge',dns=['9.9.9.9','2606:4700:4700::1111']}"
     = [
@@ -297,7 +303,7 @@ let () =
 
 (* Published ports contribute their publish values in configured order, only
    when configured; explicit defaults hash like omitted ones. *)
-let () =
+let ports () =
   let prefixed values =
     String.concat ""
       (List.map
@@ -342,7 +348,7 @@ let () =
   assert (List.length (List.sort_uniq compare all) = List.length all)
 
 (* Each configured namespace mode contributes as written; unset modes do not. *)
-let () =
+let namespaces () =
   let fields text =
     Create_settings.fields (load ("project.name='x'\n" ^ text))
   in
@@ -350,12 +356,13 @@ let () =
     Create_settings.of_loaded (load ("project.name='x'\n" ^ text))
   in
   assert (fields "container.namespaces={}" = []);
-  assert (
-    fields "container.namespaces={user='nomap',pid='host'}"
-    = [
-        ("container.namespaces.pid", "host");
-        ("container.namespaces.user", "nomap");
-      ]);
+  Alcotest.(check (list (pair string string)))
+    "namespaces in order"
+    [
+      ("container.namespaces.pid", "host");
+      ("container.namespaces.user", "nomap");
+    ]
+    (fields "container.namespaces={user='nomap',pid='host'}");
   let all =
     List.map digest
       [
@@ -373,7 +380,7 @@ let () =
 
 (* Each configured resource limit contributes, cpus normalised and sizes as
    written; unset limits do not. *)
-let () =
+let resources () =
   let fields text =
     Create_settings.fields (load ("project.name='x'\n" ^ text))
   in
@@ -381,13 +388,14 @@ let () =
     Create_settings.of_loaded (load ("project.name='x'\n" ^ text))
   in
   assert (fields "container.resources={}" = []);
-  assert (
-    fields "container.resources={pids=64,cpus=2.0,memory='4g'}"
-    = [
-        ("container.resources.cpus", "2");
-        ("container.resources.memory", "4g");
-        ("container.resources.pids", "64");
-      ]);
+  Alcotest.(check (list (pair string string)))
+    "resources in order"
+    [
+      ("container.resources.cpus", "2");
+      ("container.resources.memory", "4g");
+      ("container.resources.pids", "64");
+    ]
+    (fields "container.resources={pids=64,cpus=2.0,memory='4g'}");
   assert (
     digest "container.resources.cpus=2" = digest "container.resources.cpus=2.0");
   assert (digest "container.resources={}" = digest "");
@@ -409,7 +417,7 @@ let () =
 
 (* check_resources reads podman info only when a limit is configured, and
    reports every limit the host cannot apply. *)
-let () =
+let check_resources () =
   let info json =
     Ok { Process.status = Unix.WEXITED 0; stdout = json; stderr = "" }
   in
@@ -520,7 +528,7 @@ let () =
 
 (* check_secrets asks Podman about each configured name once, in sorted order,
    and names every missing one; with no secrets it runs nothing. *)
-let () =
+let check_secrets () =
   let check ~existing text =
     let asked = ref [] in
     let run argv =
@@ -560,7 +568,7 @@ let () =
 
 (* Secrets contribute their --secret values in configured order, only when
    configured. *)
-let () =
+let secrets () =
   let prefixed values =
     String.concat ""
       (List.map
@@ -605,29 +613,29 @@ let () =
 
 (* Image mount sources leave out the project image, however it is written,
    and each missing one is named; nothing runs without image mounts. *)
-let () =
+let image_mount_sources () =
   let sources text =
     Container_runtime.image_mount_sources (load ("project.name='x'\n" ^ text))
   in
   assert (sources "mounts.volumes=[{target='/t',type='tmpfs'}]" = []);
-  assert (
-    sources
-      "mounts.volumes=[{source='b',target='/1',type='image'},\n\
-      \  {source='x-dev-image:latest',target='/2',type='image'},\n\
-      \  {source='localhost/x-dev-image:latest',target='/3',type='image'},\n\
-      \  {source='x-dev-image',target='/4',type='image'},\n\
-      \  {source='localhost/x-dev-image',target='/5',type='image'},\n\
-      \  {source='a',target='/6',type='image'},\n\
-      \  {source='b',target='/7',type='image',subpath='/etc'},\n\
-      \  {source='b',target='/8',type='volume'}]"
-    = [ "a"; "b" ]);
+  Alcotest.(check (list string))
+    "image sources sorted" [ "a"; "b" ]
+    (sources
+       "mounts.volumes=[{source='b',target='/1',type='image'},\n\
+       \  {source='x-dev-image:latest',target='/2',type='image'},\n\
+       \  {source='localhost/x-dev-image:latest',target='/3',type='image'},\n\
+       \  {source='x-dev-image',target='/4',type='image'},\n\
+       \  {source='localhost/x-dev-image',target='/5',type='image'},\n\
+       \  {source='a',target='/6',type='image'},\n\
+       \  {source='b',target='/7',type='image',subpath='/etc'},\n\
+       \  {source='b',target='/8',type='volume'}]");
   (* With another tag, the untagged name is a different image. *)
-  assert (
-    sources
-      "image.tag='dev'\n\
-       mounts.volumes=[{source='x-dev-image',target='/1',type='image'},\n\
-      \  {source='x-dev-image:dev',target='/2',type='image'}]"
-    = [ "x-dev-image" ]);
+  Alcotest.(check (list string))
+    "project image left out" [ "x-dev-image" ]
+    (sources
+       "image.tag='dev'\n\
+        mounts.volumes=[{source='x-dev-image',target='/1',type='image'},\n\
+       \  {source='x-dev-image:dev',target='/2',type='image'}]");
   let check ~existing text =
     let asked = ref [] in
     let run = function
@@ -670,7 +678,7 @@ let () =
 (* Applied mounts contribute their --mount values, with canonical bind
    sources, in configured order; named volumes and no mounts contribute
    nothing. *)
-let () =
+let mounts () =
   let prefixed values =
     String.concat ""
       (List.map
@@ -746,7 +754,7 @@ let () =
 (* inspect_owned_volumes inspects each configured named volume once, sorted,
    keeps absence, and refuses an unowned one by name; with none it runs
    nothing. *)
-let () =
+let inspect_owned_volumes () =
   let owned =
     {|"Labels":{"dev.deco.managed":"true","dev.deco.project":"x","dev.deco.project-root":"/project"}|}
   in
@@ -783,7 +791,7 @@ let () =
   volumes := [ ("b", owned) ];
   (match check config with
   | Ok [ ("a", Podman.Absent); ("b", Podman.Present v) ], [ "a"; "b" ] ->
-      assert (v.Podman.name = "b")
+      Alcotest.(check string) "inspected volume" "b" v.Podman.name
   | _ -> assert false);
   volumes := [ ("a", {|"Labels":{}|}); ("b", owned) ];
   match check config with
@@ -795,7 +803,7 @@ let () =
 
 (* check_volume_users ignores the project container and names every other
    user of each volume. *)
-let () =
+let check_volume_users () =
   let users = function
     | "a" -> {|[{"Id":"projectcontainer","ImageID":"i","Names":["x-dev"]}]|}
     | "b" ->
@@ -827,3 +835,33 @@ let () =
            "Volume b is used by another container: other (0123456789ab)\n\
            \  Deco does not remove a volume another container uses; remove \
             those containers first."))
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "create_settings"
+    [
+      ( "digest",
+        [ case "digest" digest; case "length prefixes" length_prefixes ] );
+      ( "container",
+        [
+          case "security options" security_options;
+          case "environment" environment;
+          case "namespaces" namespaces;
+          case "resources" resources;
+          case "secrets" secrets;
+        ] );
+      ("network", [ case "mode and DNS" network; case "ports" ports ]);
+      ( "mounts",
+        [
+          case "protected paths" protected_paths;
+          case "image mount sources" image_mount_sources;
+          case "mounts" mounts;
+        ] );
+      ( "checks",
+        [
+          case "check_resources" check_resources;
+          case "check_secrets" check_secrets;
+          case "inspect_owned_volumes" inspect_owned_volumes;
+          case "check_volume_users" check_volume_users;
+        ] );
+    ]

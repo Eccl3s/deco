@@ -2,7 +2,7 @@ open Deco
 
 let get = function Ok x -> x | Error e -> failwith e
 
-let () =
+let prefetch_and_fallback () =
   let source =
     Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
   in
@@ -50,9 +50,11 @@ let () =
     Result.get_ok
       (Container_runtime.preflight ~run ~read_many [ Podman_command.version ])
   in
-  assert (reader Podman_command.version = ok && !fallback = 0);
-  assert (
-    reader Podman_command.version = failed && !fallback = 1 && !batches = 1);
+  assert (reader Podman_command.version = ok);
+  Alcotest.(check int) "no fallback while prefetched" 0 !fallback;
+  assert (reader Podman_command.version = failed);
+  Alcotest.(check int) "second read falls back" 1 !fallback;
+  Alcotest.(check int) "one batch" 1 !batches;
   assert (
     Result.is_error
       (Container_runtime.preflight ~run
@@ -63,8 +65,9 @@ let () =
       (Container_runtime.preflight ~run
          [ Podman_command.version; [ "never-run" ] ])
   in
-  assert (!fallback = 1);
-  assert (reader Podman_command.version = failed && !fallback = 2);
+  Alcotest.(check int) "no fallback at preflight" 1 !fallback;
+  assert (reader Podman_command.version = failed);
+  Alcotest.(check int) "fallback for the failed command" 2 !fallback;
   let forbidden _ = failwith "Batch failure invoked fallback" in
   let read_many commands =
     assert (List.hd commands = Podman_command.version);
@@ -83,3 +86,8 @@ let () =
   match Remove.run ~run:forbidden ~read_many loaded ~keep_image:false with
   | Error { Remove.cause = Podman (Podman.Unavailable _); completed = [] } -> ()
   | _ -> assert false
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "preflight"
+    [ ("preflight", [ case "prefetch and fallback" prefetch_and_fallback ]) ]
