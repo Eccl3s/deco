@@ -94,7 +94,8 @@ longer exists.
 From the project's new location:
 
 1. Run `deco trust`. The approval belongs to the old location, so the moved
-   project needs a new one.
+   project needs a new one. Deco mentions that the same configuration was
+   approved at the old location, but it still asks.
 2. Run `deco assemble`. It removes the container and image left at the old
    location, without running hooks in the old container, rebuilds the image
    (usually from the layer cache), and creates a new container that uses the

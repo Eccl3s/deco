@@ -19,6 +19,10 @@ releases may change behaviour.
   project was left, and whether that location still exists (`moved_from` in
   JSON). `deco list` marks project roots that no longer exist as `(missing)`
   (`root_gone` in JSON).
+- When a project isn't trusted, the error, the `deco trust` review,
+  `deco trust --show` and `deco info` mention an approval of the same
+  configuration at a location that no longer exists, as after a move
+  (`earlier_approval` in `deco info` JSON). Trust is still required.
 - `deco stop` stops the container left by a moved copy of the project when
   the old location no longer exists, without running hooks in it.
 

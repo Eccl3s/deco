@@ -31,6 +31,9 @@ let render ~now (status : Trust.status) (loaded : Config_loader.t) =
     | Trust.Changed, Some time ->
         " (last approved " ^ Timestamp.to_human ~now time ^ ")"
     | (Trust.Trusted | Trust.Changed | Trust.Untrusted), _ -> "");
+  Option.iter
+    (fun e -> field "Prior approval" (Trust.describe_earlier ~now e))
+    status.earlier;
   if status.changes <> [] then (
     section false "Changed since the last approval";
     List.iter (line "%s") (Trust.render_changes status.changes));

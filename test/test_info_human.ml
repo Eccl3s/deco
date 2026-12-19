@@ -25,6 +25,7 @@ let () =
               [
                 ("config.toml", "modified"); ("build/Containerfile", "removed");
               ];
+            earlier = None;
           };
       podman = { available = true; version = Some "5.7.0" };
       image =
@@ -472,4 +473,39 @@ Ignored planned settings (not applied yet):
            String.trim line = {|"moved_from": null,|}
            || String.trim line = {|"moved_from": null|})
          (String.split_on_char '\n' plain))
-    = 2)
+    = 2);
+  (* An earlier approval at a missing root is shown in the trust section, and
+     in JSON as earlier_approval. *)
+  let earlier : Info.report =
+    {
+      full with
+      trust =
+        Option.map
+          (fun (t : Info.trust) ->
+            {
+              t with
+              state = "untrusted";
+              trusted_at = None;
+              changed = [];
+              earlier = Some { root = "/old\027"; trusted_at = created };
+            })
+          full.trust;
+    }
+  in
+  let human = Info.render_human ~now ~ignored:[] earlier in
+  if
+    not
+      (List.mem
+         "  Prior approval: /old\\x1b, 2026-11-11 09:14 UTC (9 days ago); that \
+          location no longer exists"
+         (String.split_on_char '\n' human))
+  then failwith human;
+  let json = Yojson.Basic.from_string (Info.render_json earlier) in
+  let open Yojson.Basic.Util in
+  assert (
+    json |> member "trust" |> member "earlier_approval"
+    = `Assoc
+        [
+          ("root", `String "/old\027");
+          ("trusted_at", `String "2026-11-11T09:14:02Z");
+        ])

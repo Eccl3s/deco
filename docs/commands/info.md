@@ -21,7 +21,8 @@ deco info [--format=human|json] [--project=NAME] [--project-dir=PATH]
 `info` reports, in sections:
 
 - the project's name, root and configuration file
-- the [trust](../trust-and-security.md) state and any changes since approval
+- the [trust](../trust-and-security.md) state, any changes since approval, and
+  an approval of the same configuration at a location that no longer exists
 - whether Podman is available, and its version
 - the image and container: whether they exist, when they were created, whether
   this project owns them, and the container's state

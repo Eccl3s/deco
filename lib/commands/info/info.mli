@@ -168,6 +168,9 @@ type trust = {
   changed : (string * string) list;
       (** Path and [added], [modified] or [removed] for each entry that differs
           from the most recent approval; empty unless [changed]. *)
+  earlier : Trust.earlier option;
+      (** An approval of the current digest at another root that no longer
+          exists ({!Trust.status.earlier}); [None] unless [untrusted]. *)
 }
 (** The project's trust state ([specs/deco-trust.md] §8). *)
 

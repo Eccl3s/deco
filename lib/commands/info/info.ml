@@ -65,6 +65,7 @@ type trust = {
   digest : string;
   trusted_at : float option;
   changed : (string * string) list;
+  earlier : Trust.earlier option;
 }
 
 type report = {
@@ -304,6 +305,7 @@ let build ~root_gone ~trust (loaded : Config_loader.t) observed =
                 (fun (path, change) ->
                   (path, Trust_digest.change_to_string change))
                 status.changes;
+            earlier = status.earlier;
           })
         trust;
     podman =
@@ -460,6 +462,15 @@ let render_json r =
                          (fun (path, change) ->
                            `Assoc [ ("path", str path); ("change", str change) ])
                          t.changed) );
+                  ( "earlier_approval",
+                    opt
+                      (fun (e : Trust.earlier) ->
+                        `Assoc
+                          [
+                            ("root", str e.root);
+                            ("trusted_at", time e.trusted_at);
+                          ])
+                      t.earlier );
                 ])
             r.trust );
         ( "podman",
@@ -653,6 +664,9 @@ let render_human ~now ~ignored r =
       field "State" (safe t.state);
       field "Digest" (safe t.digest);
       field "Approved" (time t.trusted_at);
+      Option.iter
+        (fun e -> field "Prior approval" (Trust.describe_earlier ~now e))
+        t.earlier;
       List.iter
         (fun (path, change) -> line "    - %s %s" (safe change) (safe path))
         t.changed);

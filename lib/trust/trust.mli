@@ -8,6 +8,14 @@ type state =
   | Changed  (** A record exists, but no approval matches. *)
   | Untrusted  (** No usable record exists. *)
 
+type earlier = {
+  root : string;  (** The other project root, confirmed gone. *)
+  trusted_at : float;  (** When it approved the current digest. *)
+}
+(** An approval of the current digest recorded for another root that no longer
+    exists, as after the project was moved ([specs/deco-trust.md] §5). It is
+    informational: it never makes the configuration trusted. *)
+
 type status = {
   state : state;
   root : string;  (** Canonical project root. *)
@@ -21,6 +29,9 @@ type status = {
   changes : (string * Trust_digest.change) list;
       (** Entries that differ from the most recent approval; empty unless
           [Changed]. *)
+  earlier : earlier option;
+      (** When [Untrusted], the most recent approval of the current digest
+          recorded for another root that [root_gone] confirms is gone. *)
   warnings : string list;  (** Why an unusable record was ignored. *)
 }
 
@@ -28,10 +39,17 @@ type error =
   | Digest of Trust_digest.error
   | Store of string  (** The trust store could not be located or written. *)
 
-val check : ?store_dir:string -> Config_loader.t -> (status, error) result
+val check :
+  ?store_dir:string ->
+  ?root_gone:(string -> bool) ->
+  Config_loader.t ->
+  (status, error) result
 (** Digest [.deco/] using the loaded configuration bytes and the resolved
     Containerfile, then compare it with the project's record in [store_dir]
-    (default {!Trust_store.dir}). *)
+    (default {!Trust_store.dir}). When the result is [Untrusted], every record
+    in the store ({!Trust_store.records}) is also searched for [earlier], with
+    [root_gone] (default {!Ownership.root_gone}) checking each other root that
+    approved the digest. *)
 
 val approve :
   ?store_dir:string ->
@@ -42,6 +60,10 @@ val approve :
 (** Digest [.deco/] as {!check} does and record an approval of it in [store_dir]
     (default {!Trust_store.dir}) with {!Trust_store.approve}. No review is
     shown; [deco init] uses this for the configuration it has just written. *)
+
+val describe_earlier : now:float -> earlier -> string
+(** The escaped root, the approval time ({!Timestamp.to_human}) and a note that
+    the location no longer exists, for a ["Prior approval"] field. *)
 
 val state_to_string : state -> string
 (** [trusted], [changed] or [untrusted]. *)
@@ -59,7 +81,9 @@ val failure_message :
     [--no-hooks] does not waive trust for [--force]. For [remove] with [volumes]
     (it would remove named volumes, default [false]) and without [force], it
     suggests [--no-hooks --keep-volumes] instead, and says that removing named
-    volumes requires trust. Each line ends with a newline; the first starts with
+    volumes requires trust. With [status.earlier], a line before the
+    instructions says the same configuration was approved at that escaped root,
+    which no longer exists. Each line ends with a newline; the first starts with
     ["deco: "]. *)
 
 val no_hooks_warning : status -> string

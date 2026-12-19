@@ -212,6 +212,23 @@ For `changed`, Deco reports the entries that differ from the most recent
 approval, each marked as added, modified, or removed and sorted byte-wise by
 path. Changed entry paths are escaped for terminal output as in `deco list`.
 
+When the state is `untrusted`, the state a move produces, Deco also looks for
+an *earlier approval at a missing root*: an approval of the current trust digest in the record of
+another project root that is confirmed gone, as defined for moved resources
+in `deco-cli.md` (`lstat` fails with `ENOENT` or `ENOTDIR`). It reads every
+record file in the trust store for this; a file that would be treated as
+absent is skipped without a warning. When several match, the most recent
+approval is used. An earlier approval suggests the project was moved, but it
+is informational only: it never changes the trust state, and the project
+still needs its own approval. A different root holding identical contents is
+not proof that the user means to trust this copy. A `changed` project
+already has a record at its root, so Deco does not look for one.
+
+Records for roots that no longer exist are never removed automatically, so
+this lookup reads a store that only grows. That costs one parse per record
+on each `untrusted` check, which is acceptable for the few hundred records
+a user accumulates.
+
 ## 6. Commands that require trust
 
 These commands require the `trusted` state:
@@ -249,6 +266,15 @@ Example:
 deco: configuration for /home/user/my-project has changed since it was trusted
   modified  config.toml
   added     scripts/setup.sh
+Run 'deco trust' to review and approve it.
+```
+
+When there is an earlier approval at a missing root, a line before the
+instruction names that root, escaped:
+
+```text
+deco: configuration for /home/user/new-place is not trusted
+The same configuration was approved at /home/user/my-project, which no longer exists; if the project was moved, approve it here.
 Run 'deco trust' to review and approve it.
 ```
 
@@ -335,7 +361,9 @@ If the state is already `trusted`, Deco prints
 
 Otherwise, Deco prints a review to stdout containing:
 
-1. The project name, project root, and trust state.
+1. The project name, project root, and trust state, and any earlier approval
+   at a missing root (section 5), labelled `Prior approval`, with its root,
+   its approval time, and a note that the location no longer exists.
 2. For `changed`, the changed entries as defined in section 5.
 3. A security summary of the resolved configuration:
    - `container.privileged`, `container.devices`, `container.cap_add`,
@@ -389,7 +417,8 @@ store cannot be written, Deco fails with exit code `1`.
 ### `--show`
 
 Prints the trust state, project root, current trust digest, the time of the
-most recent approval or `-`, and the changed entries for `changed`. It never
+most recent approval or `-`, any earlier approval at a missing root as in the
+review, and the changed entries for `changed`. It never
 prompts, records nothing, and exits `0` in every trust state.
 
 ### `--revoke`
@@ -426,7 +455,8 @@ object:
   "trusted_at": "2026-11-21T10:02:13Z",
   "changed": [
     { "path": "config.toml", "change": "modified" }
-  ]
+  ],
+  "earlier_approval": null
 }
 ```
 
@@ -436,6 +466,11 @@ object:
   recent approval for `changed`, and `null` for `untrusted`.
 - `changed` lists entries as defined in section 5. Each `change` is `added`,
   `modified`, or `removed`. The array is empty unless `state` is `changed`.
+- `earlier_approval` is `null` unless `state` is `untrusted` and there is an
+  earlier approval at a missing root (section 5). It is then an object with
+  `root`, the other project root, and `trusted_at`, the time of that approval
+  in the same format as `trusted_at`. Human output shows it as
+  `Prior approval`, as in the review.
 
 Human output adds a trust section immediately after the project section.
 
@@ -474,7 +509,10 @@ A conforming implementation must cover at least these scenarios:
 4. Restoring `.deco/` to a previously approved state makes the project
    `trusted` again without a new approval.
 5. A `build.containerfile` outside `.deco/` is covered by the trust digest.
-6. Moving the project root makes the project `untrusted`.
+6. Moving the project root makes the project `untrusted`. The untrusted
+   message and the review of `deco trust` name the old root as an earlier
+   approval at a missing root, and the project stays `untrusted` until it is
+   approved at the new root.
 7. `init` leaves the project `trusted`; `init --dry-run` records nothing.
 8. Dry runs and commands that do not require trust succeed while the project
    is `untrusted` or `changed`.

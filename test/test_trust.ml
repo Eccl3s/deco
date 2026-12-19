@@ -191,4 +191,62 @@ let () =
         = [ "  removed   evil\\x1b[2J" ]);
       assert (
         List.map T.state_to_string [ T.Trusted; T.Changed; T.Untrusted ]
-        = [ "trusted"; "changed"; "untrusted" ]))
+        = [ "trusted"; "changed"; "untrusted" ]);
+      (* An approval of the same digest at another root that is gone is
+         reported as earlier, the most recent one winning; it never makes the
+         configuration trusted. *)
+      let moved_store = Filename.concat temp "moved-store" in
+      let check_in ?(root_gone = fun _ -> failwith "root_gone") dir =
+        match T.check ~store_dir:dir ~root_gone (loaded ()) with
+        | Ok status -> status
+        | Error e -> failwith (T.error_to_string e)
+      in
+      let current = (check_in moved_store).digest in
+      let record ?(dir = moved_store) ?(digest = current) other now =
+        match
+          S.approve ~dir ~root:other ~name:"demo" ~deco_version:"test" ~now
+            digest
+        with
+        | Ok () -> ()
+        | Error e -> failwith e
+      in
+      record "/gone/older" 1000.;
+      record "/gone/newer" 2000.;
+      record "/present" 3000.;
+      record
+        ~digest:{ current with digest = "blake2b-256:other" }
+        "/gone/x" 4000.;
+      (* A record stored under another root's file name is not used. *)
+      let elsewhere = Filename.concat temp "elsewhere" in
+      record ~dir:elsewhere "/gone/misplaced" 5000.;
+      write
+        (Filename.concat moved_store "misplaced.json")
+        (In_channel.with_open_bin
+           (S.record_path ~dir:elsewhere ~root:"/gone/misplaced")
+           In_channel.input_all);
+      write (Filename.concat moved_store "junk.json") "not json";
+      let gone root = root <> "/present" in
+      let status = check_in ~root_gone:gone moved_store in
+      assert (status.state = T.Untrusted);
+      assert (status.earlier = Some { root = "/gone/newer"; trusted_at = 2000. });
+      assert (
+        T.failure_message ~command:"shell" status
+        = "deco: configuration for " ^ root
+          ^ " is not trusted\n\
+             The same configuration was approved at /gone/newer, which no \
+             longer exists; if the project was moved, approve it here.\n\
+             Run 'deco trust' to review and approve it.\n");
+      assert (
+        contains
+          (T.failure_message ~command:"shell"
+             { status with earlier = Some { root = "/a\027"; trusted_at = 0. } })
+          "approved at /a\\x1b,");
+      assert ((check_in ~root_gone:(fun _ -> false) moved_store).earlier = None);
+      (* A changed project already has a record here, so a move did not
+         produce it: no earlier approval is looked for. *)
+      record ~digest:{ current with digest = "blake2b-256:older" } root 5500.;
+      let changed = check_in moved_store in
+      assert (changed.state = T.Changed && changed.earlier = None);
+      record root 6000.;
+      let trusted = check_in moved_store in
+      assert (trusted.state = T.Trusted && trusted.earlier = None))

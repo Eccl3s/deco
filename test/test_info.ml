@@ -133,6 +133,7 @@ let () =
         [
           ("config.toml", Trust_digest.Modified); ("notes", Trust_digest.Added);
         ];
+      earlier = None;
       warnings = [];
     }
   in
@@ -680,6 +681,7 @@ let () =
           digest = "blake2b-256:abc";
           trusted_at = Some 1794388442.;
           changed = [ ("config.toml", "modified"); ("notes", "added") ];
+          earlier = None;
         });
   (* Exact JSON for the complete report. *)
   let expected =
@@ -697,7 +699,8 @@ let () =
     "changed": [
       { "path": "config.toml", "change": "modified" },
       { "path": "notes", "change": "added" }
-    ]
+    ],
+    "earlier_approval": null
   },
   "podman": { "available": true, "version": "5.7.0" },
   "image": {
@@ -778,7 +781,8 @@ let () =
     "state": "untrusted",
     "digest": "blake2b-256:abc",
     "trusted_at": null,
-    "changed": []
+    "changed": [],
+    "earlier_approval": null
   },|});
   (* Reads are batched when read_many is supplied. *)
   let run, _ = fake (ok (container "running")) in
