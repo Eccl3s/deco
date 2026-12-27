@@ -11,7 +11,6 @@ let effective = Result.get_ok (Config.Resolve.apply source)
 
 let loaded : Config_loader.t =
   {
-    ignored_paths = [];
     contents = "";
     project = { root = "/project"; config_path = "/project/.deco/config.toml" };
     source;
@@ -277,7 +276,6 @@ let pre_stop_hook () =
     let source = Result.get_ok (Config.Decode.from_string text) in
     let effective = Result.get_ok (Config.Resolve.apply source) in
     ({
-       ignored_paths = [];
        contents = "";
        project =
          { root = "/project"; config_path = "/project/.deco/config.toml" };

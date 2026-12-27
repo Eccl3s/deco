@@ -3,7 +3,6 @@ type t = {
       (** The exact bytes of [project.config_path] that were decoded. Consumers
           that need the configuration's contents, such as the trust digest, use
           these rather than reading the file again. *)
-  ignored_paths : string list list;
   project : Project.t;
   source : Config.t;
   effective : Config.Effective.t;

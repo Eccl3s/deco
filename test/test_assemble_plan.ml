@@ -14,7 +14,6 @@ let default_plan () =
   let effective = Result.get_ok (Config.Resolve.apply source) in
   let loaded : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };
@@ -305,7 +304,6 @@ let hooks () =
   let load text =
     let source = Result.get_ok (Config.Decode.from_string text) in
     ({
-       ignored_paths = [];
        contents = "";
        project =
          { root = "/project"; config_path = "/project/.deco/config.toml" };
@@ -374,7 +372,6 @@ let shell_label () =
   in
   let loaded : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };
@@ -425,7 +422,6 @@ let security_options () =
         (Config.Decode.from_string ("project.name='example'\n" ^ text))
     in
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };
@@ -543,7 +539,6 @@ let environment () =
         (Config.Decode.from_string ("project.name='example'\n" ^ text))
     in
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };
@@ -654,7 +649,6 @@ let protected_paths () =
   in
   let base : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };
@@ -760,7 +754,6 @@ let network () =
         (Config.Decode.from_string ("project.name='example'\n" ^ text))
     in
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };
@@ -893,7 +886,6 @@ let namespaces () =
         (Config.Decode.from_string ("project.name='example'\n" ^ text))
     in
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };
@@ -992,7 +984,6 @@ let secrets () =
         (Config.Decode.from_string ("project.name='example'\n" ^ text))
     in
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };
@@ -1098,7 +1089,6 @@ let mounts () =
           ^ text))
     in
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };
@@ -1229,7 +1219,6 @@ let resources () =
         (Config.Decode.from_string ("project.name='example'\n" ^ text))
     in
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };

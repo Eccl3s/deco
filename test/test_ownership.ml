@@ -352,7 +352,6 @@ let removal_inspection () =
   let effective = Result.get_ok (Config.Resolve.apply source) in
   let loaded : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       project = { root; config_path = root ^ "/.deco/config.toml" };
       source;

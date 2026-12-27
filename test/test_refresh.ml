@@ -179,7 +179,6 @@ let effective = Result.get_ok (Config.Resolve.apply source)
 
 let loaded : Config_loader.t =
   {
-    ignored_paths = [];
     contents = "";
     source;
     effective;
@@ -702,7 +701,6 @@ let hooks () =
   in
   let loaded : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       source;
       effective = Result.get_ok (Config.Resolve.apply source);
@@ -862,7 +860,6 @@ let capabilities_label () =
   in
   let loaded : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       source;
       effective = Result.get_ok (Config.Resolve.apply source);
@@ -941,7 +938,6 @@ let secrets () =
   in
   let loaded : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       source;
       effective = Result.get_ok (Config.Resolve.apply source);
@@ -1022,7 +1018,6 @@ let image_mount_sources () =
   let effective = Result.get_ok (Config.Resolve.apply source) in
   let loaded : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       source;
       effective;
@@ -1089,7 +1084,6 @@ let named_volumes () =
   let effective = Result.get_ok (Config.Resolve.apply source) in
   let loaded : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       source;
       effective;
@@ -1222,7 +1216,6 @@ let resource_limits () =
   let effective = Result.get_ok (Config.Resolve.apply source) in
   let loaded : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       source;
       effective;

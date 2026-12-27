@@ -10,8 +10,8 @@ let assets = Unix.realpath Sys.argv.(1)
 (* A temporary directory for the whole run, removed at exit. *)
 let temp = temp_dir "deco-init-"
 
-(* Each template matches its asset files, renders a configuration that loads
-   without ignored settings, and can be replaced while other files in .deco/
+(* Each template matches its asset files, renders a configuration that loads,
+   and can be replaced while other files in .deco/
    are kept. *)
 let templates () =
   List.iter
@@ -44,7 +44,7 @@ let templates () =
       assert (Otoml.find tree Otoml.get_boolean [ "build"; "pull" ]);
       assert (not (String.contains text '{'));
       (match Deco.Config_loader.load p with
-      | Ok loaded -> assert (loaded.ignored_paths = [])
+      | Ok _ -> ()
       | Error e -> failwith (Deco.Config_loader.error_to_string e));
       assert (
         read (Filename.concat path ".deco/build/Containerfile")
