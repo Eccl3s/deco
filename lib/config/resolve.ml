@@ -32,6 +32,11 @@ let apply (config : Config_types.t) =
               (fun image -> image.name)
               (config.project.name ^ "-dev-image");
           tag = get config.image (fun image -> image.tag) "latest";
+          max_age =
+            (* Validation has already accepted the value. *)
+            Result.get_ok
+              (Validate.max_age_seconds
+                 (get config.image (fun image -> image.max_age) "30d"));
         }
       in
       let build : Effective.build =

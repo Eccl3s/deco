@@ -1,5 +1,5 @@
 type project = Config_types.project
-type image = { name : string; tag : string }
+type image = { name : string; tag : string; max_age : int option }
 
 type build = {
   context : string;

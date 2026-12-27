@@ -159,8 +159,12 @@ let from_string_with_ignored input =
         Option.map (fun name -> { name; description }) name)
   in
   let image =
-    record [ "name"; "tag" ] (fun p f ->
-        { name = field p f "name" string; tag = field p f "tag" string })
+    record [ "name"; "tag"; "max_age" ] (fun p f ->
+        {
+          name = field p f "name" string;
+          tag = field p f "tag" string;
+          max_age = field p f "max_age" string;
+        })
   in
   let args path = function
     | Otoml.TomlTable f | Otoml.TomlInlineTable f ->

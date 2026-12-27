@@ -136,7 +136,7 @@ let preview () =
         {
           loaded.effective with
           container = { loaded.effective.container with name = "custom 'name" };
-          image = { name = "custom-image"; tag = "custom-tag" };
+          image = { name = "custom-image"; tag = "custom-tag"; max_age = None };
         };
     }
   in
@@ -173,8 +173,8 @@ let preview () =
         = Error "Command arguments cannot contain NUL bytes");
       assert (Result.is_ok (Remove_plan.make invalid ~keep_image:true)))
     [
-      { Config.Effective.name = "bad\000image"; tag = "latest" };
-      { name = "image"; tag = "bad\000tag" };
+      { Config.Effective.name = "bad\000image"; tag = "latest"; max_age = None };
+      { name = "image"; tag = "bad\000tag"; max_age = None };
     ]
 
 (* Named volumes are inspected first and removed between the container and

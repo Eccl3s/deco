@@ -101,6 +101,15 @@ let defaults () =
   | Error actual, Error expected -> assert (actual = expected)
   | _ -> failwith "Expected unchanged validation errors"
 
+let max_age () =
+  let check name expected toml =
+    Alcotest.(check (option int))
+      name expected (resolve (decode toml)).image.max_age
+  in
+  check "omitted" (Some (30 * 86400)) "";
+  check "days" (Some (7 * 86400)) "image.max_age='7d'";
+  check "off" None "image.max_age='off'"
+
 let workdir_and_names () =
   let c = resolve (decode "container.workdir='/explicit'") in
   Alcotest.(check (option string))
@@ -393,6 +402,7 @@ let () =
           case "defaults" defaults;
           case "workdir and derived names" workdir_and_names;
           case "image reference" image_reference;
+          case "image max_age" max_age;
         ] );
       ( "hooks and actions",
         [ case "hooks" hooks; case "actions sorted by name" actions ] );

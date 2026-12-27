@@ -47,6 +47,32 @@ let size_bytes value =
     | Some count when count <= max_int / multiplier -> Ok (count * multiplier)
     | _ -> Error "Size is too large"
 
+(* "off", or a positive decimal integer without leading zeros and an h, d or w
+   suffix, converted to seconds. *)
+let max_age_seconds value =
+  let expected =
+    Error
+      "Expected \"off\" or an age: a positive integer without leading zeros \
+       and an h, d or w suffix, such as \"30d\""
+  in
+  let n = String.length value in
+  if value = "off" then Ok None
+  else if n < 2 then expected
+  else
+    let digits = String.sub value 0 (n - 1) in
+    if digits.[0] = '0' || not (String.for_all digit digits) then expected
+    else
+      let convert unit =
+        match int_of_string_opt digits with
+        | Some count when count <= max_int / unit -> Ok (Some (count * unit))
+        | _ -> Error "Age is too large"
+      in
+      match value.[n - 1] with
+      | 'h' -> convert 3600
+      | 'd' -> convert 86400
+      | 'w' -> convert (7 * 86400)
+      | _ -> expected
+
 let check (config : Config_types.t) =
   let errors = ref [] in
   let error path message = errors := { path; message } :: !errors in
@@ -96,7 +122,11 @@ let check (config : Config_types.t) =
     (fun image ->
       optional [ "image"; "tag" ]
         (fun path value -> check_image path Image_reference.check_tag value)
-        image.tag)
+        image.tag;
+      optional [ "image"; "max_age" ]
+        (fun path value ->
+          Result.iter_error (error path) (max_age_seconds value))
+        image.max_age)
     config.image;
   let explicit_container_name =
     Option.bind config.container (fun container -> container.name)

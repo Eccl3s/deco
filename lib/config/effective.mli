@@ -5,7 +5,14 @@
 *)
 
 type project = Config_types.project
-type image = { name : string; tag : string }
+
+type image = {
+  name : string;
+  tag : string;
+  max_age : int option;
+      (** Seconds after its build at which the image is stale; [None] when
+          [image.max_age] is ["off"]. *)
+}
 
 type build = {
   context : string;

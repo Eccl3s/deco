@@ -89,16 +89,22 @@ description = "Development environment for my project"
 
 ### `[image]`
 
-Controls the name assigned to the locally built image.
+Controls the name and age limit of the locally built image.
 
 | Key | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `name` | string | no | `<project.name>-dev-image` | Local image repository name. |
 | `tag` | string | no | `"latest"` | Local image tag. |
+| `max_age` | string | no | `"30d"` | Age after which the image is stale, or `"off"`. |
 
-Both values must be valid for Podman. `image.name` must not contain
+`name` and `tag` must be valid for Podman. `image.name` must not contain
 a tag or digest; `image.tag` supplies the tag separately. Deco refers to the
 result as `<image.name>:<image.tag>`.
+
+`image.max_age` is a positive integer without leading zeros followed by `h`
+(hours), `d` (days) or `w` (weeks), such as `"12h"`, `"30d"` or `"2w"`. `"off"`
+sets no limit, so the image is never stale. The age counts from the image's last
+build. Changing `max_age` does not make an existing container incompatible.
 
 Example:
 
@@ -106,6 +112,7 @@ Example:
 [image]
 name = "my-project-dev-image"
 tag = "latest"
+max_age = "30d"
 ```
 
 ### `[build]`
@@ -722,6 +729,7 @@ description = "Example deco toml file"
 [image]
 name = "my-project-dev-image"
 tag = "latest"
+max_age = "30d"
 
 [build]
 context = ".deco/build"

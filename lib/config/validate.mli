@@ -23,3 +23,8 @@ val check : Config_types.t -> (unit, error list) result
     result is always nonempty. *)
 
 val error_to_string : error -> string
+
+val max_age_seconds : string -> (int option, string) result
+(** Parse [image.max_age]: [Ok None] for ["off"], otherwise a positive integer
+    without leading zeros followed by [h], [d] or [w], in seconds. [Error] is
+    the diagnostic message. *)
