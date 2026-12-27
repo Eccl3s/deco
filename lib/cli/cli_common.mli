@@ -79,4 +79,8 @@ val announce_moved : Deco.Remove.moved -> unit
     copy of the project is about to be removed: its kind, name and old root,
     escaped, and that the old root no longer exists. *)
 
+val warn_stale_image : Deco.Config_loader.t -> Deco.Podman.image -> unit
+(** Print the {!Deco.Image_age.warning}, if any, for the project image on
+    stderr. *)
+
 val report_execution_result : (Deco.Exec.outcome, Deco.Exec.error) result -> int

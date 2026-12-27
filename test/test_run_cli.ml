@@ -2,7 +2,8 @@
 
 open Test_support
 
-(* ROOT is replaced with the JSON-quoted project root. Hooks ([exec --]) are
+(* The image is years old, so every empty stderr below also shows that [run]
+   does not warn about it. ROOT is replaced with the JSON-quoted project root. Hooks ([exec --]) are
    logged; the action ([exec --interactive]) runs on the host. *)
 let script =
   {|#!/bin/sh
@@ -13,7 +14,7 @@ case "$1 $2" in
   'image exists') exit 0;;
   'container exists') [ -z "$DECO_TEST_MISSING" ];;
   'container ls') printf '%s' '[{"Id":"cid","Names":["example-dev-container"],"State":"running","Image":"localhost/i:latest","ImageID":"iid","Labels":{"dev.deco.managed":"true","dev.deco.project":"example","dev.deco.project-root":ROOT}}]';;
-  'image inspect') printf '%s' '[{"Id":"iid","Labels":{"dev.deco.managed":"true","dev.deco.project":"example","dev.deco.project-root":ROOT},"Config":{"WorkingDir":"/"}}]';;
+  'image inspect') printf '%s' '[{"Id":"iid","Labels":{"dev.deco.built-at":"2020-01-01T00:00:00Z","dev.deco.managed":"true","dev.deco.project":"example","dev.deco.project-root":ROOT},"Config":{"WorkingDir":"/"}}]';;
   'container inspect') [ -z "$DECO_TEST_MISSING" ] || exit 125; state=running; if [ -n "$DECO_TEST_STOPPED" ] && [ ! -f "$DECO_TEST_LOG.started" ]; then state=exited; fi; printf '%s' '[{"Id":"cid","Image":"iid","State":{"Status":"'"$state"'"},"Config":{"Labels":{"dev.deco.managed":"true","dev.deco.project":"example","dev.deco.project-root":ROOT},"WorkingDir":"/"},"HostConfig":{"UsernsMode":"","Init":true},"Mounts":[]}]';;
   'start --') [ "$3" = cid ] || exit 93; : > "$DECO_TEST_LOG.started";;
   'exec --') printf '%s\n' "$*" >> "$DECO_TEST_LOG"; printf 'hook-output\n'; exit 0;;

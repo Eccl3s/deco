@@ -33,7 +33,7 @@ type progress =
   | Volumes_removed of string list
   | Container_started
 
-let run ?execute ?read_many ?probe ?hook ?warn
+let run ?now ?execute ?read_many ?probe ?hook ?warn
     ?(progress = fun (_ : progress) -> ()) ?(volumes = false)
     ?(root_gone = Ownership.root_gone)
     ?(on_moved = fun (_ : Remove.moved) -> ()) (loaded : Config_loader.t)
@@ -150,14 +150,34 @@ let run ?execute ?read_many ?probe ?hook ?warn
            | Absent -> [])
          removed_volumes)
   in
+  let stale =
+    match image with
+    | Podman.Absent -> false
+    | Present (i : Podman.image) -> (
+        let now = Option.value ~default:Unix.gettimeofday now () in
+        match
+          Image_age.of_labels ~now ~max_age:loaded.effective.image.max_age
+            i.labels
+        with
+        | Built { stale; _ } -> stale
+        | Unknown -> false)
+  in
+  let build =
+    match plan.stale_build with
+    | Some build when stale -> Some build
+    | Some _ | None -> plan.build
+  in
   (* Build first: the old container keeps running, and a failed build leaves
      it unchanged. [image] becomes the image the replacement will use. *)
   let* image =
-    match plan.build with
+    match build with
     | None -> Ok image
     | Some build -> (
         let* () =
-          match execute Process.Inherit build with
+          match
+            execute Process.Inherit
+              (Command_plan.resolve ?now ~image_id:"" ~container_id:"" build)
+          with
           | Error e -> fail (Runtime (e.operation ^ ": " ^ e.message))
           | Ok r when r.status = Unix.WEXITED 0 ->
               record Build_image;
@@ -250,7 +270,7 @@ let run ?execute ?read_many ?probe ?hook ?warn
       Ok ())
   in
   match
-    Assemble.run ?execute:injected ?read_many ?probe ?hook ?warn ~on_ready
+    Assemble.run ?now ?execute:injected ?read_many ?probe ?hook ?warn ~on_ready
       ~root_gone ~on_moved loaded
   with
   | Ok outcome ->

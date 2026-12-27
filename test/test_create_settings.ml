@@ -24,6 +24,15 @@ let load text =
    }
     : Config_loader.t)
 
+(* Changing the age limit must not make a container incompatible. *)
+let max_age () =
+  let digest suffix =
+    Create_settings.of_loaded (load ("project.name='x'\n" ^ suffix))
+  in
+  Alcotest.(check string)
+    "not a create setting" (digest "")
+    (digest "image.max_age='7d'")
+
 let digest () =
   Alcotest.(check string)
     "label name" "dev.deco.create-digest" Create_settings.label;
@@ -841,7 +850,11 @@ let () =
   Alcotest.run "create_settings"
     [
       ( "digest",
-        [ case "digest" digest; case "length prefixes" length_prefixes ] );
+        [
+          case "digest" digest;
+          case "length prefixes" length_prefixes;
+          case "image max_age" max_age;
+        ] );
       ( "container",
         [
           case "security options" security_options;

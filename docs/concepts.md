@@ -95,6 +95,10 @@ its absolute root directory:
 | `dev.deco.project` | the configured `project.name` |
 | `dev.deco.project-root` | the absolute project root |
 
+Images also record when Deco last built them, in `dev.deco.built-at`. Every
+build sets it, even one that reuses all cached layers, so `deco refresh` always
+produces a new image and leaves the previous one untagged.
+
 Containers using the `keep-id` [user mode](configuration.md#user) also
 record the user and group IDs they were created with, in
 `dev.deco.user-identity`. Named volumes get only `dev.deco.managed`: they

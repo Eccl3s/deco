@@ -31,6 +31,10 @@ The container is left running afterwards.
 The `pre_enter` hook runs just before every shell session. If it fails, the
 shell isn't started and `shell` exits with the hook's status.
 
+If the image is older than `image.max_age`, `shell` warns on stderr before the
+shell opens; see
+[Image age](../configuration.md#image-age).
+
 Exiting the shell leaves the container running. `shell` exits with the shell's
 exit status. Environment variables from the host aren't copied in; configure
 them under [`[container]`](../configuration.md#environment-and-secrets).

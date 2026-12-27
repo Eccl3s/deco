@@ -27,9 +27,20 @@ releases may change behaviour.
   symlinked and copied projects and of a renamed parent directory.
 - `deco stop` stops the container left by a moved copy of the project when
   the old location no longer exists, without running hooks in it.
+- Images record when they were last built in the `dev.deco.built-at` label.
+- `deco assemble`, `deco start` and `deco shell` warn when the image was built
+  longer ago than the new `image.max_age` setting, `"30d"` by default, and
+  suggest `deco refresh`. `"off"` disables the warning.
+- `deco info` shows when the image was last built and whether it is stale
+  (`image.built_at` and `image.stale` in JSON).
 
 ### Changed
 
+- `deco refresh` rebuilds an image older than `image.max_age` without the layer
+  cache and with the newest base image, whatever `build.no_cache` and
+  `build.pull` are, so that its packages are updated.
+- Every `deco refresh` that rebuilds the image produces a new image ID, even
+  when all layers are cached, because the build time label changes.
 - Commands that refuse a container or image left by a moved copy of the
   project, such as `deco shell`, print a two-line message naming the old
   location and suggesting `deco assemble`, instead of the label details, when

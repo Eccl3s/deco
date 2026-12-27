@@ -50,6 +50,7 @@ type progress =
   | Container_started  (** The replacement was created and started. *)
 
 val run :
+  ?now:(unit -> float) ->
   ?execute:Assemble.runner ->
   ?read_many:(string list list -> (Process.result, Process.error) result list) ->
   ?probe:(unit -> bool option) ->
@@ -62,11 +63,13 @@ val run :
   Config_loader.t ->
   keep_image:bool ->
   (outcome, error) result
-(** Refresh a successfully loaded project. Before any mutation, check Podman
-    availability, verify ownership of an existing container and image, and with
-    [keep_image] require the image to exist. Then rebuild the image unless
-    [keep_image] (the build inherits the terminal) while the old container keeps
-    running, so a failed build changes no container. Then stop and remove the
+(** Refresh a successfully loaded project. [now] also dates the build, as in
+    {!Assemble.run}. Before any mutation, check Podman availability, verify
+    ownership of an existing container and image, and with [keep_image] require
+    the image to exist. Then rebuild the image unless [keep_image] (the build
+    inherits the terminal) while the old container keeps running, so a failed
+    build changes no container. An image that is stale at [now] is rebuilt with
+    {!Refresh_plan.t.stale_build}, when there is one. Then stop and remove the
     old container (via {!Remove.run}, which runs [pre_stop] with [hook] and
     passes skip warnings to [warn]) and create and start the replacement (via
     {!Assemble.run}, which passes its unprotected Git directory warning to

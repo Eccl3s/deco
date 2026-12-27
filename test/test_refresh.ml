@@ -265,6 +265,86 @@ let running_container () =
   assert (events w = [ Image_rebuilt; removed true; Container_started ]);
   assert (w.build_output = Some Process.Inherit)
 
+(* The rebuilt image records when its build started. *)
+let build_time () =
+  let w = world ~image:old_image () in
+  let builds = ref [] in
+  let run output argv =
+    if List.mem "build" argv then builds := argv :: !builds;
+    execute w output argv
+  in
+  let result =
+    Refresh.run
+      ~now:(fun () -> 1_800_000_000.)
+      ~execute:run
+      ~probe:(fun () -> Some false)
+      loaded ~keep_image:false
+  in
+  assert (Result.is_ok result);
+  match !builds with
+  | [ argv ] -> assert (List.mem "dev.deco.built-at=2027-01-15T08:00:00Z" argv)
+  | _ -> Alcotest.fail "Expected one build"
+
+(* A stale image is rebuilt without the cache and with the newest base image,
+   whatever [build] says; any other image is built as configured. *)
+let stale_image () =
+  let now () = 1_800_000_000. in
+  let built days = Some (Image_age.label_value (now () -. (days *. 86400.))) in
+  let check name ?(config = "") ?(keep_image = false) built expected =
+    let source =
+      Result.get_ok
+        (Config.Decode.from_string ("project.name='example'\n" ^ config))
+    in
+    let effective = Result.get_ok (Config.Resolve.apply source) in
+    let w = world ~image:old_image () in
+    let builds = ref [] in
+    (* The world's image, with the build time label. *)
+    let run output argv =
+      if List.mem "build" argv then builds := argv :: !builds;
+      match (argv, built, execute w output argv) with
+      | ( [ "podman"; _; "image"; "inspect"; _; _ ],
+          Some built,
+          Ok ({ status = Unix.WEXITED 0; _ } as r) ) -> (
+          match Yojson.Basic.from_string r.stdout with
+          | `List [ `Assoc (id :: ("Labels", `Assoc labels) :: rest) ] ->
+              let label = (Image_age.label, `String built) in
+              ok
+                (Yojson.Basic.to_string
+                   (`List
+                      [
+                        `Assoc
+                          (id :: ("Labels", `Assoc (label :: labels)) :: rest);
+                      ]))
+          | _ -> assert false)
+      | _, _, result -> result
+    in
+    let result =
+      Refresh.run ~now ~execute:run
+        ~probe:(fun () -> Some false)
+        { loaded with source; effective }
+        ~keep_image
+    in
+    assert (Result.is_ok result);
+    let flags =
+      List.map
+        (List.filter (fun arg ->
+             arg = "--no-cache" || String.starts_with ~prefix:"--pull" arg))
+        !builds
+    in
+    Alcotest.(check (list (list string))) name expected flags
+  in
+  let cached = [ [ "--pull=missing" ] ] in
+  let uncached = [ [ "--pull=newer"; "--no-cache" ] ] in
+  check "stale" (built 31.) uncached;
+  check "stale, configured limit" ~config:"image.max_age='1d'" (built 2.)
+    uncached;
+  check "stale, one flag configured" ~config:"build.pull=true" (built 31.)
+    uncached;
+  check "fresh" (built 29.) cached;
+  check "no limit" ~config:"image.max_age='off'" (built 1000.) cached;
+  check "unknown age" None cached;
+  check "kept" ~keep_image:true (built 31.) []
+
 (* Stopped container: no stop. *)
 let stopped_container () =
   let w =
@@ -1217,6 +1297,8 @@ let () =
     [
       ( "refresh",
         [
+          case "build time" build_time;
+          case "stale image" stale_image;
           case "running container" running_container;
           case "stopped container" stopped_container;
           case "no container" no_container;

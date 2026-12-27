@@ -16,7 +16,7 @@ type outcome = {
   status : Unix.process_status;
 }
 
-let run ?execute ?read_many ?probe ?hook
+let run ?execute ?read_many ?probe ?hook ?on_image
     ?(before_exec = fun ~container_id:_ -> Ok ()) loaded ~tty command =
   let injected = execute in
   let execute =
@@ -35,7 +35,8 @@ let run ?execute ?read_many ?probe ?hook
     | Error e -> Error { cause = Planning e; started = false }
   in
   let* { Start.environment; started } =
-    Start.run ~run:(execute Process.Capture) ?read_many ?probe ?hook loaded
+    Start.run ~run:(execute Process.Capture) ?read_many ?probe ?hook ?on_image
+      loaded
   in
   let container_id = environment.container.id in
   let argv =

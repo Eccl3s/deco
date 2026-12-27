@@ -7,12 +7,20 @@ type argument =
           environment-variable values. *)
   | Image_id
   | Container_id
+  | Built_at
+      (** The [--label] value recording the build time ({!Image_age.label});
+          previews show [<build-time>] for the time. *)
 
 val resolve :
-  image_id:string -> container_id:string -> argument list -> string list
-
-(* Substitute inspected resource IDs into a command template; a {!Redacted}
-   argument contributes its actual value. *)
+  ?now:(unit -> float) ->
+  image_id:string ->
+  container_id:string ->
+  argument list ->
+  string list
+(** Substitute inspected resource IDs, and for {!Built_at} the current time,
+    into a command template; a {!Redacted} argument contributes its actual
+    value. [now] (default [Unix.gettimeofday]) is read during the call, so
+    resolve a build command just before running it. *)
 
 val value : argument -> string option
 (** The value a {!Literal} or {!Redacted} argument passes to the command

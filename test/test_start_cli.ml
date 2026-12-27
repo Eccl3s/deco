@@ -3,11 +3,11 @@ open Test_support
 (* Fake Podman for one scenario. [project] is the container's project label,
    [label_root] its project-root label (default [root]), [image_root] the
    image's (default [root]), [init] its init
-   setting, [before] its state until [marker] exists, [after] its state once
+   setting, [built_at] the image's build time label (default none), [before] its state until [marker] exists, [after] its state once
    it does, and [start] the shell action for podman start. *)
 let script ~root ~marker ?(project = "example") ?label_root ?image_root
-    ?(init = true) ?(missing = false) ?(hook = "exit 96") ~before ~after ~start
-    () =
+    ?(init = true) ?(missing = false) ?(hook = "exit 96") ?built_at ~before
+    ~after ~start () =
   let labels ?(root = root) project =
     Printf.sprintf
       {|{"dev.deco.managed":"true","dev.deco.project":"%s","dev.deco.project-root":%s}|}
@@ -22,8 +22,19 @@ let script ~root ~marker ?(project = "example") ?label_root ?image_root
       init
   in
   let image =
+    let labels =
+      match Yojson.Basic.from_string (labels ?root:image_root "example") with
+      | `Assoc labels ->
+          `Assoc
+            (labels
+            @ Option.to_list
+                (Option.map
+                   (fun t -> ("dev.deco.built-at", `String t))
+                   built_at))
+      | _ -> assert false
+    in
     Printf.sprintf {|[{"Id":"iid","Labels":%s,"Config":{"WorkingDir":"/"}}]|}
-      (labels ?root:image_root "example")
+      (Yojson.Basic.to_string labels)
   in
   String.concat "\n"
     [
@@ -324,6 +335,48 @@ let post_start () =
         err;
       assert (not (contains (calls ()) "stop")))
 
+(* The build time label of an image built DAYS ago. *)
+let ago days =
+  let t = Unix.gmtime (Unix.gettimeofday () -. (days *. 86400.)) in
+  Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900)
+    (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec
+
+(* An image older than image.max_age is reported on stderr, before any hook
+   and whether or not the container was running; nothing else changes. *)
+let stale_image () =
+  let start ?(text = "[project]\nname='example'\n") ?built_at before =
+    trusted ~text ();
+    (try Unix.unlink marker with Unix.Unix_error _ -> ());
+    write fake
+      (script ~root:temp ~marker ?built_at ~before ~after:"running" ~start:touch
+         ~hook:"echo hook-output; exit 0" ());
+    run ~path:(temp ^ "/fake:/usr/bin:/bin") [ "start" ] 0
+  in
+  let limit age =
+    "[project]\nname='example'\n[image]\nmax_age='" ^ age ^ "'\n"
+  in
+  let warning =
+    "deco: warning: image built 31 days ago; run 'deco refresh' to rebuild it\n"
+  in
+  let old = ago 31.5 in
+  let out, err = start ~built_at:old "running" in
+  Alcotest.(check string) "out" "Already running: example-dev-container\n" out;
+  Alcotest.(check string) "running" warning err;
+  let out, err = start ~text:hooked ~built_at:old "exited" in
+  Alcotest.(check string) "out" "Started example-dev-container\n" out;
+  Alcotest.(check string) "stopped" (warning ^ "hook-output\n") err;
+  let quiet name ?text ?built_at () =
+    Alcotest.(check string) name "" (snd (start ?text ?built_at "running"))
+  in
+  quiet "within the default limit" ~built_at:(ago 29.5) ();
+  quiet "within a longer limit" ~text:(limit "5w") ~built_at:old ();
+  quiet "off" ~text:(limit "off") ~built_at:old ();
+  quiet "no label" ();
+  Alcotest.(check string)
+    "past a shorter limit"
+    "deco: warning: image built 1 day ago; run 'deco refresh' to rebuild it\n"
+    (snd (start ~text:(limit "12h") ~built_at:(ago 1.5) "running"))
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run
@@ -332,6 +385,7 @@ let () =
     [
       ( "start",
         [
+          case "stale image" stale_image;
           case "trust required" requires_trust;
           case "usage errors" usage_errors;
           case "dry runs" dry_runs;

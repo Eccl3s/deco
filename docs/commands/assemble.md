@@ -35,6 +35,9 @@ changed; use [`deco refresh`](refresh.md) for that. An existing container
 whose settings no longer match the configuration is refused with exit code 4;
 see [Create-time settings](../concepts.md#create-time-settings).
 
+If the image is older than `image.max_age`, `assemble` warns on stderr; see
+[Image age](../configuration.md#image-age).
+
 Before building or creating anything, `assemble` also checks host state that
 `validate` doesn't: that the configured Podman secrets and mount images exist,
 that named volumes aren't owned by something else, and that Podman can apply

@@ -19,6 +19,7 @@ val run :
   ?read_many:(string list list -> (Process.result, Process.error) result list) ->
   ?probe:(unit -> bool option) ->
   ?hook:Hook.runner ->
+  ?on_image:(Podman.image -> unit) ->
   Config_loader.t ->
   (outcome, error) result
 (** Require an existing owned, compatible environment in a supported state (see
@@ -27,7 +28,8 @@ val run :
     unchanged container and image IDs and a running state, then run the
     [post_start] hook with [hook] (see {!Hook.run}), preceded by [post_create]
     when the container had never been started. An already running container runs
-    no hook. Initial reads are batched with [read_many], which defaults to
-    concurrent reads unless only [run] is injected. [probe] supplies local
-    SELinux status. No printing, exit mapping, or signal handling; callers may
-    supply a signal-aware runner. *)
+    no hook. [on_image] is called once with the verified image when the
+    container is known to be running, before any hook. Initial reads are batched
+    with [read_many], which defaults to concurrent reads unless only [run] is
+    injected. [probe] supplies local SELinux status. No printing, exit mapping,
+    or signal handling; callers may supply a signal-aware runner. *)

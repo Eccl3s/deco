@@ -4,7 +4,13 @@ type t = private {
   keep_image : bool;
   stop : Command_plan.argument list;
   remove_container : Command_plan.argument list;
-  build : string list option;  (** [None] when keeping the image. *)
+  build : Command_plan.argument list option;
+      (** [None] when keeping the image. *)
+  stale_build : Command_plan.argument list option;
+      (** {!Assemble_plan.t.uncached_build}, run instead of [build] when the
+          existing image is stale: a cached build would make the image new
+          without updating its packages. [None] when keeping the image, when
+          [image.max_age] is off, or when [build] already does the same. *)
   create : Command_plan.argument list;
   start : Command_plan.argument list;
   secrets : string list;

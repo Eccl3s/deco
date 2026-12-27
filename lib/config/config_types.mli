@@ -72,8 +72,10 @@ type image = {
   name : string option;
       (** Image repository name; default [<project.name>-dev-image]. *)
   tag : string option;  (** Image tag; default ["latest"]. *)
+  max_age : string option;
+      (** Age after which the image is stale, as written; default ["30d"]. *)
 }
-(** The [[image]] table: name of the locally built image. *)
+(** The [[image]] table: name and age limit of the locally built image. *)
 
 type build = {
   context : string option;

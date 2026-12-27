@@ -24,6 +24,7 @@ let execute selection dry_run =
                  Deco.Process.run ~output ~forward_signals:true argv)
                ~read_many:(fun commands ->
                  Deco.Process.run_many ~forward_signals:true commands)
+               ~on_image:(Cli_common.warn_stale_image loaded)
                loaded ~tty)
 
 let command =

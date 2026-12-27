@@ -360,6 +360,50 @@ let namespaces () =
         "user" );
     ]
 
+let max_age () =
+  let seconds = Alcotest.(result (option int) string) in
+  let check value expected =
+    Alcotest.check seconds value expected
+      (Config.Validate.max_age_seconds value);
+    let c = config (Printf.sprintf "image.max_age='%s'" value) in
+    match expected with
+    | Ok _ -> valid c
+    | Error message ->
+        assert (errors c = [ { path = [ "image"; "max_age" ]; message } ])
+  in
+  check "off" (Ok None);
+  check "1h" (Ok (Some 3600));
+  check "30d" (Ok (Some 2_592_000));
+  check "2w" (Ok (Some 1_209_600));
+  let expected =
+    Error
+      "Expected \"off\" or an age: a positive integer without leading zeros \
+       and an h, d or w suffix, such as \"30d\""
+  in
+  List.iter
+    (fun value -> check value expected)
+    [
+      "";
+      "d";
+      "7";
+      "0d";
+      "07d";
+      "-7d";
+      "+7d";
+      "7D";
+      "7m";
+      "7 d";
+      " 7d";
+      "1.5d";
+      "1_0d";
+      "0x1d";
+      "1d12h";
+      "OFF";
+      "never";
+    ];
+  check "99999999999999999999d" (Error "Age is too large");
+  check (string_of_int max_int ^ "h") (Error "Age is too large")
+
 (* Resource limits: cpus is a positive finite number; sizes are positive
    integers without leading zeros and an optional b, k, m or g suffix;
    memory_swap is -1 or at least memory and requires it; pids is positive. *)
@@ -591,6 +635,7 @@ let () =
         [
           case "project and derived names" name_lengths;
           case "image names" image_names;
+          case "image max_age" max_age;
           case "action names" action_names;
         ] );
       ( "container",

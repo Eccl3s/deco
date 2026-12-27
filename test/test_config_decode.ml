@@ -68,6 +68,11 @@ let tables_and_rejections () =
   in
   assert ((Option.get c.build).pull = Some false);
   assert ((Option.get c.user).uid = Some Config.Host);
+  let max_age =
+    (Option.get (ok "project.name='x'\nimage.max_age='7d'").image).max_age
+  in
+  Alcotest.(check (option string)) "image.max_age" (Some "7d") max_age;
+  ignore (bad "project.name='x'\nimage.max_age=7");
   (* TOML 1.1: inline tables may span lines and end with a comma. *)
   let c =
     ok

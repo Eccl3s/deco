@@ -31,6 +31,10 @@ type image = {
   exists : bool option;  (** [None] when Podman is unavailable. *)
   created : float option;
       (** Seconds since the epoch; [None] when absent or unparseable. *)
+  age : Image_age.t;
+      (** When Deco last built the image and whether it is stale, whoever owns
+          it; [Unknown] also when the image does not exist or Podman is
+          unavailable. *)
   owned : bool option;
       (** Whether the project's ownership labels are present; [None] when the
           image does not exist or Podman is unavailable. *)
@@ -206,6 +210,7 @@ val state_of_podman : string -> string
     is [unknown]. *)
 
 val collect :
+  ?now:(unit -> float) ->
   ?run:Podman.runner ->
   ?read_many:(string list list -> (Process.result, Process.error) result list) ->
   ?probe:(unit -> bool option) ->
@@ -222,7 +227,8 @@ val collect :
     {!Trust.check} result computed by the caller, so collecting reads nothing
     but Podman, except that [root_gone] (default {!Ownership.root_gone}) checks
     the old root of a resource left by a moved copy of the project; [None]
-    reports the trust state as unknown. *)
+    reports the trust state as unknown. [now] (default [Unix.gettimeofday])
+    decides whether the image is stale. *)
 
 val render_json : report -> string
 (** The spec's JSON shape, followed by one newline. Every field is present:

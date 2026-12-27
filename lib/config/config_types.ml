@@ -4,7 +4,12 @@ type relabel = Shared | Private | No_relabel
 type network_mode = Bridge | Host_network | Pasta
 type protocol = Tcp | Udp
 type project = { name : string; description : string option }
-type image = { name : string option; tag : string option }
+
+type image = {
+  name : string option;
+  tag : string option;
+  max_age : string option;
+}
 
 type build = {
   context : string option;

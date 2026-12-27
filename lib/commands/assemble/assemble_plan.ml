@@ -14,6 +14,7 @@ type argument = Command_plan.argument =
   | Redacted of { shown : string; actual : string }
   | Image_id
   | Container_id
+  | Built_at
 
 type step = {
   operation : operation;
@@ -24,7 +25,8 @@ type step = {
 type t = {
   image_name : string;
   container_name : string;
-  build : string list;
+  build : argument list;
+  uncached_build : argument list;
   create : argument list;
   steps : step list;
   secrets : string list;
@@ -145,7 +147,7 @@ let render t =
              List.exists
                (function
                  | Literal arg -> String.starts_with ~prefix:"--cap-add=" arg
-                 | Redacted _ | Image_id | Container_id -> false)
+                 | Redacted _ | Image_id | Container_id | Built_at -> false)
                (command Create)
            then
              ", after checking that the image's "
@@ -170,7 +172,7 @@ let render t =
        "An already running container runs no hook. A failed hook leaves the \
         container running.\n\n"
      else "")
-  ^ "<image-id> is resolved when assembling the environment.\n"
+  ^ "<image-id> and <build-time> are resolved when assembling the environment.\n"
 
 let unprotected_git (loaded : Config_loader.t) =
   match loaded.host_paths.git_protection with
@@ -215,27 +217,31 @@ let make (loaded : Config_loader.t) =
     |> Option.map Ownership.identity_label
     |> Option.to_list
   in
-  let build =
-    [
-      "podman";
-      "--remote=false";
-      "build";
-      "--file";
-      paths.containerfile;
-      "--tag";
-      image;
-      (if c.build.pull then "--pull=newer" else "--pull=missing");
-    ]
-    @ (if c.build.no_cache then [ "--no-cache" ] else [])
-    @ (match c.build.target with
-      | None -> []
-      | Some target -> [ "--target"; target ])
-    @ label_args labels
-    @ List.concat_map
-        (fun (k, v) -> [ "--build-arg"; k ^ "=" ^ v ])
-        (List.sort compare (c.build.args @ user_build))
-    @ [ "--"; paths.build_context ]
+  let build_command ~pull ~no_cache =
+    literals
+      ([
+         "podman";
+         "--remote=false";
+         "build";
+         "--file";
+         paths.containerfile;
+         "--tag";
+         image;
+         (if pull then "--pull=newer" else "--pull=missing");
+       ]
+      @ (if no_cache then [ "--no-cache" ] else [])
+      @ (match c.build.target with
+        | None -> []
+        | Some target -> [ "--target"; target ])
+      @ label_args labels)
+    @ [ Literal "--label"; Built_at ]
+    @ literals
+        (List.concat_map
+           (fun (k, v) -> [ "--build-arg"; k ^ "=" ^ v ])
+           (List.sort compare (c.build.args @ user_build))
+        @ [ "--"; paths.build_context ])
   in
+  let build = build_command ~pull:c.build.pull ~no_cache:c.build.no_cache in
   let mount =
     match (c.mounts.workspace, paths.workspace_source) with
     | None, None -> Ok []
@@ -382,7 +388,7 @@ let make (loaded : Config_loader.t) =
             ~condition:
               ("After ownership and compatibility checks pass, if image "
              ^ quote image ^ " is missing")
-            (literals build);
+            build;
           step ~condition:"After building the missing image"
             (literals (Podman_command.inspect "image" image));
           step
@@ -430,6 +436,7 @@ let make (loaded : Config_loader.t) =
             image_name = image;
             container_name = c.container.name;
             build;
+            uncached_build = build_command ~pull:true ~no_cache:true;
             create;
             steps;
             secrets =

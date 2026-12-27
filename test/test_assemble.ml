@@ -743,7 +743,13 @@ module Scripted = struct
       (Podman_command.inspect "container" "example-dev-container")
       (response (container ~state ~image_id ~labels ()))
 
-  let build r = (Process.Inherit, plan.build, r)
+  (* The clock the runs below use, for the build time label. *)
+  let now () = 1_800_000_000.
+
+  let build r =
+    ( Process.Inherit,
+      Assemble_plan.resolve ~now ~image_id:"" ~container_id:"" plan.build,
+      r )
 
   let create r =
     read (Assemble_plan.resolve ~image_id:"iid" ~container_id:"" plan.create) r
@@ -791,7 +797,9 @@ module Scripted = struct
           r
       | [] -> failwith ("Unexpected command: " ^ String.concat " " argv)
     in
-    let result = Assemble.run ~execute ~root_gone:(fun _ -> false) loaded in
+    let result =
+      Assemble.run ~now ~execute ~root_gone:(fun _ -> false) loaded
+    in
     assert (!pending = []);
     result
 
@@ -1090,7 +1098,8 @@ module Scripted = struct
     let planned =
       List.map
         (fun (step : Assemble_plan.step) ->
-          Assemble_plan.resolve ~image_id:"iid" ~container_id:id step.command)
+          Assemble_plan.resolve ~now ~image_id:"iid" ~container_id:id
+            step.command)
         plan.steps
     in
     assert (ran = planned)

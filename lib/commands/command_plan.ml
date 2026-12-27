@@ -3,19 +3,21 @@ type argument =
   | Redacted of { shown : string; actual : string }
   | Image_id
   | Container_id
+  | Built_at
 
-let resolve ~image_id ~container_id command =
+let resolve ?(now = Unix.gettimeofday) ~image_id ~container_id command =
   List.map
     (function
       | Literal s -> s
       | Redacted { actual; _ } -> actual
       | Image_id -> image_id
-      | Container_id -> container_id)
+      | Container_id -> container_id
+      | Built_at -> Image_age.label ^ "=" ^ Image_age.label_value (now ()))
     command
 
 let value = function
   | Literal s | Redacted { actual = s; _ } -> Some s
-  | Image_id | Container_id -> None
+  | Image_id | Container_id | Built_at -> None
 
 let contains_nul command =
   List.exists
@@ -46,7 +48,7 @@ let escape_literals command =
       | Literal s -> Literal (Terminal_text.escape s)
       | Redacted { shown; actual } ->
           Redacted { shown = Terminal_text.escape shown; actual }
-      | (Image_id | Container_id) as placeholder -> placeholder)
+      | (Image_id | Container_id | Built_at) as placeholder -> placeholder)
     command
 
 let render_command command =
@@ -55,7 +57,8 @@ let render_command command =
        (function
          | Literal s | Redacted { shown = s; _ } -> quote s
          | Image_id -> "'<image-id>'"
-         | Container_id -> "'<container-id>'")
+         | Container_id -> "'<container-id>'"
+         | Built_at -> quote (Image_age.label ^ "=<build-time>"))
        command)
 
 let render_multiline command =

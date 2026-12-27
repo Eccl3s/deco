@@ -16,6 +16,7 @@ type argument = Command_plan.argument =
   | Redacted of { shown : string; actual : string }
   | Image_id
   | Container_id
+  | Built_at
 
 type step = {
   operation : operation;
@@ -26,7 +27,11 @@ type step = {
 type t = private {
   image_name : string;
   container_name : string;
-  build : string list;
+  build : argument list;
+  uncached_build : argument list;
+      (** [build] with [--no-cache] and [--pull=newer] whatever [[build]]
+          configures, so that packages are updated; [refresh] uses it for a
+          stale image. *)
   create : argument list;
   steps : step list;
   secrets : string list;
@@ -68,9 +73,13 @@ val unprotected_git : Config_loader.t -> string option
     for the terminal. *)
 
 val resolve :
-  image_id:string -> container_id:string -> argument list -> string list
+  ?now:(unit -> float) ->
+  image_id:string ->
+  container_id:string ->
+  argument list ->
+  string list
+(** {!Command_plan.resolve}. *)
 
-(* Substitute inspected resource IDs into a command template. *)
 val render_command : argument list -> string
 
 (* POSIX shell representation; symbolic IDs are explicitly marked placeholders. *)

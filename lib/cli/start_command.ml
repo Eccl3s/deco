@@ -17,6 +17,7 @@ let execute selection dry_run =
             ~read_many:(fun commands ->
               Deco.Process.run_many ~forward_signals:true commands)
             ~run:(fun argv -> Deco.Process.run ~forward_signals:true argv)
+            ~on_image:(Cli_common.warn_stale_image loaded)
             loaded
         with
         | Ok outcome ->

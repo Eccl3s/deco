@@ -139,6 +139,28 @@ these labels:
 | `dev.deco.project-root` | Canonical absolute project-root path |
 | `dev.deco.user-identity` | `uid:<resolved uid>,gid:<resolved gid>` when `[user]` uses `keep-id` |
 
+Images also receive `dev.deco.built-at`, the time the build started, in UTC
+RFC 3339 format with second precision, such as `2026-11-11T09:14:02Z`. `assemble`
+and `refresh` set it on every build, including one served entirely from cached
+layers, so every build produces a new image ID. It records when the image was last
+built, not when its packages were last updated. The image's age is measured from
+this label, not from Podman's `Created`, which a cached rebuild may keep. The age
+is unknown when the label is missing, duplicated, malformed or in the future. An
+image is *stale* when its age is known and more than `image.max_age`. Podman copies
+image labels to containers; Deco ignores the label there. Dry runs show the time
+as `<build-time>`.
+
+When the image is stale, `assemble`, `start` and `shell` write a warning to
+stderr once the container is running, before any hook and before the shell:
+
+```text
+deco: warning: image built 45 days ago; run 'deco refresh' to rebuild it
+```
+
+They warn whether or not the container was already running, and the exit status
+does not change. Other commands, including `exec`, `run` and `refresh`, and all
+dry runs do not warn.
+
 Named volumes created by Deco receive only the `dev.deco.managed` label. A
 named volume belongs to no project or root: several projects may configure
 the same volume, for example to share a package cache, and a project keeps its
@@ -513,6 +535,14 @@ The image is rebuilt before the existing container is stopped. A container
 remains tied to the image it was created from, so the old container keeps
 running during the build, and a failed build leaves it unchanged.
 
+When the existing image is stale ([Resource ownership](#resource-ownership)),
+the rebuild uses `--no-cache` and `--pull=newer` whatever `build.no_cache` and
+`build.pull` are. A build from cached layers would give the image a new build
+time, and so end the stale image warning, without updating any package. An image
+that is not stale or whose age is unknown is rebuilt as configured. The dry run
+does not query Podman, so it shows the configured build and says what changes for
+a stale image.
+
 If no project container exists, `refresh` skips the stop and removal steps and
 creates one. With `--keep-image`, a missing image is a resource-state error.
 If a container with the configured name appears after the old container has
@@ -688,6 +718,8 @@ JSON output has this shape:
     "id": "<full image ID>",
     "exists": true,
     "created": "2026-11-11T09:14:02Z",
+    "built_at": "2026-11-11T09:14:02Z",
+    "stale": false,
     "owned": true,
     "moved_from": null
   },
@@ -792,10 +824,20 @@ Image and container fields:
   determined.
 - `created` is the resource's creation time as reported by Podman, in UTC
   RFC 3339 format with second precision, or `null` when the resource does not
-  exist. For the image this is when it was built; for the container it is when
-  it was created, which changes whenever the container is recreated, for
+  exist. For the image a cached rebuild may keep it, so `built_at` says when it
+  was last built; for the container it is when it was created, which changes whenever the container is recreated, for
   example by `refresh`. Deco reports timestamps rather than ages so JSON output
-  does not change between runs; human output shows both.
+  does not change between runs; human output shows both. The one exception is
+  `image.stale`, which changes when the image passes its age limit.
+- `image.built_at` is the time in the image's `dev.deco.built-at` label, in the
+  same format, and `image.stale` is whether the image is stale, both as defined
+  in Resource ownership and whoever owns the image. `stale` is `false` when
+  `image.max_age` is `"off"`. Both are `null` when the age is unknown, the image
+  does not exist, or Podman is unavailable. In human output, `Built` shows the
+  time and age, followed by `, stale` when the image is stale, and then by
+  `; run deco refresh` only when the project owns the image, because `refresh`
+  may refuse any other.
+  `info` does not write the stale image warning.
 - `owned` is `true` when the resource carries this project's ownership labels
   as defined in Resource ownership, `false` when it exists without them, and
   `null` when it does not exist or Podman is unavailable.

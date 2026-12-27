@@ -2,6 +2,11 @@ open Deco
 
 let get = function Ok x -> x | Error e -> failwith e
 
+let build (plan : Assemble_plan.t) =
+  Assemble_plan.resolve
+    ~now:(fun () -> 0.)
+    ~image_id:"" ~container_id:"" plan.build
+
 let default_plan () =
   let source =
     Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
@@ -34,7 +39,9 @@ let default_plan () =
   assert (
     (List.hd plan.steps).command
     = List.map (fun s -> Assemble_plan.Literal s) Podman_command.version);
-  assert (List.mem "--pull=missing" plan.build);
+  assert (List.mem "--pull=missing" (build plan));
+  assert (List.mem "dev.deco.built-at=1970-01-01T00:00:00Z" (build plan));
+  assert (not (List.mem Assemble_plan.Built_at plan.create));
   let create =
     Assemble_plan.resolve ~image_id:"sha256:abc" ~container_id:"cid" plan.create
   in
@@ -67,7 +74,7 @@ let default_plan () =
     not
       (List.exists
          (fun arg -> String.starts_with ~prefix:"USER_" arg)
-         root.build));
+         (build root)));
   assert (
     List.mem (Assemble_plan.Literal "0:0") root.create
     && List.mem (Assemble_plan.Literal "--user") root.create);
@@ -80,7 +87,7 @@ let default_plan () =
            | _ -> false)
          root.create));
   let plan = get (Assemble_plan.make loaded) in
-  assert (List.mem "USER_UID=1000" plan.build);
+  assert (List.mem "USER_UID=1000" (build plan));
   assert (
     List.mem (Assemble_plan.Literal "--userns=keep-id:uid=1000,gid=1001")
       plan.create);
@@ -167,16 +174,16 @@ let default_plan () =
     in
     loop xs
   in
-  assert (List.mem "--pull=newer" custom_plan.build);
-  assert (List.mem "--no-cache" custom_plan.build);
-  assert (has_pair "--target" "development" custom_plan.build);
+  assert (List.mem "--pull=newer" (build custom_plan));
+  assert (List.mem "--no-cache" (build custom_plan));
+  assert (has_pair "--target" "development" (build custom_plan));
   let create =
     Assemble_plan.resolve ~image_id:"iid" ~container_id:"cid" custom_plan.create
   in
   assert (has_pair "--workdir" "/work" create);
   List.iter
     (fun label ->
-      assert (has_pair "--label" label custom_plan.build);
+      assert (has_pair "--label" label (build custom_plan));
       assert (has_pair "--label" label create))
     [
       "dev.deco.managed=true";
@@ -187,7 +194,7 @@ let default_plan () =
   assert (
     not
       (has_pair "--label" "dev.deco.user-identity=uid:1000,gid:1001"
-         custom_plan.build));
+         (build custom_plan)));
   assert (
     Assemble_plan.make
       {
@@ -227,6 +234,8 @@ let default_plan () =
         Literal "--file";
         Literal "/some path/Containerfile";
         Literal "--no-cache";
+        Literal "--label";
+        Built_at;
         Literal "--";
         Literal "/context";
       ]
@@ -236,6 +245,7 @@ let default_plan () =
           "    podman --remote=false build";
           "--file '/some path/Containerfile'";
           "--no-cache";
+          "--label 'dev.deco.built-at=<build-time>'";
           "-- /context";
         ]);
   let rendered = Assemble_plan.render custom_plan in
@@ -256,7 +266,8 @@ let default_plan () =
       "4. Start example-dev-container if needed.";
       "'<image-id>'";
       "'VALUE=hello world'";
-      "<image-id> is resolved when assembling the environment.";
+      "<image-id> and <build-time> are resolved when assembling the \
+       environment.";
     ];
   List.iter
     (fun text -> assert (not (contains text)))
@@ -329,7 +340,8 @@ let hooks () =
   assert (not (contains plain "hook"));
   assert (
     contains plain
-      "4. Start example-dev-container if needed.\n\n<image-id> is resolved");
+      "4. Start example-dev-container if needed.\n\n\
+       <image-id> and <build-time> are resolved");
   let both =
     render
       "project.name='example'\n\
@@ -392,7 +404,7 @@ let shell_label () =
   assert (List.mem "dev.deco.shell=/bin/zsh" (pairs plan.create));
   (* The image is not labelled with the shell. *)
   assert (
-    not (List.exists (String.starts_with ~prefix:"dev.deco.shell") plan.build));
+    not (List.exists (String.starts_with ~prefix:"dev.deco.shell") (build plan)));
   (* The container records its create-settings digest; the image does not. *)
   assert (
     List.mem
@@ -402,7 +414,7 @@ let shell_label () =
     not
       (List.exists
          (String.starts_with ~prefix:"dev.deco.create-digest")
-         plan.build))
+         (build plan)))
 
 (* Container security options become create flags in configured order, after
    the user flags and before the workdir; defaults add nothing. *)
@@ -484,7 +496,7 @@ let security_options () =
     go 0 create
   in
   assert (index "--security-opt=label=disable" < index "--workdir");
-  assert (flagged plan.build = []);
+  assert (flagged (build plan) = []);
   (* The digest label records the settings. *)
   assert (
     List.mem

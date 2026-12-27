@@ -54,7 +54,16 @@ let container ?(owner = "example") () =
     (Yojson.Basic.to_string (`String owner))
     (Yojson.Basic.to_string (`String temp))
 
-let script c =
+(* [image], built long ago. *)
+let old_image =
+  match Yojson.Basic.from_string image with
+  | `List [ `Assoc (id :: ("Labels", `Assoc labels) :: rest) ] ->
+      let built = ("dev.deco.built-at", `String "2020-01-01T00:00:00Z") in
+      Yojson.Basic.to_string
+        (`List [ `Assoc (id :: ("Labels", `Assoc (built :: labels)) :: rest) ])
+  | _ -> assert false
+
+let script ?(image = image) c =
   write fake
     ("#!/bin/sh\n\
       shift\n\
@@ -79,7 +88,7 @@ let body state =
            ])
   | _ -> assert false
 
-let creation ?(hook_status = 0) fail =
+let creation ?(image = image) ?(hook_status = 0) fail =
   write fake
     ("#!/bin/sh\nshift\ncase \"$1 $2\" in\n'image inspect') printf '%s' '"
    ^ image
@@ -287,6 +296,31 @@ let hooks_after_creation () =
   Alcotest.(check (list string))
     "hooks before the failure" [ "created" ] (hooks ())
 
+(* A stale image is reported on stderr, whether the container is created or
+   already running, after the outcome and before any hook's output. *)
+let stale_image () =
+  let check name expected err =
+    match String.split_on_char '\n' err with
+    | warning :: rest ->
+        assert (
+          String.starts_with ~prefix:"deco: warning: image built " warning
+          && String.ends_with
+               ~suffix:" days ago; run 'deco refresh' to rebuild it" warning);
+        Alcotest.(check string) name expected (String.concat "\n" rest)
+    | [] -> assert false
+  in
+  trusted ~text:hooked ();
+  creation ~image:old_image false;
+  let out, err = run [ "assemble" ] 0 in
+  Alcotest.(check string)
+    "out" "Created and started example-dev-container\n" out;
+  check "created" "hook-output\nhook-output\n" err;
+  let out, err = run [ "assemble" ] 0 in
+  Alcotest.(check string) "out" "Already running: example-dev-container\n" out;
+  check "running" "" err;
+  let _, err = run [ "assemble"; "-d" ] 0 in
+  Alcotest.(check string) "dry run" "" err
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run
@@ -300,6 +334,7 @@ let () =
         ] );
       ( "assemble",
         [
+          case "stale image" stale_image;
           case "help and dry run" help_and_dry_run;
           case "Podman unavailable" podman_unavailable;
           case "invalid configuration" invalid_configuration;
