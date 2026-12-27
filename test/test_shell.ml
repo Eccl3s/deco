@@ -2,7 +2,7 @@ open Deco
 
 let get = function Ok x -> x | Error e -> failwith e
 
-let () =
+let enter () =
   let source =
     Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
   in
@@ -174,7 +174,8 @@ let () =
           assert (error.Exec.started = !started);
           match (failure, error.cause) with
           | "missing", Exec.Conflict message ->
-              assert (message = "Container is missing; run deco assemble")
+              Alcotest.(check string)
+                "message" "Container is missing; run deco assemble" message
           | ("owner" | "compatibility"), Exec.Conflict _ -> ()
           | ("start" | "verify" | "launch"), Exec.Runtime _ -> ()
           | _ -> assert false))
@@ -271,3 +272,7 @@ let () =
       ("running", Unix.WEXITED 9);
       ("exited", Unix.WEXITED 9);
     ]
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "shell" [ ("shell", [ case "enter the shell" enter ]) ]

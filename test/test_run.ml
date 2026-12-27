@@ -1,6 +1,6 @@
 open Deco
 
-let () =
+let run_action () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -140,3 +140,7 @@ let () =
   assert (
     Run.run ~execute loaded ~tty:false "nope"
     = Error (Run.Unknown_action "nope"))
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "run" [ ("run", [ case "run an action" run_action ]) ]

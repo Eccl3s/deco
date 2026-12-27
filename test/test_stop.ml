@@ -2,91 +2,100 @@ open Deco
 
 let get = function Ok x -> x | Error e -> failwith e
 
-let () =
-  let source =
-    Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
+(* Fixture: a loaded project, container inspection output, and a stop run
+  against a scripted Podman: each command must come in order with its answer. *)
+let source =
+  Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
+
+let effective = Result.get_ok (Config.Resolve.apply source)
+
+let loaded : Config_loader.t =
+  {
+    ignored_paths = [];
+    contents = "";
+    project = { root = "/project"; config_path = "/project/.deco/config.toml" };
+    source;
+    effective;
+    host_paths =
+      {
+        build_context = "/project/.deco/build";
+        containerfile = "/project/.deco/build/Containerfile";
+        workspace_source = None;
+        env_files = [];
+        protected = [];
+        deco_protection = Not_applicable;
+        git_protection = Not_applicable;
+        volume_sources = [];
+      };
+    identity = User_identity.Image;
+  }
+
+let response ?(status = Unix.WEXITED 0) stdout =
+  Ok { Process.status; stdout; stderr = "" }
+
+let labels =
+  [
+    ("dev.deco.managed", `String "true");
+    ("dev.deco.project", `String "example");
+    ("dev.deco.project-root", `String "/project");
+  ]
+
+let container ?(id = "cid") ?(labels = labels) state =
+  Yojson.Basic.to_string
+    (`List
+       [
+         `Assoc
+           [
+             ("Id", `String id);
+             ("Image", `String "missing-image");
+             ("State", `Assoc [ ("Status", `String state) ]);
+             ("Config", `Assoc [ ("Labels", `Assoc labels) ]);
+             ("HostConfig", `Assoc [ ("UsernsMode", `String "") ]);
+             ("Mounts", `List []);
+           ];
+       ])
+
+let inspect target = Podman_command.inspect "container" target
+let initial = inspect "example-dev-container"
+let version = (Podman_command.version, response "")
+
+(* No old root is gone unless a test says so. *)
+let run ?(batch = false) ?(root_gone = fun _ -> false) script =
+  let remaining = ref script in
+  let read argv =
+    match !remaining with
+    | (expected, result) :: rest ->
+        assert (argv = expected);
+        remaining := rest;
+        result
+    | [] -> failwith "Unexpected operation"
   in
-  let effective = Result.get_ok (Config.Resolve.apply source) in
-  let loaded : Config_loader.t =
-    {
-      ignored_paths = [];
-      contents = "";
-      project =
-        { root = "/project"; config_path = "/project/.deco/config.toml" };
-      source;
-      effective;
-      host_paths =
-        {
-          build_context = "/project/.deco/build";
-          containerfile = "/project/.deco/build/Containerfile";
-          workspace_source = None;
-          env_files = [];
-          protected = [];
-          deco_protection = Not_applicable;
-          git_protection = Not_applicable;
-          volume_sources = [];
-        };
-      identity = User_identity.Image;
-    }
+  let read_many commands =
+    assert (commands = [ Podman_command.version; initial ]);
+    List.map read commands
   in
-  let response ?(status = Unix.WEXITED 0) stdout =
-    Ok { Process.status; stdout; stderr = "" }
+  let result =
+    Stop.run ~run:read
+      ?read_many:(if batch then Some read_many else None)
+      ~root_gone loaded
   in
-  let labels =
-    [
-      ("dev.deco.managed", `String "true");
-      ("dev.deco.project", `String "example");
-      ("dev.deco.project-root", `String "/project");
-    ]
-  in
-  let container ?(id = "cid") ?(labels = labels) state =
-    Yojson.Basic.to_string
-      (`List
-         [
-           `Assoc
-             [
-               ("Id", `String id);
-               ("Image", `String "missing-image");
-               ("State", `Assoc [ ("Status", `String state) ]);
-               ("Config", `Assoc [ ("Labels", `Assoc labels) ]);
-               ("HostConfig", `Assoc [ ("UsernsMode", `String "") ]);
-               ("Mounts", `List []);
-             ];
-         ])
-  in
-  let inspect target = Podman_command.inspect "container" target in
-  let initial = inspect "example-dev-container" in
-  let version = (Podman_command.version, response "") in
-  (* No old root is gone unless a test says so. *)
-  let run ?(batch = false) ?(root_gone = fun _ -> false) script =
-    let remaining = ref script in
-    let read argv =
-      match !remaining with
-      | (expected, result) :: rest ->
-          assert (argv = expected);
-          remaining := rest;
-          result
-      | [] -> failwith "Unexpected operation"
-    in
-    let read_many commands =
-      assert (commands = [ Podman_command.version; initial ]);
-      List.map read commands
-    in
-    let result =
-      Stop.run ~run:read
-        ?read_many:(if batch then Some read_many else None)
-        ~root_gone loaded
-    in
-    assert (!remaining = []);
-    result
-  in
-  let error completed result =
-    match result with
-    | Error e ->
-        assert (e.Stop.stop_completed = completed);
-        e.cause
-    | Ok _ -> failwith "Expected failure"
-  in
+  assert (!remaining = []);
+  result
+
+let error completed result =
+  match result with
+  | Error e ->
+      assert (e.Stop.stop_completed = completed);
+      e.cause
+  | Ok _ -> failwith "Expected failure"
+
+(* The script up to a running container, and on to its stop. *)
+let prefix = [ version; (initial, response (container "running")) ]
+let stopped = prefix @ [ (Podman_command.stop "cid", response "") ]
+
+(* Stopped states need no stop; a running container is stopped and
+   verified; unsupported states and other owners are conflicts. *)
+let states_and_ownership () =
   List.iter
     (fun state ->
       let outcome =
@@ -95,14 +104,13 @@ let () =
       in
       assert (outcome.container_id = "cid" && not outcome.stopped))
     [ "created"; "configured"; "exited"; "stopped" ];
-  let prefix = [ version; (initial, response (container "running")) ] in
-  let stopped = prefix @ [ (Podman_command.stop "cid", response "") ] in
   let outcome =
     Result.get_ok
       (run ~batch:true
          (stopped @ [ (inspect "cid", response (container "exited")) ]))
   in
-  assert (outcome.stopped && outcome.container_id = "cid");
+  assert outcome.stopped;
+  Alcotest.(check string) "outcome.container_id" "cid" outcome.container_id;
   List.iter
     (fun state ->
       match
@@ -128,36 +136,42 @@ let () =
       List.remove_assoc "dev.deco.project" labels;
       ("dev.deco.project", `String "other")
       :: List.remove_assoc "dev.deco.project" labels;
-    ];
-  (* A copy of this project whose root still exists: the configured container
-     and image are inspected again so the message reports the whole copy; the
-     image is absent here, so only the container is named. *)
-  (let labels =
-     ("dev.deco.project-root", `String "/old/project")
-     :: List.remove_assoc "dev.deco.project-root" labels
-   in
-   let image = "example-dev-image:latest" in
-   match
-     error false
-       (run
-          [
-            version;
-            (initial, response (container ~labels "running"));
-            (initial, response (container ~labels "running"));
-            ( Podman_command.inspect "image" image,
-              response ~status:(Unix.WEXITED 125) "" );
-            ( Podman_command.exists "image" image,
-              response ~status:(Unix.WEXITED 1) "" );
-          ])
-   with
-   | Stop.Conflict message ->
-       assert (
-         String.starts_with
-           ~prefix:
-             "container example-dev-container belongs to the copy of this \
-              project at /old/project, which still exists"
-           message)
-   | _ -> assert false);
+    ]
+
+(* A copy of this project whose root still exists: the configured container
+   and image are inspected again so the message reports the whole copy; the
+   image is absent here, so only the container is named. *)
+let copy_root_exists () =
+  let labels =
+    ("dev.deco.project-root", `String "/old/project")
+    :: List.remove_assoc "dev.deco.project-root" labels
+  in
+  let image = "example-dev-image:latest" in
+  match
+    error false
+      (run
+         [
+           version;
+           (initial, response (container ~labels "running"));
+           (initial, response (container ~labels "running"));
+           ( Podman_command.inspect "image" image,
+             response ~status:(Unix.WEXITED 125) "" );
+           ( Podman_command.exists "image" image,
+             response ~status:(Unix.WEXITED 1) "" );
+         ])
+  with
+  | Stop.Conflict message ->
+      assert (
+        String.starts_with
+          ~prefix:
+            "container example-dev-container belongs to the copy of this \
+             project at /old/project, which still exists"
+          message)
+  | _ -> assert false
+
+(* A missing container, an unreachable Podman and undecodable inspections
+   are reported, before or after the stop. *)
+let failed_inspection () =
   let absent target =
     [
       (inspect target, response ~status:(Unix.WEXITED 125) "");
@@ -215,9 +229,11 @@ let () =
   ignore (error false (run [ version; (initial, response "bad") ]));
   ignore
     (error true
-       (run (stopped @ [ (inspect "cid", response (container "paused")) ])));
-  (* Podman failing to launch for verification is reported as unavailable
-     without a further availability probe. *)
+       (run (stopped @ [ (inspect "cid", response (container "paused")) ])))
+
+(* Podman failing to launch for verification is reported as unavailable
+   without a further availability probe. *)
+let failed_verification () =
   (match
      error true
        (run
@@ -256,7 +272,7 @@ let () =
 (* pre_stop runs before stopping a running container, never for a stopped one
    or with hooks disabled; a failure prevents the stop; a container that cannot
    run the hook as configured is stopped with a warning instead. *)
-let () =
+let pre_stop_hook () =
   let load text =
     let source = Result.get_ok (Config.Decode.from_string text) in
     let effective = Result.get_ok (Config.Resolve.apply source) in
@@ -372,7 +388,10 @@ let () =
   (match scenario ~root:"/old/project" ~root_gone:gone hooked "running" with
   | Ok { stopped = true; moved_from = Some "/old/project"; _ }, [ "stop" ], []
     ->
-      assert (!checked = [ "/old/project"; "/old/project" ])
+      Alcotest.(check (list string))
+        "old root checked for each resource"
+        [ "/old/project"; "/old/project" ]
+        !checked
   | _ -> assert false);
   (match scenario ~root:"/old/project" ~root_gone:gone hooked "exited" with
   | Ok { stopped = false; moved_from = Some "/old/project"; _ }, [], [] -> ()
@@ -415,8 +434,23 @@ let () =
   | _ -> assert false);
   match scenario ~workdir:"/old" workdir "running" with
   | Ok { stopped = true; _ }, [ "stop" ], [ warning ] ->
-      assert (
+      Alcotest.(check string)
+        "warning"
+        "Skipping the pre_stop hook: the container cannot run it as configured \
+         (Working directory differs)"
         warning
-        = "Skipping the pre_stop hook: the container cannot run it as \
-           configured (Working directory differs)")
   | _ -> assert false
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "stop"
+    [
+      ( "stop",
+        [
+          case "states and ownership" states_and_ownership;
+          case "copy whose root exists" copy_root_exists;
+          case "failed inspection" failed_inspection;
+          case "failed verification" failed_verification;
+        ] );
+      ("hooks", [ case "pre_stop" pre_stop_hook ]);
+    ]

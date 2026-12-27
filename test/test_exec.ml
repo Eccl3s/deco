@@ -2,7 +2,7 @@ open Deco
 
 let get = function Ok x -> x | Error e -> failwith e
 
-let () =
+let run_command () =
   let source =
     Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
   in
@@ -180,3 +180,7 @@ let () =
     [ "running"; "created"; "configured"; "exited"; "stopped" ];
   let execute _ _ = failwith "Invalid plan invoked runner" in
   assert (Result.is_error (Exec.run ~execute loaded ~tty:false []))
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "exec" [ ("exec", [ case "run a command" run_command ]) ]
