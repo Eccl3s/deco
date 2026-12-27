@@ -169,7 +169,8 @@ let show = function
   | Some xs ->
       "Some [" ^ String.concat "; " (List.map (Printf.sprintf "%S") xs) ^ "]"
 
-let () =
+(* Every row, reporting all the rows that fail. *)
+let preprocess () =
   let failures =
     List.filter_map
       (fun (input, expected_argv, expected_exec) ->
@@ -192,5 +193,8 @@ let () =
                (show exec_command)))
       cases
   in
-  List.iter prerr_string failures;
-  if failures <> [] then exit 1
+  if failures <> [] then Alcotest.fail (String.concat "\n" failures)
+
+let () =
+  Alcotest.run "argv"
+    [ ("preprocess", [ Alcotest.test_case "every row" `Quick preprocess ]) ]

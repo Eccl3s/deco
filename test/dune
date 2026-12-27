@@ -74,12 +74,12 @@
 (test
  (name test_argv)
  (modules test_argv)
- (libraries cli))
+ (libraries alcotest cli))
 
 (test
  (name test_cli)
  (modules test_cli)
- (libraries config unix)
+ (libraries alcotest config unix)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe} %{read:../lib/cli/build_version.txt})))
@@ -97,7 +97,7 @@
 (test
  (name test_init)
  (modules test_init init_test_support)
- (libraries deco config unix otoml)
+ (libraries alcotest deco config unix otoml)
  (deps
   (glob_files ../lib/templates/*.Containerfile)
   (glob_files ../lib/templates/*.toml))
@@ -107,7 +107,7 @@
 (test
  (name test_embed_templates)
  (modules test_embed_templates)
- (libraries unix)
+ (libraries alcotest unix)
  (deps ../tools/embed_templates/embed_templates.exe)
  (action
   (run %{test} %{exe:../tools/embed_templates/embed_templates.exe})))
