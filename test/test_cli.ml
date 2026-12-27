@@ -122,13 +122,11 @@ let templates () =
       Alcotest.(check (option string))
         "trust state after init" (Some "trusted") (trust_state path);
       let validation = run temp [ "validate"; "--project-dir"; path ] 0 in
-      (* Every setting the templates enable is applied. *)
-      assert (not (contains validation "Ignored planned settings"));
       List.iter
         (fun value -> assert (not (contains validation value)))
         [ "pasta"; "SYS_ADMIN"; "label=disable" ];
       let preview = run temp [ "assemble"; "-d"; "--project-dir"; path ] 0 in
-      (* Security options are applied; settings still planned are not. *)
+      (* Security options are applied. *)
       let configured =
         let text =
           In_channel.with_open_bin
@@ -252,7 +250,7 @@ let escaped_roots () =
       ^ Filename.concat (Unix.realpath temp) "esc\\x1b[2J/retry"
       ^ ", but could not trust it: "))
 
-(* Ignored setting paths include author-chosen names, which are escaped
+(* Setting paths in errors include author-chosen names, which are escaped
    like any other reported text; [run] rejects raw ESC bytes. *)
 let escaped_setting_paths () =
   let hostile = Filename.concat temp "hostile" in

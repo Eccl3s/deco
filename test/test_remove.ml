@@ -9,7 +9,6 @@ let container_and_image () =
   let effective = Result.get_ok (Config.Resolve.apply source) in
   let loaded : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };
@@ -273,7 +272,6 @@ let pre_stop_hook () =
   let effective = Result.get_ok (Config.Resolve.apply source) in
   let loaded : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };
@@ -387,7 +385,6 @@ let named_volumes () =
   let effective = Result.get_ok (Config.Resolve.apply source) in
   let loaded : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };
@@ -538,7 +535,6 @@ let force_dependents () =
   let effective = Result.get_ok (Config.Resolve.apply source) in
   let loaded : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };
@@ -717,7 +713,6 @@ let force_moved_copy () =
   let effective = Result.get_ok (Config.Resolve.apply source) in
   let loaded : Config_loader.t =
     {
-      ignored_paths = [];
       contents = "";
       project =
         { root = "/project"; config_path = "/project/.deco/config.toml" };

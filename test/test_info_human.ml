@@ -138,7 +138,7 @@ let check name actual expected = Alcotest.(check string) name expected actual
 (* Every section of a full report. *)
 let full_report () =
   check "full"
-    (Info.render_human ~now ~ignored:[] full)
+    (Info.render_human ~now full)
     {|Project
   Name:        example
   Description: Demo
@@ -250,7 +250,7 @@ let stale_image () =
         moved_from;
       }
     in
-    let output = Info.render_human ~now ~ignored:[] { full with image } in
+    let output = Info.render_human ~now { full with image } in
     let line =
       List.find
         (String.starts_with ~prefix:"  Built:")
@@ -270,8 +270,7 @@ let stale_image () =
     ~moved_from:{ root = "/old"; gone = false }
     ", stale"
 
-(* Podman unavailable: unknown values are "-", empty collections "none",
-   and ignored settings close the report. *)
+(* Podman unavailable: unknown values are "-" and empty collections "none". *)
 let podman_unavailable () =
   let sparse : Info.report =
     {
@@ -324,9 +323,7 @@ let podman_unavailable () =
     }
   in
   check "sparse"
-    (Info.render_human ~now
-       ~ignored:[ [ "hooks"; "post_start" ]; [ "actions" ] ]
-       sparse)
+    (Info.render_human ~now sparse)
     {|Project
   Name:        example
   Description: -
@@ -412,10 +409,6 @@ Hooks
 
 Actions
   none
-
-Ignored planned settings (not applied yet):
-  hooks.post_start
-  actions
 |}
 
 (* A state Podman reports identically is shown once. *)
@@ -431,7 +424,7 @@ let same_state () =
         };
     }
   in
-  let out = Info.render_human ~now ~ignored:[] running in
+  let out = Info.render_human ~now running in
   assert (List.mem "  State:       running" (String.split_on_char '\n' out))
 
 (* Reported values cannot inject terminal sequences. *)
@@ -451,7 +444,7 @@ let escaped_values () =
           full.trust;
     }
   in
-  let out = Info.render_human ~now ~ignored:[ [ "x\027y" ] ] hostile in
+  let out = Info.render_human ~now hostile in
   assert (not (String.contains out '\027'));
   let lines = String.split_on_char '\n' out in
   List.iter
@@ -462,7 +455,6 @@ let escaped_values () =
       "  Root:        /p\\x0aq";
       "    - bad\\u{202e}one";
       "  /s\\x09t -> /workspace (bind, read-write, relabel private)";
-      "  x\\x1by";
       "    - added evil\\x1b[2J";
     ]
 
@@ -487,7 +479,7 @@ let moved_copy () =
     }
   in
   let lines report =
-    String.split_on_char '\n' (Info.render_human ~now ~ignored:[] report)
+    String.split_on_char '\n' (Info.render_human ~now report)
   in
   let gone = lines (moved true) and present = lines (moved false) in
   assert (
@@ -539,7 +531,7 @@ let earlier_approval () =
           full.trust;
     }
   in
-  let human = Info.render_human ~now ~ignored:[] earlier in
+  let human = Info.render_human ~now earlier in
   if
     not
       (List.mem

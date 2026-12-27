@@ -17,11 +17,8 @@
     - Closed sets of string values are variant types.
     - No default values are resolved here; [None] always means "omitted".
 
-    Tables from the v1 specification that the current commands do not need are
-    intentionally not modelled yet: named-volume behaviour for
-    [[mounts.volumes]] entries of type ["volume"], which are decoded but not
-    applied. Future parsing must reject deferred features rather than silently
-    ignore them. Generated templates will explicitly select ["keep-id"] with
+    Parsing rejects settings that are not modelled here rather than silently
+    ignoring them. Generated templates will explicitly select ["keep-id"] with
     account ["dev"]; omitted user configuration retains the v1 ["image"]
     default. *)
 
@@ -198,9 +195,7 @@ type network = {
 (** Mount type from [[mounts.volumes.type]]. *)
 type mount_type =
   | Bind_mount  (** TOML ["bind"], the default: a host file or directory. *)
-  | Volume_mount
-      (** TOML ["volume"]: a named volume; decoded and validated but not applied
-          in this version. *)
+  | Volume_mount  (** TOML ["volume"]: a named volume. *)
   | Image_mount  (** TOML ["image"]: the content of a local image. *)
   | Tmpfs_mount  (** TOML ["tmpfs"]: an in-memory filesystem. *)
   | Devpts_mount  (** TOML ["devpts"]: a pseudo-terminal filesystem. *)

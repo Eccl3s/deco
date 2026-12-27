@@ -1,5 +1,5 @@
-(** TOML decoding of supported and recognized planned settings without defaults
-    or semantic validation. *)
+(** TOML decoding without defaults or semantic validation. Every setting is
+    either decoded or an error; none is silently ignored. *)
 
 type error =
   | Syntax_error of { message : string; location : (int * int) option }
@@ -11,15 +11,6 @@ val from_string : string -> (Config_types.t, error list) result
     programming exceptions are not suppressed. *)
 
 val error_to_string : error -> string
-
-val from_string_with_ignored :
-  string -> (Config_types.t * string list list, error list) result
-
-val planned_settings : string -> (string list * string) list
-(** The planned settings {!from_string_with_ignored} reports, sorted by path,
-    each with its value rendered on one line in TOML style, such as
-    [["container"; "namespaces"; "pid"], "\"host\""]. Invalid TOML yields [[]].
-*)
 
 val project_name : string -> string option
 (** The [project.name] string, if the input is syntactically valid TOML and has

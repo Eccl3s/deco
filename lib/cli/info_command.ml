@@ -27,8 +27,7 @@ let execute selection format =
           print_string
             (match format with
             | `Human ->
-                Deco.Info.render_human ~now:(Unix.gettimeofday ())
-                  ~ignored:loaded.Deco.Config_loader.ignored_paths report
+                Deco.Info.render_human ~now:(Unix.gettimeofday ()) report
             | `Json -> Deco.Info.render_json report);
           Option.iter
             (fun reason -> prerr_endline ("deco: " ^ reason))

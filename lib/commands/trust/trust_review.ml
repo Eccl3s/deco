@@ -258,12 +258,4 @@ let render ~now (status : Trust.status) (loaded : Config_loader.t) =
       List.iter
         (fun (name, command) -> line "  %s = %s" (safe name) (safe command))
         actions);
-  section false "Planned settings (accepted, not applied by this version)";
-  (match Config.Decode.planned_settings loaded.contents with
-  | [] -> line "  none"
-  | settings ->
-      List.iter
-        (fun (path, value) ->
-          line "  %s = %s" (safe (String.concat "." path)) (safe value))
-        settings);
   Buffer.contents buffer

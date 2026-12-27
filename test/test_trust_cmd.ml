@@ -132,7 +132,7 @@ let not_interactive () =
   let prompts = ref [] in
   let result, out, _ = approve ~prompts root in
   assert (result = Error C.Not_interactive);
-  assert (contains out "\nPlanned settings");
+  assert (contains out "\nActions\n");
   Alcotest.(check (list string)) "no prompt" [] !prompts;
   assert (state root = T.Untrusted)
 

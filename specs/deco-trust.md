@@ -401,8 +401,6 @@ Otherwise, Deco prints a review to stdout containing:
    - every hook and action command, in full;
    - the build context and Containerfile paths, flagging a build context
      outside `.deco/`.
-4. The planned settings that Deco accepts but ignores, as listed by
-   `deco validate`.
 
 Values are escaped for terminal output as in `deco list`. Secret values and
 environment-variable values must not be printed.

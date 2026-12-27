@@ -237,14 +237,12 @@ val render_json : report -> string
     mode is configured. The top-level [dns] repeats [network.dns]. Each
     [resources] key is [null] when unset; [cpus] is an integer when whole. *)
 
-val render_human : now:float -> ignored:string list list -> report -> string
+val render_human : now:float -> report -> string
 (** Labelled sections in the spec's order: Project, Trust, Podman, Image,
     Container, Runtime, Security, Namespaces, Environment, Secrets, Resources,
     Mounts, Volumes, Network, Ports, Hooks and Actions. Changed trust entries
     are listed under the Trust section. Unknown values are ["-"], booleans are
     [yes] or [no], timestamps are UTC with their age relative to [now] (see
     {!Timestamp.to_human}), each incompatibility is listed, and an empty
-    collection is [none]. A non-empty [ignored] list of setting paths ends the
-    report as in [deco validate]. Every value is escaped with
-    {!Terminal_text.escape}; the output has no styling and ends with a newline.
-*)
+    collection is [none]. Every value is escaped with {!Terminal_text.escape};
+    the output has no styling and ends with a newline. *)

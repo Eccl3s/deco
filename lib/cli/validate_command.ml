@@ -9,16 +9,7 @@ let validate selection =
   | Error code -> code
   | Ok loaded -> (
       let path = loaded.Deco.Config_loader.project.Deco.Project.config_path in
-      let report () =
-        Printf.printf "Configuration valid: %s\n" path;
-        if loaded.Deco.Config_loader.ignored_paths <> [] then (
-          print_endline "Ignored planned settings (not applied yet):";
-          List.iter
-            (fun path ->
-              Printf.printf "  %s\n"
-                (Deco.Terminal_text.escape (String.concat "." path)))
-            loaded.Deco.Config_loader.ignored_paths)
-      in
+      let report () = Printf.printf "Configuration valid: %s\n" path in
       (* Resource limits also depend on what Podman can apply; the check runs
          nothing when none is configured. *)
       match Deco.Container_runtime.check_resources loaded with

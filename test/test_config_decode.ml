@@ -95,6 +95,9 @@ let tables_and_rejections () =
       "project={name='x',extra=true}";
       "project.name='x'\nuser.mode='host-user'";
       "project.name='x'\nnetwork.mdoe='host'";
+      "project.name='x'\nunknown={}";
+      "project.name='x'\ncontainer.env_filse=['.env']";
+      "project.name='x'\ncontainer.name=42";
       "project.name='x'\nmounts.workspace={}";
       "project.name='x'\nbuild.args.X=1";
       "project.name='x'\nproject.name='y'";

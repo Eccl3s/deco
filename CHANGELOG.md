@@ -36,6 +36,8 @@ releases may change behaviour.
 
 ### Changed
 
+- The `deco trust` review no longer ends with a `Planned settings` section. It
+  was always empty, because every supported setting is applied.
 - `deco refresh` rebuilds an image older than `image.max_age` without the layer
   cache and with the newest base image, whatever `build.no_cache` and
   `build.pull` are, so that its packages are updated.
