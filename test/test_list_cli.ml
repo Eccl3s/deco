@@ -1,18 +1,4 @@
-let write p s = Out_channel.with_open_bin p (fun c -> output_string c s)
-let read p = In_channel.with_open_bin p In_channel.input_all
-
-let rec cleanup p =
-  if (Unix.lstat p).st_kind = Unix.S_DIR then (
-    Array.iter (fun n -> cleanup (Filename.concat p n)) (Sys.readdir p);
-    Unix.rmdir p)
-  else Unix.unlink p
-
-let contains s fragment =
-  let rec loop i =
-    i + String.length fragment <= String.length s
-    && (String.sub s i (String.length fragment) = fragment || loop (i + 1))
-  in
-  loop 0
+open Test_support
 
 (* Fake Podman: DECO_TEST_MODE selects ok, empty, fail, or bad output for the
    container listing; version always succeeds. *)
@@ -40,13 +26,7 @@ esac
 let binary = Unix.realpath Sys.argv.(1)
 
 (* A temporary directory for the whole run, removed at exit. *)
-let temp =
-  let temp = Filename.temp_file "deco-list-cli" "" in
-  Unix.unlink temp;
-  Unix.mkdir temp 0o700;
-  at_exit (fun () -> cleanup temp);
-  temp
-
+let temp = temp_dir "deco-list-cli"
 let log = temp ^ "/calls"
 let fake = temp ^ "/fake/podman"
 
@@ -62,30 +42,18 @@ let () =
    check the exit status and that no ESC byte is written, and return standard
    output and standard error. *)
 let run ?(path = temp ^ "/fake") ?(mode = "ok") ?term args expected =
-  let out = temp ^ "/out" and err = temp ^ "/err" in
-  let fd p =
-    Unix.openfile p [ Unix.O_CREAT; Unix.O_TRUNC; Unix.O_WRONLY ] 0o600
+  let { status; stdout; stderr } =
+    Test_support.run ~cwd:(temp ^ "/work")
+      ~env:
+        ([
+           ("PATH", path);
+           ("XDG_STATE_HOME", temp ^ "/state");
+           ("DECO_TEST_LOG", log);
+           ("DECO_TEST_MODE", mode);
+         ]
+        @ Option.to_list (Option.map (fun term -> ("TERM", term)) term))
+      binary args
   in
-  let o = fd out and e = fd err in
-  let pid = Unix.fork () in
-  (if pid = 0 then
-     try
-       Unix.chdir (temp ^ "/work");
-       Unix.putenv "PATH" path;
-       Unix.putenv "XDG_STATE_HOME" (temp ^ "/state");
-       Unix.putenv "DECO_TEST_LOG" log;
-       Unix.putenv "DECO_TEST_MODE" mode;
-       Option.iter (Unix.putenv "TERM") term;
-       Unix.dup2 o Unix.stdout;
-       Unix.dup2 e Unix.stderr;
-       Unix.close o;
-       Unix.close e;
-       Unix.execv binary (Array.of_list (binary :: args))
-     with _ -> Unix._exit 127);
-  Unix.close o;
-  Unix.close e;
-  let _, status = Unix.waitpid [] pid in
-  let stdout = read out and stderr = read err in
   if status <> Unix.WEXITED expected then
     failwith (String.concat " " args ^ ": " ^ stderr);
   assert (not (String.contains stdout '\027'));

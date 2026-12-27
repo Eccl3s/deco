@@ -1,2 +1,3 @@
 (library
- (name test_support))
+ (name test_support)
+ (libraries unix))

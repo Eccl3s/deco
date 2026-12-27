@@ -115,7 +115,7 @@
 (test
  (name test_assemble_cli)
  (modules test_assemble_cli)
- (libraries unix yojson)
+ (libraries alcotest test_support unix yojson)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
@@ -201,7 +201,7 @@
 (test
  (name test_project_cli)
  (modules test_project_cli)
- (libraries unix yojson)
+ (libraries alcotest test_support unix yojson)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
@@ -217,7 +217,7 @@
 (test
  (name test_info_cli)
  (modules test_info_cli)
- (libraries unix yojson)
+ (libraries alcotest test_support unix yojson)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
@@ -249,7 +249,7 @@
 (test
  (name test_run_cli)
  (modules test_run_cli)
- (libraries unix yojson str)
+ (libraries alcotest test_support unix yojson str)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
@@ -257,7 +257,7 @@
 (test
  (name test_completion_cli)
  (modules test_completion_cli)
- (libraries unix)
+ (libraries alcotest test_support unix)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))

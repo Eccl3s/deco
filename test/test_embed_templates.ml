@@ -1,21 +1,10 @@
+open Test_support
+
 let executable = Unix.realpath Sys.argv.(1)
 
-(* A temporary directory with a sample Containerfile and configuration
+(* A temporary directory for a sample Containerfile and configuration
    template, removed at exit. *)
-let dir =
-  let dir = Filename.temp_file "deco-embed-" "" in
-  Unix.unlink dir;
-  Unix.mkdir dir 0o700;
-  at_exit (fun () ->
-      Array.iter
-        (fun name -> Unix.unlink (Filename.concat dir name))
-        (Sys.readdir dir);
-      Unix.rmdir dir);
-  dir
-
-let write path text =
-  Out_channel.with_open_bin path (fun c -> output_string c text)
-
+let dir = temp_dir "deco-embed-"
 let cf = Filename.concat dir "sample.Containerfile"
 let toml = Filename.concat dir "sample.toml"
 let output = Filename.concat dir "output"

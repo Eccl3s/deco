@@ -1,23 +1,9 @@
-let rec cleanup path =
-  if (Unix.lstat path).st_kind = Unix.S_DIR then (
-    Array.iter
-      (fun name -> cleanup (Filename.concat path name))
-      (Sys.readdir path);
-    Unix.rmdir path)
-  else Unix.unlink path
-
-let write path text =
-  Out_channel.with_open_bin path (fun c -> output_string c text)
+open Test_support
 
 let binary = Unix.realpath Sys.argv.(1)
 
 (* A temporary directory for the whole run, removed at exit. *)
-let temp =
-  let temp = Filename.temp_file "deco-cli-" "" in
-  Unix.unlink temp;
-  Unix.mkdir temp 0o700;
-  at_exit (fun () -> cleanup temp);
-  temp
+let temp = temp_dir "deco-cli-"
 
 (* The standard error of the last [run]. *)
 let last_errors = ref ""
@@ -26,31 +12,13 @@ let last_errors = ref ""
    that output goes to the right stream, and that no ESC byte is written;
    return standard output. *)
 let run ?(env = []) cwd args expected =
-  let out = Filename.concat temp "stdout"
-  and err = Filename.concat temp "stderr" in
-  let fd path =
-    Unix.openfile path [ Unix.O_CREAT; Unix.O_TRUNC; Unix.O_WRONLY ] 0o600
+  let { status; stdout = output; stderr = errors } =
+    Test_support.run ~cwd
+      ~env:
+        ([ ("PATH", "/nonexistent"); ("XDG_STATE_HOME", temp ^ "/state") ] @ env)
+      binary args
   in
-  let stdout = fd out and stderr = fd err in
-  let pid = Unix.fork () in
-  (if pid = 0 then
-     try
-       Unix.chdir cwd;
-       Unix.dup2 stdout Unix.stdout;
-       Unix.dup2 stderr Unix.stderr;
-       Unix.close stdout;
-       Unix.close stderr;
-       Unix.putenv "PATH" "/nonexistent";
-       Unix.putenv "XDG_STATE_HOME" (temp ^ "/state");
-       List.iter (fun (name, value) -> Unix.putenv name value) env;
-       Unix.execv binary (Array.of_list (binary :: args))
-     with _ -> Unix._exit 127);
-  Unix.close stdout;
-  Unix.close stderr;
-  let _, status = Unix.waitpid [] pid in
   assert (status = Unix.WEXITED expected);
-  let read p = In_channel.with_open_bin p In_channel.input_all in
-  let output, errors = (read out, read err) in
   last_errors := errors;
   if String.contains output '\027' || String.contains errors '\027' then
     failwith
@@ -61,13 +29,6 @@ let run ?(env = []) cwd args expected =
   if expected = 0 then assert (errors = "")
   else assert (output = "" && errors <> "");
   output
-
-let contains text fragment =
-  let rec loop i =
-    i + String.length fragment <= String.length text
-    && (String.sub text i (String.length fragment) = fragment || loop (i + 1))
-  in
-  loop 0
 
 (* Template names, init's output, and the trust state that trust --show
    reports for a project. *)

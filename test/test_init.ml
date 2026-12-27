@@ -1,31 +1,14 @@
+open Test_support
 module I = Deco.Init
 
 let ok = function
   | Ok value -> value
   | Error e -> failwith (I.error_to_string e)
 
-let rec cleanup path =
-  if (Unix.lstat path).st_kind = Unix.S_DIR then (
-    Array.iter
-      (fun name -> cleanup (Filename.concat path name))
-      (Sys.readdir path);
-    Unix.rmdir path)
-  else Unix.unlink path
-
-let read path = In_channel.with_open_bin path In_channel.input_all
-
-let write path text =
-  Out_channel.with_open_bin path (fun c -> output_string c text)
-
 let assets = Unix.realpath Sys.argv.(1)
 
 (* A temporary directory for the whole run, removed at exit. *)
-let temp =
-  let temp = Filename.temp_file "deco-init-" "" in
-  Unix.unlink temp;
-  Unix.mkdir temp 0o700;
-  at_exit (fun () -> cleanup temp);
-  temp
+let temp = temp_dir "deco-init-"
 
 (* Each template matches its asset files, renders a configuration that loads
    without ignored settings, and can be replaced while other files in .deco/

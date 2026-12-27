@@ -1,21 +1,7 @@
 (* CLI tests for deco actions. Listing needs no Podman and no trust; -p NAME
    uses only the read-only project lookup. *)
 
-let write p s = Out_channel.with_open_bin p (fun c -> output_string c s)
-let read p = In_channel.with_open_bin p In_channel.input_all
-
-let contains s fragment =
-  let rec loop i =
-    i + String.length fragment <= String.length s
-    && (String.sub s i (String.length fragment) = fragment || loop (i + 1))
-  in
-  loop 0
-
-let rec cleanup p =
-  if (Unix.lstat p).st_kind = Unix.S_DIR then (
-    Array.iter (fun n -> cleanup (Filename.concat p n)) (Sys.readdir p);
-    Unix.rmdir p)
-  else Unix.unlink p
+open Test_support
 
 (* Answers the availability probe and the managed-container listing only. *)
 let script listing =
@@ -33,55 +19,24 @@ esac
 let binary = Unix.realpath Sys.argv.(1)
 
 (* A temporary directory for the whole run, removed at exit. *)
-let temp =
-  let temp = Filename.temp_file "deco-actions-cli" "" in
-  Unix.unlink temp;
-  Unix.mkdir temp 0o700;
-  at_exit (fun () -> cleanup temp);
-  Unix.realpath temp
-
+let temp = temp_dir "deco-actions-cli"
 let root = temp ^ "/project"
 let config = root ^ "/.deco/config.toml"
 let log = temp ^ "/calls"
 
 let run ?(cwd = root) ?(path = "/nonexistent") ?term args expected =
   (try Unix.unlink log with Unix.Unix_error _ -> ());
-  let out = temp ^ "/out" and err = temp ^ "/err" in
-  let fd p =
-    Unix.openfile p [ Unix.O_CREAT; Unix.O_TRUNC; Unix.O_WRONLY ] 0o600
-  in
-  let o = fd out and e = fd err in
-  let pid = Unix.fork () in
-  (if pid = 0 then
-     try
-       Unix.chdir cwd;
-       let inherited =
-         Array.to_list (Unix.environment ())
-         |> List.filter (fun entry ->
-             not
-               (List.exists
-                  (fun prefix -> String.starts_with ~prefix entry)
-                  [ "PATH="; "TERM="; "DECO_TEST_"; "XDG_STATE_HOME=" ]))
-       in
-       let env =
-         [
-           "PATH=" ^ path;
-           "XDG_STATE_HOME=" ^ temp ^ "/state";
-           "DECO_TEST_LOG=" ^ log;
+  let { status; stdout; stderr } =
+    Test_support.run ~cwd ~unset:[ "TERM"; "DECO_TEST_*" ]
+      ~env:
+        ([
+           ("PATH", path);
+           ("XDG_STATE_HOME", temp ^ "/state");
+           ("DECO_TEST_LOG", log);
          ]
-         @ Option.to_list (Option.map (fun term -> "TERM=" ^ term) term)
-         @ inherited
-       in
-       Unix.dup2 o Unix.stdout;
-       Unix.dup2 e Unix.stderr;
-       Unix.close o;
-       Unix.close e;
-       Unix.execve binary (Array.of_list (binary :: args)) (Array.of_list env)
-     with _ -> Unix._exit 127);
-  Unix.close o;
-  Unix.close e;
-  let _, status = Unix.waitpid [] pid in
-  let stdout = read out and stderr = read err in
+        @ Option.to_list (Option.map (fun term -> ("TERM", term)) term))
+      binary args
+  in
   if status <> Unix.WEXITED expected then
     failwith
       (Printf.sprintf "%s: expected exit %d\nstdout: %s\nstderr: %s"
@@ -103,15 +58,6 @@ let () =
       root ^ "/.deco/build";
     ];
   write (root ^ "/.deco/build/Containerfile") "FROM scratch\n"
-
-(* Each case runs without TERM and with a colour terminal. The value is
-   printed first, so a failure's output shows which pass failed. *)
-let each_term f =
-  List.iter
-    (fun term ->
-      Printf.printf "TERM: %s\n%!" (Option.value term ~default:"(unset)");
-      f term)
-    [ None; Some "xterm-256color" ]
 
 (* Three actions, out of order, one with an escape sequence in its command. *)
 let actions =

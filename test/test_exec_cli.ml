@@ -1,59 +1,27 @@
-let write p s = Out_channel.with_open_bin p (fun c -> output_string c s)
-
-let rec cleanup p =
-  if (Unix.lstat p).st_kind = Unix.S_DIR then (
-    Array.iter (fun n -> cleanup (Filename.concat p n)) (Sys.readdir p);
-    Unix.rmdir p)
-  else Unix.unlink p
+open Test_support
 
 let binary = Unix.realpath Sys.argv.(1)
 
 (* A temporary directory for the whole run, removed at exit. *)
-let temp =
-  let temp = Filename.temp_file "deco-assemble-cli" "" in
-  Unix.unlink temp;
-  Unix.mkdir temp 0o700;
-  at_exit (fun () -> cleanup temp);
-  temp
-
+let temp = temp_dir "deco-exec-cli"
 let config = temp ^ "/.deco/config.toml"
 let log = temp ^ "/calls"
 let fake = temp ^ "/fake/podman"
 
 let run ?(path = temp ^ "/fake") ?(env = []) args expected =
-  let out = temp ^ "/out" and err = temp ^ "/err" in
-  let fd p =
-    Unix.openfile p [ Unix.O_CREAT; Unix.O_TRUNC; Unix.O_WRONLY ] 0o600
+  let { status; stdout; stderr } =
+    Test_support.run ~cwd:(temp ^ "/child")
+      ~env:
+        ([
+           ("PATH", path);
+           ("XDG_STATE_HOME", temp ^ "/state");
+           ("DECO_TEST_LOG", log);
+         ]
+        @ env)
+      binary args
   in
-  let o = fd out and e = fd err in
-  let pid = Unix.fork () in
-  (if pid = 0 then
-     try
-       Unix.chdir (temp ^ "/child");
-       Unix.putenv "PATH" path;
-       Unix.putenv "XDG_STATE_HOME" (temp ^ "/state");
-       Unix.putenv "DECO_TEST_LOG" log;
-       List.iter (fun (key, value) -> Unix.putenv key value) env;
-       Unix.dup2 o Unix.stdout;
-       Unix.dup2 e Unix.stderr;
-       Unix.close o;
-       Unix.close e;
-       Unix.execv binary (Array.of_list (binary :: args))
-     with _ -> Unix._exit 127);
-  Unix.close o;
-  Unix.close e;
-  let _, status = Unix.waitpid [] pid in
-  if status <> Unix.WEXITED expected then
-    failwith (In_channel.with_open_bin err In_channel.input_all);
-  ( In_channel.with_open_bin out In_channel.input_all,
-    In_channel.with_open_bin err In_channel.input_all )
-
-let contains s fragment =
-  let rec loop i =
-    i + String.length fragment <= String.length s
-    && (String.sub s i (String.length fragment) = fragment || loop (i + 1))
-  in
-  loop 0
+  if status <> Unix.WEXITED expected then failwith stderr;
+  (stdout, stderr)
 
 (* A project, a child directory to run deco in, and the fake Podman. *)
 let () =

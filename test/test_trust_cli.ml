@@ -1,69 +1,20 @@
-let write p s = Out_channel.with_open_bin p (fun c -> output_string c s)
-let read p = In_channel.with_open_bin p In_channel.input_all
-
-let rec cleanup p =
-  if (Unix.lstat p).st_kind = Unix.S_DIR then (
-    Array.iter (fun n -> cleanup (Filename.concat p n)) (Sys.readdir p);
-    Unix.rmdir p)
-  else Unix.unlink p
-
-let contains s fragment =
-  let rec loop i =
-    i + String.length fragment <= String.length s
-    && (String.sub s i (String.length fragment) = fragment || loop (i + 1))
-  in
-  loop 0
+open Test_support
 
 let binary = Unix.realpath Sys.argv.(1)
 
 (* A temporary directory for the whole run, removed at exit. *)
-let temp =
-  let temp = Filename.temp_file "deco-trust-cli" "" in
-  Unix.unlink temp;
-  Unix.mkdir temp 0o700;
-  at_exit (fun () -> cleanup temp);
-  Unix.realpath temp
-
+let temp = temp_dir "deco-trust-cli"
 let root = temp ^ "/project"
 let state = temp ^ "/state"
 
 let run ?(cwd = root ^ "/child") ?term args expected =
-  let out = temp ^ "/out" and err = temp ^ "/err" in
-  let fd p =
-    Unix.openfile p [ Unix.O_CREAT; Unix.O_TRUNC; Unix.O_WRONLY ] 0o600
+  let { status; stdout; stderr } =
+    Test_support.run ~cwd ~stdin:"/dev/null" ~unset:[ "TERM" ]
+      ~env:
+        ([ ("PATH", "/nonexistent"); ("XDG_STATE_HOME", state) ]
+        @ Option.to_list (Option.map (fun term -> ("TERM", term)) term))
+      binary args
   in
-  let o = fd out and e = fd err in
-  let i = Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 in
-  let pid = Unix.fork () in
-  (if pid = 0 then
-     try
-       Unix.chdir cwd;
-       let inherited =
-         Array.to_list (Unix.environment ())
-         |> List.filter (fun entry ->
-             not
-               (List.exists
-                  (fun prefix -> String.starts_with ~prefix entry)
-                  [ "PATH="; "TERM="; "XDG_STATE_HOME=" ]))
-       in
-       let env =
-         [ "PATH=/nonexistent"; "XDG_STATE_HOME=" ^ state ]
-         @ Option.to_list (Option.map (fun term -> "TERM=" ^ term) term)
-         @ inherited
-       in
-       Unix.dup2 i Unix.stdin;
-       Unix.dup2 o Unix.stdout;
-       Unix.dup2 e Unix.stderr;
-       Unix.close i;
-       Unix.close o;
-       Unix.close e;
-       Unix.execve binary (Array.of_list (binary :: args)) (Array.of_list env)
-     with _ -> Unix._exit 127);
-  Unix.close i;
-  Unix.close o;
-  Unix.close e;
-  let _, status = Unix.waitpid [] pid in
-  let stdout = read out and stderr = read err in
   if status <> Unix.WEXITED expected then
     failwith
       (Printf.sprintf "%s: expected exit %d\nstdout: %s\nstderr: %s"
@@ -88,15 +39,6 @@ let () =
     [ root; root ^ "/.deco"; root ^ "/.deco/build"; root ^ "/child" ];
   write (root ^ "/.deco/config.toml") "project.name='example'\n";
   write (root ^ "/.deco/build/Containerfile") "FROM scratch\n"
-
-(* Each case runs without TERM and with a colour terminal. The value is
-   printed first, so a failure's output shows which pass failed. *)
-let each_term f =
-  List.iter
-    (fun term ->
-      Printf.printf "TERM: %s\n%!" (Option.value term ~default:"(unset)");
-      f term)
-    [ None; Some "xterm-256color" ]
 
 (* The project's original files, with no approval. *)
 let fresh () =
