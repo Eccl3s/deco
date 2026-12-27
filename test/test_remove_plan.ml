@@ -2,7 +2,7 @@ open Deco
 
 let get = function Ok x -> x | Error e -> failwith e
 
-let () =
+let preview () =
   let source =
     Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
   in
@@ -29,12 +29,14 @@ let () =
       identity = User_identity.Image;
     }
   in
-  assert (
-    Podman_command.remove_container "-id"
-    = [ "podman"; "--remote=false"; "container"; "rm"; "--"; "-id" ]);
-  assert (
-    Podman_command.remove_image "-id"
-    = [ "podman"; "--remote=false"; "image"; "rm"; "--no-prune"; "--"; "-id" ]);
+  Alcotest.(check (list string))
+    "container rm after --"
+    [ "podman"; "--remote=false"; "container"; "rm"; "--"; "-id" ]
+    (Podman_command.remove_container "-id");
+  Alcotest.(check (list string))
+    "image rm after --"
+    [ "podman"; "--remote=false"; "image"; "rm"; "--no-prune"; "--"; "-id" ]
+    (Podman_command.remove_image "-id");
   let contains text fragment =
     let rec loop i =
       i + String.length fragment <= String.length text
@@ -45,7 +47,8 @@ let () =
   List.iter
     (fun keep_image ->
       let plan = get (Remove_plan.make loaded ~keep_image) in
-      assert (plan.container_name = "example-dev-container");
+      Alcotest.(check string)
+        "plan.container_name" "example-dev-container" plan.container_name;
       assert (
         plan.image_reference
         = if keep_image then None else Some "example-dev-image:latest");
@@ -138,9 +141,10 @@ let () =
     }
   in
   let plan = get (Remove_plan.make custom ~keep_image:false) in
-  assert (
-    plan.container_name = "custom 'name"
-    && plan.image_reference = Some "custom-image:custom-tag");
+  Alcotest.(check string)
+    "custom container name" "custom 'name" plan.container_name;
+  Alcotest.(check (option string))
+    "plan.image_reference" (Some "custom-image:custom-tag") plan.image_reference;
   assert (
     contains (Remove_plan.render plan) (Command_plan.quote plan.container_name));
   let bad_container =
@@ -175,7 +179,7 @@ let () =
 
 (* Named volumes are inspected first and removed between the container and
    the image, unless kept. *)
-let () =
+let named_volumes () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -237,3 +241,10 @@ let () =
   assert (find kept "volume rm" = None);
   assert (find kept "--filter volume=" = None);
   assert (find kept "Named volumes are kept (--keep-volumes).\n" <> None)
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "remove_plan"
+    [
+      ("remove", [ case "preview" preview; case "named volumes" named_volumes ]);
+    ]

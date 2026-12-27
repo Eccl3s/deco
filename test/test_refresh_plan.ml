@@ -19,7 +19,7 @@ let index text fragment =
   in
   loop 0
 
-let () =
+let preview () =
   let source =
     Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
   in
@@ -57,8 +57,10 @@ let () =
   List.iter
     (fun keep_image ->
       let plan = get (Refresh_plan.make loaded ~keep_image) in
-      assert (plan.container_name = "example-dev-container");
-      assert (plan.image_reference = "example-dev-image:latest");
+      Alcotest.(check string)
+        "plan.container_name" "example-dev-container" plan.container_name;
+      Alcotest.(check string)
+        "plan.image_reference" "example-dev-image:latest" plan.image_reference;
       assert (plan.keep_image = keep_image);
       (* Commands are shared with assemble and remove, not rebuilt. *)
       assert (plan.stop = remove.stop);
@@ -71,7 +73,9 @@ let () =
       assert (
         resolve plan.remove_container = Podman_command.remove_container "cid");
       assert (resolve plan.start = Podman_command.start "cid");
-      assert (List.nth (List.rev (resolve plan.create)) 0 = "iid");
+      Alcotest.(check string)
+        "built image last" "iid"
+        (List.nth (List.rev (resolve plan.create)) 0);
       let preview = Refresh_plan.render plan in
       List.iter
         (fun text ->
@@ -140,7 +144,7 @@ let () =
 
 (* Hooks appear in execution order: pre_stop before the stop, post_create and
    post_start after the start. *)
-let () =
+let hooks () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -204,7 +208,7 @@ let () =
 
 (* With cap_add, the preview says the capabilities label is checked before the
    container is changed; without it, the label is not mentioned. *)
-let () =
+let capabilities_label () =
   let plan text keep_image =
     let source =
       Result.get_ok
@@ -293,7 +297,7 @@ let () =
 
 (* Named volumes: always checked; with --volumes, their users are checked and
    they are removed after the container and before being created again. *)
-let () =
+let named_volumes () =
   let plan ?volumes text =
     let source =
       Result.get_ok
@@ -358,7 +362,7 @@ let () =
 
 (* Resource limits are checked in step 1, before anything is built or
    removed, and passed to the replacement's podman create. *)
-let () =
+let resources () =
   let plan text =
     let source =
       Result.get_ok
@@ -389,7 +393,10 @@ let () =
     get (Refresh_plan.make loaded ~keep_image:false)
   in
   let limited = plan "[container.resources]\nmemory = '1g'\npids = 32\n" in
-  assert (limited.resources = [ ("memory", "1g"); ("pids", "32") ]);
+  Alcotest.(check (list (pair string string)))
+    "limited.resources"
+    [ ("memory", "1g"); ("pids", "32") ]
+    limited.resources;
   let text = Refresh_plan.render limited in
   assert (
     contains text
@@ -404,3 +411,17 @@ let () =
   let plain = plan "" in
   assert (plain.resources = []);
   assert (not (contains (Refresh_plan.render plain) "resource limit"))
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "refresh_plan"
+    [
+      ( "refresh",
+        [
+          case "preview" preview;
+          case "hooks" hooks;
+          case "capabilities label" capabilities_label;
+          case "named volumes" named_volumes;
+          case "resource limits" resources;
+        ] );
+    ]

@@ -2,7 +2,7 @@ open Deco
 
 let get = function Ok x -> x | Error e -> failwith e
 
-let () =
+let preview () =
   let source =
     Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
   in
@@ -29,11 +29,13 @@ let () =
       identity = User_identity.Image;
     }
   in
-  assert (
-    Podman_command.stop "-container name"
-    = [ "podman"; "--remote=false"; "stop"; "--"; "-container name" ]);
+  Alcotest.(check (list string))
+    "name after --"
+    [ "podman"; "--remote=false"; "stop"; "--"; "-container name" ]
+    (Podman_command.stop "-container name");
   let plan = get (Stop_plan.make loaded) in
-  assert (plan.container_name = "example-dev-container");
+  Alcotest.(check string)
+    "plan.container_name" "example-dev-container" plan.container_name;
   assert (
     plan.stop
     = [
@@ -43,10 +45,11 @@ let () =
         Literal "--";
         Container_id;
       ]);
-  assert (
-    Command_plan.resolve ~image_id:"unused" ~container_id:"verified-id"
-      plan.stop
-    = [ "podman"; "--remote=false"; "stop"; "--"; "verified-id" ]);
+  Alcotest.(check (list string))
+    "stop command"
+    [ "podman"; "--remote=false"; "stop"; "--"; "verified-id" ]
+    (Command_plan.resolve ~image_id:"unused" ~container_id:"verified-id"
+       plan.stop);
   let expected =
     "Stop preview\nNo commands will be run.\n\n"
     ^ "1. Check Podman availability.\n"
@@ -61,7 +64,7 @@ let () =
        ownership, and stopped state.\n\n"
     ^ "<container-id> is resolved by inspection during execution.\n"
   in
-  assert (Stop_plan.render plan = expected);
+  Alcotest.(check string) "preview" expected (Stop_plan.render plan);
   let rename name =
     {
       loaded with
@@ -73,7 +76,8 @@ let () =
     }
   in
   let custom = get (Stop_plan.make (rename "custom-container")) in
-  assert (custom.container_name = "custom-container");
+  Alcotest.(check string)
+    "custom.container_name" "custom-container" custom.container_name;
   let quoted = get (Stop_plan.make (rename "a 'quoted'; name")) in
   let contains text fragment =
     let rec loop i =
@@ -92,7 +96,7 @@ let () =
     Stop_plan.make (rename "bad\000name")
     = Error "Command arguments cannot contain NUL bytes")
 
-let () =
+let pre_stop_hook () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -156,3 +160,8 @@ let () =
         contains skipped
           "2. If the container is running, stop it and verify shutdown:\n"))
     [ false; true ]
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "stop_plan"
+    [ ("stop", [ case "preview" preview; case "pre_stop hook" pre_stop_hook ]) ]

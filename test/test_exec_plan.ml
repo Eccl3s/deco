@@ -9,7 +9,7 @@ let contains text fragment =
   in
   loop 0
 
-let () =
+let preview () =
   let source =
     Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
   in
@@ -43,9 +43,10 @@ let () =
       let resolve =
         Command_plan.resolve ~image_id:"unused" ~container_id:"cid"
       in
-      assert (
-        resolve plan.start
-        = [ "podman"; "--remote=false"; "start"; "--"; "cid" ]);
+      Alcotest.(check (list string))
+        "start command"
+        [ "podman"; "--remote=false"; "start"; "--"; "cid" ]
+        (resolve plan.start);
       assert (
         resolve plan.exec
         = [ "podman"; "--remote=false"; "exec"; "--interactive" ]
@@ -82,19 +83,20 @@ let () =
   let root =
     get (Exec_plan.make { loaded with identity = Root } ~tty:false [ "id" ])
   in
-  assert (
-    Command_plan.resolve ~image_id:"unused" ~container_id:"cid" root.exec
-    = [
-        "podman";
-        "--remote=false";
-        "exec";
-        "--interactive";
-        "--user";
-        "0:0";
-        "--";
-        "cid";
-        "id";
-      ]);
+  Alcotest.(check (list string))
+    "root exec command"
+    [
+      "podman";
+      "--remote=false";
+      "exec";
+      "--interactive";
+      "--user";
+      "0:0";
+      "--";
+      "cid";
+      "id";
+    ]
+    (Command_plan.resolve ~image_id:"unused" ~container_id:"cid" root.exec);
   (* The post_start hook is listed after the start and before the command. *)
   let render loaded =
     Exec_plan.render (get (Exec_plan.make loaded ~tty:false [ "true" ]))
@@ -144,3 +146,7 @@ let () =
           };
     }
     [ "true" ]
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "exec_plan" [ ("exec", [ case "preview" preview ]) ]

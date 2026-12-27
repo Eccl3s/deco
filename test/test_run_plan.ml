@@ -9,7 +9,7 @@ let contains text fragment =
   in
   loop 0
 
-let () =
+let preview () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -47,8 +47,12 @@ let () =
   List.iter
     (fun tty ->
       let plan = get (Run_plan.make loaded ~tty "test") in
-      assert (plan.name = "test" && plan.command = "make test");
-      assert (plan.argv = [ "sh"; "-c"; "make test" ]);
+      Alcotest.(check string) "plan.name" "test" plan.name;
+      Alcotest.(check string) "plan.command" "make test" plan.command;
+      Alcotest.(check (list string))
+        "plan.argv"
+        [ "sh"; "-c"; "make test" ]
+        plan.argv;
       assert (
         resolve plan.exec.exec
         = [ "podman"; "--remote=false"; "exec"; "--interactive" ]
@@ -66,9 +70,10 @@ let () =
         };
     }
   in
-  assert (
-    (get (Run_plan.make bash ~tty:false "test")).argv
-    = [ "/bin/bash"; "-c"; "make test" ]);
+  Alcotest.(check (list string))
+    "configured shell"
+    [ "/bin/bash"; "-c"; "make test" ]
+    (get (Run_plan.make bash ~tty:false "test")).argv;
   (* Names are matched exactly. *)
   List.iter
     (fun name ->
@@ -130,3 +135,7 @@ let () =
   in
   assert (not (String.contains rendered '\027'));
   assert (contains rendered "\\x1b[31m")
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "run_plan" [ ("run", [ case "preview" preview ]) ]

@@ -2,7 +2,7 @@ open Deco
 
 let get = function Ok x -> x | Error e -> failwith e
 
-let () =
+let default_plan () =
   let source =
     Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
   in
@@ -30,7 +30,7 @@ let () =
     }
   in
   let plan = get (Assemble_plan.make loaded) in
-  assert (List.length plan.steps = 9);
+  Alcotest.(check int) "steps" 9 (List.length plan.steps);
   assert (
     (List.hd plan.steps).command
     = List.map (fun s -> Assemble_plan.Literal s) Podman_command.version);
@@ -39,7 +39,7 @@ let () =
     Assemble_plan.resolve ~image_id:"sha256:abc" ~container_id:"cid" plan.create
   in
   assert (List.mem "--init" create && List.mem "--pull=never" create);
-  assert (List.hd (List.rev create) = "sha256:abc");
+  Alcotest.(check string) "image last" "sha256:abc" (List.hd (List.rev create));
   assert (not (List.mem "--user" create));
   let input = "a 'quoted'; $(echo bad)\n" in
   let rendered = Assemble_plan.render_command [ Literal input ] in
@@ -283,13 +283,14 @@ let () =
       in
       assert (r.status = Unix.WEXITED 0 && r.stdout = value))
     [ ""; "spaces and 'quotes'"; "$(echo bad); &"; "line one\nline two" ];
-  assert (
-    Assemble_plan.render custom_plan
-    = Assemble_plan.render (get (Assemble_plan.make custom)))
+  Alcotest.(check string)
+    "preview is deterministic"
+    (Assemble_plan.render custom_plan)
+    (Assemble_plan.render (get (Assemble_plan.make custom)))
 
 (* Configured hooks follow the start in execution order; without hooks the
    preview ends at the start. *)
-let () =
+let hooks () =
   let load text =
     let source = Result.get_ok (Config.Decode.from_string text) in
     ({
@@ -353,7 +354,7 @@ let () =
 
 (* Containers record the configured shell so hooks are not run with a shell
    the container may not have. *)
-let () =
+let shell_label () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -405,7 +406,7 @@ let () =
 
 (* Container security options become create flags in configured order, after
    the user flags and before the workdir; defaults add nothing. *)
-let () =
+let security_options () =
   let loaded text : Config_loader.t =
     let source =
       Result.get_ok
@@ -462,18 +463,19 @@ let () =
   in
   let plan = get (Assemble_plan.make secured) in
   let create = literals plan.create in
-  assert (
-    flagged create
-    = [
-        "--privileged";
-        "--device=/dev/fuse";
-        "--device=/dev/a:/dev/b:rw";
-        "--cap-add=SYS_ADMIN";
-        "--cap-add=MKNOD";
-        "--cap-drop=-weird";
-        "--cap-drop=ALL";
-        "--security-opt=label=disable";
-      ]);
+  Alcotest.(check (list string))
+    "security flags in order"
+    [
+      "--privileged";
+      "--device=/dev/fuse";
+      "--device=/dev/a:/dev/b:rw";
+      "--cap-add=SYS_ADMIN";
+      "--cap-add=MKNOD";
+      "--cap-drop=-weird";
+      "--cap-drop=ALL";
+      "--security-opt=label=disable";
+    ]
+    (flagged create);
   let index x =
     let rec go i = function
       | [] -> raise Not_found
@@ -522,7 +524,7 @@ let () =
 (* Env files and variables become create flags after the security options and
    before the workdir, in configured order. Values reach Podman but never the
    preview. *)
-let () =
+let environment () =
   let loaded text env_files : Config_loader.t =
     let source =
       Result.get_ok
@@ -579,19 +581,20 @@ let () =
     | x :: rest when n > 0 -> x :: take (n - 1) rest
     | _ -> []
   in
-  assert (
-    take 9 (after "--cap-drop=ALL" (resolve plan))
-    = [
-        "--env-file";
-        "/project/b.env";
-        "--env-file";
-        "/host/a.env";
-        "--env";
-        "ZED=a secret; $(rm -rf /)";
-        "--env";
-        "ALPHA=";
-        "--workdir";
-      ]);
+  Alcotest.(check (list string))
+    "env flags in order"
+    [
+      "--env-file";
+      "/project/b.env";
+      "--env-file";
+      "/host/a.env";
+      "--env";
+      "ZED=a secret; $(rm -rf /)";
+      "--env";
+      "ALPHA=";
+      "--workdir";
+    ]
+    (take 9 (after "--cap-drop=ALL" (resolve plan)));
   let preview = Assemble_plan.render plan in
   let contains text =
     let rec loop i =
@@ -630,7 +633,7 @@ let () =
 
 (* Protected paths are mounted read-only after the workspace, without
    relabelling; a .git that is not a directory produces a warning instead. *)
-let () =
+let protected_paths () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -738,7 +741,7 @@ let () =
 
 (* The network mode and DNS servers become create flags after the security
    options, in configured order; an unset mode passes no --network. *)
-let () =
+let network () =
   let loaded text : Config_loader.t =
     let source =
       Result.get_ok
@@ -794,9 +797,10 @@ let () =
        container.workdir='/work'\n\
        network={mode='pasta',dns=['9.9.9.9','2606:4700:4700::1111']}"
   in
-  assert (
-    networked argv
-    = [ "--network=pasta"; "--dns=9.9.9.9"; "--dns=2606:4700:4700::1111" ]);
+  Alcotest.(check (list string))
+    "network flags"
+    [ "--network=pasta"; "--dns=9.9.9.9"; "--dns=2606:4700:4700::1111" ]
+    (networked argv);
   let index x =
     let rec go i = function
       | [] -> raise Not_found
@@ -807,9 +811,10 @@ let () =
   assert (index "--cap-drop=ALL" < index "--network=pasta");
   (* Host networking takes DNS servers too: Podman writes them into the
      container's resolv.conf. *)
-  assert (
-    networked (fst (create "network={mode='host',dns=['192.0.2.53']}"))
-    = [ "--network=host"; "--dns=192.0.2.53" ]);
+  Alcotest.(check (list string))
+    "host network flags"
+    [ "--network=host"; "--dns=192.0.2.53" ]
+    (networked (fst (create "network={mode='host',dns=['192.0.2.53']}")));
   assert (index "--dns=2606:4700:4700::1111" < index "--workdir");
   let contains text =
     let rec loop i =
@@ -839,14 +844,15 @@ let () =
        container=3000\n\
        bind='0.0.0.0'\n"
   in
-  assert (
-    networked argv
-    = [
-        "--dns=9.9.9.9";
-        "--publish=127.0.0.1:3000:3000/tcp";
-        "--publish=[::1]:5353:53/udp";
-        "--publish=0.0.0.0:8080:3000/tcp";
-      ]);
+  Alcotest.(check (list string))
+    "network then ports"
+    [
+      "--dns=9.9.9.9";
+      "--publish=127.0.0.1:3000:3000/tcp";
+      "--publish=[::1]:5353:53/udp";
+      "--publish=0.0.0.0:8080:3000/tcp";
+    ]
+    (networked argv);
   let index x =
     let rec go i = function
       | [] -> raise Not_found
@@ -868,7 +874,7 @@ let () =
 
 (* Namespace modes become create flags after the security options, in a fixed
    order, passed literally; unset modes add nothing. *)
-let () =
+let namespaces () =
   let loaded text : Config_loader.t =
     let source =
       Result.get_ok
@@ -924,15 +930,16 @@ let () =
        ipc='ns:/proc/1/ns/ipc'\n\
        pid='container:other'\n"
   in
-  assert (
-    namespaced argv
-    = [
-        "--pid=container:other";
-        "--ipc=ns:/proc/1/ns/ipc";
-        "--uts=host";
-        "--cgroupns=host";
-        "--userns=nomap";
-      ]);
+  Alcotest.(check (list string))
+    "namespace flags in order"
+    [
+      "--pid=container:other";
+      "--ipc=ns:/proc/1/ns/ipc";
+      "--uts=host";
+      "--cgroupns=host";
+      "--userns=nomap";
+    ]
+    (namespaced argv);
   let index x =
     let rec go i = function
       | [] -> raise Not_found
@@ -966,7 +973,7 @@ let () =
 
 (* Secrets become one --secret per entry, in configured order, after the
    namespaces and before the network; none adds nothing. *)
-let () =
+let secrets () =
   let loaded text : Config_loader.t =
     let source =
       Result.get_ok
@@ -1016,12 +1023,13 @@ let () =
        type='env'\n\
        target='GITHUB_TOKEN'\n"
   in
-  assert (
-    secrets argv
-    = [
-        "--secret=npmrc,type=mount,target=/home/dev/.npmrc,uid=1000,gid=1000,mode=0400";
-        "--secret=github-token,type=env,target=GITHUB_TOKEN";
-      ]);
+  Alcotest.(check (list string))
+    "secret flags in order"
+    [
+      "--secret=npmrc,type=mount,target=/home/dev/.npmrc,uid=1000,gid=1000,mode=0400";
+      "--secret=github-token,type=env,target=GITHUB_TOKEN";
+    ]
+    (secrets argv);
   let index x =
     let rec go i = function
       | [] -> raise Not_found
@@ -1069,7 +1077,7 @@ let () =
 
 (* Additional mounts follow the workspace and its protection mounts in
    configured order; bind mounts use their canonical sources. *)
-let () =
+let mounts () =
   let loaded ?(volume_sources = []) text : Config_loader.t =
     let source =
       Result.get_ok
@@ -1120,16 +1128,17 @@ let () =
   let configured =
     loaded ~volume_sources:[ Some "/home/user/.ssh"; None; None; None ] text
   in
-  assert (
-    mounts (create configured)
-    = [
-        "/project:/workspace";
-        "type=bind,source=/project/.deco,destination=/workspace/.deco,ro=true";
-        "type=bind,source=/home/user/.ssh,destination=/home/dev/.ssh,ro=true";
-        "type=volume,source=cache,destination=/cache";
-        "type=tmpfs,destination=/tmp/build,tmpfs-mode=1777";
-        "type=image,source=alpine,destination=/opt/alpine";
-      ]);
+  Alcotest.(check (list string))
+    "mount values"
+    [
+      "/project:/workspace";
+      "type=bind,source=/project/.deco,destination=/workspace/.deco,ro=true";
+      "type=bind,source=/home/user/.ssh,destination=/home/dev/.ssh,ro=true";
+      "type=volume,source=cache,destination=/cache";
+      "type=tmpfs,destination=/tmp/build,tmpfs-mode=1777";
+      "type=image,source=alpine,destination=/opt/alpine";
+    ]
+    (mounts (create configured));
   let preview = Assemble_plan.render (get (Assemble_plan.make configured)) in
   let contains text =
     let rec loop i =
@@ -1152,7 +1161,9 @@ let () =
   (* Named volumes are inspected first and created with the ownership labels
      after the build and before the container. *)
   let plan = get (Assemble_plan.make configured) in
-  assert (List.map fst plan.Assemble_plan.volumes = [ "cache" ]);
+  Alcotest.(check (list string))
+    "named volumes" [ "cache" ]
+    (List.map fst plan.Assemble_plan.volumes);
   assert (
     contains
       "Check that each configured named volume is missing or was created by \
@@ -1183,7 +1194,9 @@ let () =
          (fun i -> String.sub plain i 12 = "named volume")
          (List.init (String.length plain - 11) Fun.id)));
   (* No volumes adds nothing after the protection mounts. *)
-  assert (List.length (mounts (create (loaded ""))) = 2);
+  Alcotest.(check int)
+    "workspace and .deco only" 2
+    (List.length (mounts (create (loaded ""))));
   (* A canonical source may contain a comma the configured one did not. *)
   assert (
     Assemble_plan.make
@@ -1197,7 +1210,7 @@ let () =
 (* Resource limits are checked first, naming each controller, and passed to
    podman create after the security options; without limits nothing is
    added. *)
-let () =
+let resources () =
   let loaded text : Config_loader.t =
     let source =
       Result.get_ok
@@ -1243,20 +1256,20 @@ let () =
             "container.cap_drop=['ALL']\n\
              container.resources={cpus=2,memory='4g',memory_swap='-1',pids=1024}"))
   in
-  assert (
-    plan.Assemble_plan.resources
-    = [
-        ("cpus", "2"); ("memory", "4g"); ("memory_swap", "-1"); ("pids", "1024");
-      ]);
+  Alcotest.(check (list (pair string string)))
+    "resources"
+    [ ("cpus", "2"); ("memory", "4g"); ("memory_swap", "-1"); ("pids", "1024") ]
+    plan.Assemble_plan.resources;
   let create = literals plan.create in
   let rec after_cap_drop = function
     | "--cap-drop=ALL" :: rest -> rest
     | _ :: rest -> after_cap_drop rest
     | [] -> assert false
   in
-  assert (
-    List.filteri (fun i _ -> i < 4) (after_cap_drop create)
-    = [ "--cpus=2"; "--memory=4g"; "--memory-swap=-1"; "--pids-limit=1024" ]);
+  Alcotest.(check (list string))
+    "resource flags after the security options"
+    [ "--cpus=2"; "--memory=4g"; "--memory-swap=-1"; "--pids-limit=1024" ]
+    (List.filteri (fun i _ -> i < 4) (after_cap_drop create));
   let preview = Assemble_plan.render plan in
   assert (
     contains preview
@@ -1275,3 +1288,29 @@ let () =
       (List.exists
          (fun arg -> String.starts_with ~prefix:"--pids-limit" arg)
          (literals plain.create)))
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "assemble_plan"
+    [
+      ( "plan",
+        [
+          case "default plan" default_plan;
+          case "hooks" hooks;
+          case "shell label" shell_label;
+        ] );
+      ( "container",
+        [
+          case "security options" security_options;
+          case "environment" environment;
+          case "namespaces" namespaces;
+          case "secrets" secrets;
+          case "resource limits" resources;
+        ] );
+      ("network", [ case "mode and DNS" network ]);
+      ( "mounts",
+        [
+          case "protected paths" protected_paths;
+          case "additional mounts" mounts;
+        ] );
+    ]
