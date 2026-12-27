@@ -157,6 +157,24 @@ deco run ci
 
 `deco actions` lists the other actions.
 
+### Tests
+
+The OCaml tests in `test/` use [Alcotest](https://github.com/mirage/alcotest),
+and the CLI tests share helpers in `test/support/`. `dune runtest` runs only
+the tests whose inputs changed; `dune runtest --force` runs them all.
+
+A test can also be run on its own, which lists its cases or runs some of them
+and keeps each case's output under `_build/_tests/` in the current directory.
+A CLI test takes the `deco` binary first (`test_cli` also takes the version),
+and the Alcotest arguments come after it:
+
+```sh
+dune build
+./_build/default/test/test_stop_cli.exe _build/default/bin/deco.exe list
+./_build/default/test/test_stop_cli.exe _build/default/bin/deco.exe test hooks
+./_build/default/test/test_exec_plan.exe test exec 0
+```
+
 ### Updating Dependencies
 
 The dev container, CI and releases all build with the versions in
