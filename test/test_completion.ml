@@ -27,42 +27,42 @@ let names response =
     response
   in
   let names = Completion.project_names ~run () in
-  assert (!calls = 1);
+  Alcotest.(check int) "one Podman call" 1 !calls;
   names
 
 let listing containers = result (Yojson.Basic.to_string (`List containers))
 
 (* Sorted, without duplicates or containers that have no project label. *)
-let () =
+let sorted_unique () =
   assert (names (listing []) = []);
-  assert (
-    names
-      (listing
-         [
-           container ~project:"zeta" "c1";
-           container ~project:"alpha" "c2";
-           container "c3";
-           container ~project:"zeta" "c4";
-         ])
-    = [ "alpha"; "zeta" ])
+  Alcotest.(check (list string))
+    "project names" [ "alpha"; "zeta" ]
+    (names
+       (listing
+          [
+            container ~project:"zeta" "c1";
+            container ~project:"alpha" "c2";
+            container "c3";
+            container ~project:"zeta" "c4";
+          ]))
 
 (* A project can only be selected through an absolute root label. One usable
    container is enough. *)
-let () =
-  assert (
-    names
-      (listing
-         [
-           container ~project:"missing" ~root:None "c1";
-           container ~project:"empty" ~root:(Some "") "c2";
-           container ~project:"relative" ~root:(Some "src/project") "c3";
-           container ~project:"usable" ~root:None "c4";
-           container ~project:"usable" "c5";
-         ])
-    = [ "usable" ])
+let absolute_root () =
+  Alcotest.(check (list string))
+    "usable project" [ "usable" ]
+    (names
+       (listing
+          [
+            container ~project:"missing" ~root:None "c1";
+            container ~project:"empty" ~root:(Some "") "c2";
+            container ~project:"relative" ~root:(Some "src/project") "c3";
+            container ~project:"usable" ~root:None "c4";
+            container ~project:"usable" "c5";
+          ]))
 
 (* Labels that are not valid project names are never offered. *)
-let () =
+let valid_names () =
   let invalid =
     [
       "";
@@ -85,8 +85,21 @@ let () =
     = [ "a.b_c-1" ])
 
 (* Failures give no candidates. *)
-let () =
+let failures () =
   assert (names (Error { Process.operation = "launch"; message = "x" }) = []);
   assert (names (result ~status:(Unix.WEXITED 125) "[]") = []);
   assert (names (result "nope") = []);
   assert (names (result "[{}]") = [])
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "completion"
+    [
+      ( "projects",
+        [
+          case "sorted and unique" sorted_unique;
+          case "absolute root label" absolute_root;
+          case "valid names only" valid_names;
+          case "failures" failures;
+        ] );
+    ]

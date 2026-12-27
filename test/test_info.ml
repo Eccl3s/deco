@@ -7,170 +7,228 @@ let contains s fragment =
   in
   loop 0
 
-let () =
-  let load text =
-    let source = Result.get_ok (Config.Decode.from_string text) in
-    let effective = Result.get_ok (Config.Resolve.apply source) in
-    ({
-       ignored_paths = [];
-       contents = "";
-       project =
-         { root = "/project"; config_path = "/project/.deco/config.toml" };
-       source;
-       effective;
-       host_paths =
-         {
-           build_context = "/project/.deco/build";
-           containerfile = "/project/.deco/build/Containerfile";
-           workspace_source = None;
-           env_files = [];
-           protected = [];
-           deco_protection = Not_applicable;
-           git_protection = Not_applicable;
-           volume_sources = [];
-         };
-       identity = User_identity.Image;
-     }
-      : Config_loader.t)
+(* Fixture: a loaded project, Podman inspection output, and a fake Podman. *)
+let load text =
+  let source = Result.get_ok (Config.Decode.from_string text) in
+  let effective = Result.get_ok (Config.Resolve.apply source) in
+  ({
+     ignored_paths = [];
+     contents = "";
+     project = { root = "/project"; config_path = "/project/.deco/config.toml" };
+     source;
+     effective;
+     host_paths =
+       {
+         build_context = "/project/.deco/build";
+         containerfile = "/project/.deco/build/Containerfile";
+         workspace_source = None;
+         env_files = [];
+         protected = [];
+         deco_protection = Not_applicable;
+         git_protection = Not_applicable;
+         volume_sources = [];
+       };
+     identity = User_identity.Image;
+   }
+    : Config_loader.t)
+
+let loaded = load "[project]\nname = 'example'\ndescription = 'Demo'\n"
+
+let labels ?(extra = []) project =
+  `Assoc
+    ([
+       ("dev.deco.managed", `String "true");
+       ("dev.deco.project", `String project);
+       ("dev.deco.project-root", `String "/project");
+     ]
+    @ List.map (fun (k, v) -> (k, `String v)) extra)
+
+let container ?(project = "example") ?(init = true) ?(image = "iid")
+    ?(workdir = "/") ?(created = `String "2026-11-12T09:30:45+01:00")
+    ?(mounts = []) ?(extra_labels = []) state =
+  Yojson.Basic.to_string
+    (`List
+       [
+         `Assoc
+           [
+             ("Id", `String "cid");
+             ("Image", `String image);
+             ("Created", created);
+             ("State", `Assoc [ ("Status", `String state) ]);
+             ( "Config",
+               `Assoc
+                 [
+                   ("Labels", labels ~extra:extra_labels project);
+                   ("WorkingDir", `String workdir);
+                 ] );
+             ( "HostConfig",
+               `Assoc [ ("UsernsMode", `String ""); ("Init", `Bool init) ] );
+             ("Mounts", `List mounts);
+           ];
+       ])
+
+let image ?(project = "example") ?(workdir = "/")
+    ?(created = `String "2026-11-11T09:14:02.440792071Z") () =
+  Yojson.Basic.to_string
+    (`List
+       [
+         `Assoc
+           [
+             ("Id", `String "iid");
+             ("Created", created);
+             ("Labels", labels project);
+             ("Config", `Assoc [ ("WorkingDir", `String workdir) ]);
+           ];
+       ])
+
+let ok ?(status = Unix.WEXITED 0) stdout =
+  Ok { Process.status; stdout; stderr = "" }
+
+let missing = ok ~status:(Unix.WEXITED 125) ""
+let version_json = Podman_command.version_json
+let image_inspect = Podman_command.inspect "image" "example-dev-image:latest"
+
+let container_inspect =
+  Podman_command.inspect "container" "example-dev-container"
+
+(* A fake Podman: inspections answer [image_result], [container_result] and
+   [volumes] (each other volume is missing); a failed inspection reports
+   absence through [exists]. *)
+let fake ?(version = ok {|{"Client":{"Version":"5.7.0"}}|})
+    ?(image_result = ok (image ())) ?(info = ok "{}") ?(probe_version = ok "")
+    ?(volumes = []) container_result =
+  let calls = ref [] in
+  let run argv =
+    calls := argv :: !calls;
+    let volume name = argv = Podman_command.inspect "volume" name in
+    let volume_exists name = argv = Podman_command.exists "volume" name in
+    if argv = version_json then version
+    else if List.exists (fun (name, _) -> volume name) volumes then
+      snd (List.find (fun (name, _) -> volume name) volumes)
+    else if List.exists volume [ "cache"; "data"; "foreign" ] then missing
+    else if List.exists volume_exists [ "cache"; "data"; "foreign" ] then
+      ok ~status:(Unix.WEXITED 1) ""
+    else if argv = image_inspect then image_result
+    else if argv = container_inspect then container_result
+    else if argv = Podman_command.exists "image" "example-dev-image:latest" then
+      ok ~status:(Unix.WEXITED 1) ""
+    else if argv = Podman_command.exists "container" "example-dev-container"
+    then ok ~status:(Unix.WEXITED 1) ""
+    else if argv = Podman_command.version then probe_version
+    else if argv = Podman_command.info then info
+    else failwith ("Unexpected command: " ^ String.concat " " argv)
   in
-  let loaded = load "[project]\nname = 'example'\ndescription = 'Demo'\n" in
-  let labels ?(extra = []) project =
-    `Assoc
-      ([
-         ("dev.deco.managed", `String "true");
-         ("dev.deco.project", `String project);
-         ("dev.deco.project-root", `String "/project");
-       ]
-      @ List.map (fun (k, v) -> (k, `String v)) extra)
-  in
-  let container ?(project = "example") ?(init = true) ?(image = "iid")
-      ?(workdir = "/") ?(created = `String "2026-11-12T09:30:45+01:00")
-      ?(mounts = []) ?(extra_labels = []) state =
-    Yojson.Basic.to_string
-      (`List
-         [
-           `Assoc
-             [
-               ("Id", `String "cid");
-               ("Image", `String image);
-               ("Created", created);
-               ("State", `Assoc [ ("Status", `String state) ]);
-               ( "Config",
-                 `Assoc
-                   [
-                     ("Labels", labels ~extra:extra_labels project);
-                     ("WorkingDir", `String workdir);
-                   ] );
-               ( "HostConfig",
-                 `Assoc [ ("UsernsMode", `String ""); ("Init", `Bool init) ] );
-               ("Mounts", `List mounts);
-             ];
-         ])
-  in
-  let image ?(project = "example") ?(workdir = "/")
-      ?(created = `String "2026-11-11T09:14:02.440792071Z") () =
-    Yojson.Basic.to_string
-      (`List
-         [
-           `Assoc
-             [
-               ("Id", `String "iid");
-               ("Created", created);
-               ("Labels", labels project);
-               ("Config", `Assoc [ ("WorkingDir", `String workdir) ]);
-             ];
-         ])
-  in
-  let ok ?(status = Unix.WEXITED 0) stdout =
-    Ok { Process.status; stdout; stderr = "" }
-  in
-  let missing = ok ~status:(Unix.WEXITED 125) "" in
-  let version_json = Podman_command.version_json in
-  let image_inspect =
-    Podman_command.inspect "image" "example-dev-image:latest"
-  in
-  let container_inspect =
-    Podman_command.inspect "container" "example-dev-container"
-  in
-  (* A fake Podman: inspections answer [image_result], [container_result] and
-     [volumes] (each other volume is missing); a failed inspection reports
-     absence through [exists]. *)
-  let fake ?(version = ok {|{"Client":{"Version":"5.7.0"}}|})
-      ?(image_result = ok (image ())) ?(info = ok "{}") ?(probe_version = ok "")
-      ?(volumes = []) container_result =
-    let calls = ref [] in
-    let run argv =
-      calls := argv :: !calls;
-      let volume name = argv = Podman_command.inspect "volume" name in
-      let volume_exists name = argv = Podman_command.exists "volume" name in
-      if argv = version_json then version
-      else if List.exists (fun (name, _) -> volume name) volumes then
-        snd (List.find (fun (name, _) -> volume name) volumes)
-      else if List.exists volume [ "cache"; "data"; "foreign" ] then missing
-      else if List.exists volume_exists [ "cache"; "data"; "foreign" ] then
-        ok ~status:(Unix.WEXITED 1) ""
-      else if argv = image_inspect then image_result
-      else if argv = container_inspect then container_result
-      else if argv = Podman_command.exists "image" "example-dev-image:latest"
-      then ok ~status:(Unix.WEXITED 1) ""
-      else if argv = Podman_command.exists "container" "example-dev-container"
-      then ok ~status:(Unix.WEXITED 1) ""
-      else if argv = Podman_command.version then probe_version
-      else if argv = Podman_command.info then info
-      else failwith ("Unexpected command: " ^ String.concat " " argv)
-    in
-    (run, calls)
-  in
-  let no_probe () = Some true in
-  let changed : Trust.status =
-    {
-      state = Trust.Changed;
-      root = "/project";
-      deco_dir = "/project/.deco";
-      digest = { digest = "blake2b-256:abc"; entries = [] };
-      trusted_at = Some 1794388442.;
-      changes =
-        [
-          ("config.toml", Trust_digest.Modified); ("notes", Trust_digest.Added);
-        ];
-      earlier = None;
-      warnings = [];
-    }
-  in
-  let collect ?(loaded = loaded) ?(probe = no_probe) ?(trust = Some changed) run
-      =
-    match Info.collect ~run ~probe ~trust loaded with
-    | Ok (report, None) -> report
-    | Ok (_, Some reason) -> failwith ("unexpectedly unavailable: " ^ reason)
-    | Error _ -> failwith "unexpected error"
-  in
-  (* Everything present, owned, compatible and running. *)
+  (run, calls)
+
+let no_probe () = Some true
+
+let changed : Trust.status =
+  {
+    state = Trust.Changed;
+    root = "/project";
+    deco_dir = "/project/.deco";
+    digest = { digest = "blake2b-256:abc"; entries = [] };
+    trusted_at = Some 1794388442.;
+    changes =
+      [ ("config.toml", Trust_digest.Modified); ("notes", Trust_digest.Added) ];
+    earlier = None;
+    warnings = [];
+  }
+
+let collect ?(loaded = loaded) ?(probe = no_probe) ?(trust = Some changed) run =
+  match Info.collect ~run ~probe ~trust loaded with
+  | Ok (report, None) -> report
+  | Ok (_, Some reason) -> failwith ("unexpectedly unavailable: " ^ reason)
+  | Error _ -> failwith "unexpected error"
+
+(* The report for the fixture with everything present, owned, compatible and
+   running. *)
+let default_report () =
+  let run, _ = fake (ok (container "running")) in
+  collect run
+
+(* A project with four named volume mounts, two sharing a volume. *)
+let with_volumes =
+  load
+    "[project]\n\
+     name = 'example'\n\
+     [[mounts.volumes]]\n\
+     source = 'foreign'\n\
+     target = '/foreign'\n\
+     type = 'volume'\n\
+     [[mounts.volumes]]\n\
+     source = 'cache'\n\
+     target = '/cache'\n\
+     type = 'volume'\n\
+     [[mounts.volumes]]\n\
+     source = 'data'\n\
+     target = '/data'\n\
+     type = 'volume'\n\
+     [[mounts.volumes]]\n\
+     source = 'cache'\n\
+     target = '/cache2'\n\
+     type = 'volume'\n"
+
+let with_volumes =
+  {
+    with_volumes with
+    host_paths =
+      {
+        with_volumes.host_paths with
+        volume_sources = [ None; None; None; None ];
+      };
+  }
+
+(* Everything present, owned, compatible and running. *)
+let complete_report () =
   let run, _ = fake (ok (container "running")) in
   let r = collect run in
-  assert (r.project.name = "example");
-  assert (r.project.description = Some "Demo");
-  assert (r.project.root = "/project");
-  assert (r.project.config = "/project/.deco/config.toml");
+  Alcotest.(check string) "r.project.name" "example" r.project.name;
+  Alcotest.(check (option string))
+    "r.project.description" (Some "Demo") r.project.description;
+  Alcotest.(check string) "r.project.root" "/project" r.project.root;
+  Alcotest.(check string)
+    "r.project.config" "/project/.deco/config.toml" r.project.config;
   assert (r.podman = { available = true; version = Some "5.7.0" });
-  assert (r.image.id = Some "iid" && r.image.exists = Some true);
+  Alcotest.(check (option string)) "r.image.id" (Some "iid") r.image.id;
+  assert (r.image.exists = Some true);
   assert (r.image.owned = Some true);
-  assert (
-    Option.map Timestamp.to_rfc3339 r.image.created
-    = Some "2026-11-11T09:14:02Z");
-  assert (r.container.id = Some "cid" && r.container.exists = Some true);
-  assert (r.container.state = Some "running");
-  assert (r.container.podman_state = Some "running");
-  assert (
-    Option.map Timestamp.to_rfc3339 r.container.created
-    = Some "2026-11-12T08:30:45Z");
+  Alcotest.(check (option string))
+    "image created" (Some "2026-11-11T09:14:02Z")
+    (Option.map Timestamp.to_rfc3339 r.image.created);
+  Alcotest.(check (option string)) "r.container.id" (Some "cid") r.container.id;
+  assert (r.container.exists = Some true);
+  Alcotest.(check (option string))
+    "r.container.state" (Some "running") r.container.state;
+  Alcotest.(check (option string))
+    "r.container.podman_state" (Some "running") r.container.podman_state;
+  Alcotest.(check (option string))
+    "container created" (Some "2026-11-12T08:30:45Z")
+    (Option.map Timestamp.to_rfc3339 r.container.created);
   assert (r.container.owned = Some true);
   assert (r.container.compatible = Some true);
   assert (r.container.incompatibilities = []);
   assert (r.runtime = { user_mode = "image"; workdir = Some "/"; shell = "sh" });
   assert (r.mounts = [] && r.ports = []);
   assert (r.network = { mode = None; dns = [] });
-  assert (r.hooks = [] && r.actions = []);
-  (* Configured hooks are listed by name in execution order. *)
+  assert (r.hooks = [] && r.actions = [])
+
+(* Trust reports the state, digest, approval time and changes. *)
+let trust () =
+  let r = default_report () in
+  assert (
+    r.trust
+    = Some
+        {
+          state = "changed";
+          digest = "blake2b-256:abc";
+          trusted_at = Some 1794388442.;
+          changed = [ ("config.toml", "modified"); ("notes", "added") ];
+          earlier = None;
+        })
+
+(* Configured hooks are listed by name in execution order. *)
+let hooks () =
   let hooked =
     load
       "[project]\n\
@@ -181,16 +239,24 @@ let () =
        pre_enter = 'c'\n"
   in
   let run, _ = fake (ok (container "running")) in
-  assert (
+  Alcotest.(check (list string))
+    "hooks in execution order"
+    [ "post_create"; "pre_enter"; "pre_stop" ]
     (collect ~loaded:hooked run).hooks
-    = [ "post_create"; "pre_enter"; "pre_stop" ]);
-  (* Configured actions are listed by name, sorted. *)
+
+(* Configured actions are listed by name, sorted. *)
+let actions () =
   let with_actions =
     load "[project]\nname = 'example'\n[actions]\ntest = 't'\nbuild = 'b'\n"
   in
   let run, _ = fake (ok (container "running")) in
-  assert ((collect ~loaded:with_actions run).actions = [ "build"; "test" ]);
-  (* Security options are reported as configured, in order. *)
+  Alcotest.(check (list string))
+    "actions sorted" [ "build"; "test" ]
+    (collect ~loaded:with_actions run).actions
+
+(* Security options are reported as configured, in order. *)
+let security_options () =
+  let r = default_report () in
   assert (
     r.security
     = {
@@ -220,8 +286,11 @@ let () =
         cap_add = [ "SYS_ADMIN"; "MKNOD" ];
         cap_drop = [ "ALL" ];
         security_options = [ "label=disable" ];
-      });
-  (* The environment lists sorted names and resolved env files, never values. *)
+      })
+
+(* The environment lists sorted names and resolved env files, never values. *)
+let environment () =
+  let r = default_report () in
   assert (r.environment = { variables = []; env_files = [] });
   let with_environment =
     let loaded =
@@ -255,10 +324,12 @@ let () =
     (fun rendered -> assert (not (contains rendered "SECRET")))
     [
       Info.render_json reported; Info.render_human ~now:0. ~ignored:[] reported;
-    ];
-  (* The network comes from the configuration; DNS keeps configured order. *)
-  let run, _ = fake (ok (container "running")) in
+    ]
+
+(* The network comes from the configuration; DNS keeps configured order. *)
+let network () =
   let networked =
+    let run, _ = fake (ok (container "running")) in
     collect
       ~loaded:
         (load
@@ -280,7 +351,12 @@ let () =
     "dns": [ "9.9.9.9", "2606:4700:4700::1111" ]
   },
   "dns": [ "9.9.9.9", "2606:4700:4700::1111" ],|});
-  (* Namespaces come from the configuration as written, null when unset. *)
+  let human = Info.render_human ~now:0. ~ignored:[] networked in
+  assert (contains human "\nNetwork\n  Mode:        pasta\n");
+  assert (contains human "  DNS:         9.9.9.9, 2606:4700:4700::1111\n")
+
+(* Namespaces come from the configuration as written, null when unset. *)
+let namespaces () =
   let run, _ = fake (ok (container "running")) in
   let namespaced =
     collect
@@ -316,8 +392,10 @@ let () =
   then failwith ns_json;
   let ns_human = Info.render_human ~now:0. ~ignored:[] namespaced in
   assert (contains ns_human "\nNamespaces\n  PID:         host\n");
-  assert (contains ns_human "  User:        nomap\n\nEnvironment\n");
-  (* Secrets report name, type and target only, in configured order. *)
+  assert (contains ns_human "  User:        nomap\n\nEnvironment\n")
+
+(* Secrets report name, type and target only, in configured order. *)
+let secrets () =
   let run, _ = fake (ok (container "running")) in
   let with_secrets =
     collect
@@ -354,9 +432,11 @@ let () =
   let secrets_human = Info.render_human ~now:0. ~ignored:[] with_secrets in
   assert (
     contains secrets_human
-      "\nSecrets\n  npmrc (mount, /home/dev/.npmrc)\n  TOKEN (env)\n\n");
-  (* Resource limits come from the configuration: cpus as a number, an integer
-     when whole, sizes as written, and null when unset. *)
+      "\nSecrets\n  npmrc (mount, /home/dev/.npmrc)\n  TOKEN (env)\n\n")
+
+(* Resource limits come from the configuration: cpus as a number, an integer
+   when whole, sizes as written, and null when unset. *)
+let resources () =
   let run, _ = fake (ok (container "running")) in
   let limited =
     collect
@@ -405,10 +485,12 @@ let () =
       \  Memory:      4g\n\
       \  Memory+swap: -\n\
       \  PIDs:        1024\n\n\
-       Mounts\n");
-  (* Applied mounts follow the workspace mounts in configured order: a bind
-     reports its canonical source, an image its reference, a named volume its
-     name, the others "-". *)
+       Mounts\n")
+
+(* Applied mounts follow the workspace mounts in configured order: a bind
+   reports its canonical source, an image its reference, a named volume its
+   name, the others "-". *)
+let mounts () =
   let run, _ = fake (ok (container "running")) in
   let with_mounts =
     let loaded =
@@ -487,44 +569,15 @@ let () =
       \  - -> /tmp/build (tmpfs, read-write, relabel none)\n");
   let mounts_json = Info.render_json reported in
   assert (contains mounts_json {|"source": "-",|});
-  assert (contains mounts_json {|"source": "cache",|});
-  (* Each distinct named volume is inspected, sorted by name: absent, owned
-     or foreign. A volume another project created is owned: volumes belong to
-     no project. *)
+  assert (contains mounts_json {|"source": "cache",|})
+
+(* Each distinct named volume is inspected, sorted by name: absent, owned
+   or foreign. A volume another project created is owned: volumes belong to
+   no project. *)
+let named_volumes () =
   let volume_json project =
     Yojson.Basic.to_string
       (`List [ `Assoc [ ("Name", `String "v"); ("Labels", labels project) ] ])
-  in
-  let with_volumes =
-    load
-      "[project]\n\
-       name = 'example'\n\
-       [[mounts.volumes]]\n\
-       source = 'foreign'\n\
-       target = '/foreign'\n\
-       type = 'volume'\n\
-       [[mounts.volumes]]\n\
-       source = 'cache'\n\
-       target = '/cache'\n\
-       type = 'volume'\n\
-       [[mounts.volumes]]\n\
-       source = 'data'\n\
-       target = '/data'\n\
-       type = 'volume'\n\
-       [[mounts.volumes]]\n\
-       source = 'cache'\n\
-       target = '/cache2'\n\
-       type = 'volume'\n"
-  in
-  let with_volumes =
-    {
-      with_volumes with
-      host_paths =
-        {
-          with_volumes.host_paths with
-          volume_sources = [ None; None; None; None ];
-        };
-    }
   in
   let run, _ =
     fake
@@ -588,9 +641,11 @@ let () =
       \  cache (exists, owned)\n\
       \  data (missing)\n\
       \  foreign (exists, not owned)\n\n\
-       Network\n");
-  (* Resources left by a moved copy of the project report their old root and
-     whether it is gone, checked with root_gone; owned ones report none. *)
+       Network\n")
+
+(* Resources left by a moved copy of the project report their old root and
+   whether it is gone, checked with root_gone; owned ones report none. *)
+let moved_copy () =
   let moved json =
     let target = {|"dev.deco.project-root":"/project"|} in
     let i =
@@ -613,7 +668,7 @@ let () =
   (match
      Info.collect ~run ~probe:no_probe
        ~root_gone:(fun root ->
-         assert (root = "/old");
+         Alcotest.(check string) "root" "/old" root;
          true)
        ~trust:None loaded
    with
@@ -624,16 +679,18 @@ let () =
       assert (r.container.compatible = None)
   | _ -> assert false);
   let run, _ = fake (ok (container "running")) in
-  (match
-     Info.collect ~run ~probe:no_probe
-       ~root_gone:(fun _ -> failwith "owned resources are not checked")
-       ~trust:None loaded
-   with
+  match
+    Info.collect ~run ~probe:no_probe
+      ~root_gone:(fun _ -> failwith "owned resources are not checked")
+      ~trust:None loaded
+  with
   | Ok (r, None) ->
       assert (r.image.moved_from = None && r.container.moved_from = None)
-  | _ -> assert false);
-  (* Published ports keep configured order with defaults applied; JSON
-     reports the bind address without brackets. *)
+  | _ -> assert false
+
+(* Published ports keep configured order with defaults applied; JSON
+   reports the bind address without brackets. *)
+let ports () =
   let run, _ = fake (ok (container "running")) in
   let published =
     collect
@@ -669,21 +726,11 @@ let () =
   let ports_human = Info.render_human ~now:0. ~ignored:[] published in
   assert (
     contains ports_human
-      "\nPorts\n  127.0.0.1:3000 -> 80/tcp\n  [::1]:5353 -> 53/udp\n");
-  let human = Info.render_human ~now:0. ~ignored:[] networked in
-  assert (contains human "\nNetwork\n  Mode:        pasta\n");
-  assert (contains human "  DNS:         9.9.9.9, 2606:4700:4700::1111\n");
-  assert (
-    r.trust
-    = Some
-        {
-          state = "changed";
-          digest = "blake2b-256:abc";
-          trusted_at = Some 1794388442.;
-          changed = [ ("config.toml", "modified"); ("notes", "added") ];
-          earlier = None;
-        });
-  (* Exact JSON for the complete report. *)
+      "\nPorts\n  127.0.0.1:3000 -> 80/tcp\n  [::1]:5353 -> 53/udp\n")
+
+(* Exact JSON for the complete report. *)
+let exact_json () =
+  let r = default_report () in
   let expected =
     {|{
   "project": {
@@ -759,8 +806,10 @@ let () =
 |}
   in
   let json = Info.render_json r in
-  if json <> expected then failwith json;
-  (* Untrusted: no approval time and no changes. *)
+  Alcotest.(check string) "JSON" expected json
+
+(* Untrusted: no approval time and no changes. *)
+let untrusted () =
   let run, _ = fake (ok (container "running")) in
   let untrusted =
     collect
@@ -783,8 +832,10 @@ let () =
     "trusted_at": null,
     "changed": [],
     "earlier_approval": null
-  },|});
-  (* Reads are batched when read_many is supplied. *)
+  },|})
+
+(* Reads are batched when read_many is supplied. *)
+let batched_reads () =
   let run, _ = fake (ok (container "running")) in
   let batches = ref [] in
   let read_many commands =
@@ -794,8 +845,10 @@ let () =
   (match Info.collect ~run ~read_many ~probe:no_probe ~trust:None loaded with
   | Ok (_, None) -> ()
   | _ -> assert false);
-  assert (!batches = [ [ version_json; image_inspect; container_inspect ] ]);
-  (* Missing resources are reported, not fatal. *)
+  assert (!batches = [ [ version_json; image_inspect; container_inspect ] ])
+
+(* Missing resources are reported, not fatal. *)
+let missing_resources () =
   let run, _ = fake ~image_result:missing (ok (container "exited")) in
   let r = collect run in
   assert (r.image.exists = Some false && r.image.id = None);
@@ -811,8 +864,10 @@ let () =
   assert (r.container.owned = None && r.container.compatible = None);
   let run, _ = fake ~image_result:missing missing in
   let r = collect run in
-  assert (r.image.exists = Some false && r.container.exists = Some false);
-  (* Foreign labels: not owned, so compatibility is not evaluated. *)
+  assert (r.image.exists = Some false && r.container.exists = Some false)
+
+(* Foreign labels: not owned, so compatibility is not evaluated. *)
+let foreign_labels () =
   let run, _ = fake (ok (container ~project:"other" ~init:false "running")) in
   let r = collect run in
   assert (r.container.owned = Some false && r.image.owned = Some true);
@@ -824,21 +879,26 @@ let () =
   in
   let r = collect run in
   assert (r.image.owned = Some false && r.container.owned = Some true);
-  assert (r.container.compatible = None);
-  (* Every mismatch is listed. *)
+  assert (r.container.compatible = None)
+
+(* Every mismatch is listed. *)
+let every_mismatch () =
   let run, _ =
     fake (ok (container ~init:false ~image:"other" ~workdir:"/tmp" "exited"))
   in
   let r = collect run in
   assert (r.container.compatible = Some false);
-  assert (
+  Alcotest.(check (list string))
+    "r.container.incompatibilities"
+    [
+      "Container image differs";
+      "Container init is disabled";
+      "Working directory differs";
+    ]
     r.container.incompatibilities
-    = [
-        "Container image differs";
-        "Container init is disabled";
-        "Working directory differs";
-      ]);
-  (* A create-settings digest that differs is reported. *)
+
+(* A create-settings digest that differs is reported. *)
+let create_digest () =
   let run, _ =
     fake
       (ok
@@ -848,10 +908,13 @@ let () =
   in
   let r = collect run in
   assert (r.container.compatible = Some false);
-  assert (
+  Alcotest.(check (list string))
+    "r.container.incompatibilities"
+    [ "Container settings differ from the configuration; run deco refresh" ]
     r.container.incompatibilities
-    = [ "Container settings differ from the configuration; run deco refresh" ]);
-  (* State mapping. *)
+
+(* State mapping. *)
+let state_mapping () =
   List.iter
     (fun (podman, simple) ->
       assert (Info.state_of_podman podman = simple);
@@ -868,8 +931,10 @@ let () =
       ("paused", "paused");
       ("removing", "unknown");
       ("dead", "unknown");
-    ];
-  (* Missing or unparseable creation times are null. *)
+    ]
+
+(* Missing or unparseable creation times are null. *)
+let creation_times () =
   List.iter
     (fun created ->
       let run, _ =
@@ -879,9 +944,11 @@ let () =
       in
       let r = collect run in
       assert (r.image.created = None && r.container.created = None))
-    [ `Null; `String "yesterday" ];
-  (* Configured workdir wins over the image's; an empty image workdir is
-     unknown. *)
+    [ `Null; `String "yesterday" ]
+
+(* Configured workdir wins over the image's; an empty image workdir is
+   unknown. *)
+let workdir () =
   let run, _ = fake ~image_result:missing missing in
   let r =
     collect
@@ -889,14 +956,18 @@ let () =
         (load "[project]\nname = 'example'\n[container]\nworkdir = '/srv'\n")
       run
   in
-  assert (r.runtime.workdir = Some "/srv" && r.project.description = None);
+  Alcotest.(check (option string))
+    "r.runtime.workdir" (Some "/srv") r.runtime.workdir;
+  assert (r.project.description = None);
   let run, _ =
     fake
       ~image_result:(ok (image ~workdir:"" ()))
       (ok (container ~workdir:"" "running"))
   in
-  assert ((collect run).runtime.workdir = None);
-  (* Keep-id user mode. *)
+  assert ((collect run).runtime.workdir = None)
+
+(* Keep-id user mode. *)
+let keep_id () =
   let keep =
     {
       loaded with
@@ -910,12 +981,16 @@ let () =
     }
   in
   let run, _ = fake ~image_result:missing missing in
-  assert ((collect ~loaded:keep run).runtime.user_mode = "keep-id");
+  Alcotest.(check string)
+    "keep-id user mode" "keep-id" (collect ~loaded:keep run).runtime.user_mode;
   let run, _ = fake ~image_result:missing missing in
-  assert (
+  Alcotest.(check string)
+    "root user mode" "root"
     (collect ~loaded:{ loaded with identity = User_identity.Root } run).runtime
-      .user_mode = "root");
-  (* The workspace mount with each relabel policy. *)
+      .user_mode
+
+(* The workspace mount with each relabel policy. *)
+let workspace_relabel () =
   List.iter
     (fun (toml, relabel) ->
       let base =
@@ -948,9 +1023,11 @@ let () =
       assert (contains json {|"type": "bind"|});
       assert (contains json {|"readonly": false|});
       assert (contains json ({|"relabel": "|} ^ relabel ^ {|"|})))
-    [ ("shared", "shared"); ("private", "private"); ("none", "none") ];
-  (* Protection mounts follow the workspace mount, and the protection states
-     are reported as Host_paths determined them. *)
+    [ ("shared", "shared"); ("private", "private"); ("none", "none") ]
+
+(* Protection mounts follow the workspace mount, and the protection states
+   are reported as Host_paths determined them. *)
+let protection () =
   let protected =
     let base =
       load
@@ -1015,8 +1092,10 @@ let () =
       (Host_paths.Unprotected, "unprotected");
       (Disabled, "disabled");
       (Not_applicable, "not-applicable");
-    ];
-  (* SELinux is detected only when it decides a relabel mismatch. *)
+    ]
+
+(* SELinux is detected only when it decides a relabel mismatch. *)
+let selinux () =
   let mounted =
     let base =
       load
@@ -1052,7 +1131,7 @@ let () =
         fake (ok (container ~workdir:"/workspace" ~mounts:[ bind ] "running"))
       in
       let r = collect ~loaded:mounted ~probe run in
-      assert (!probed = 1);
+      Alcotest.(check int) "one SELinux probe" 1 !probed;
       assert (r.container.compatible = Some compatible))
     [ (true, false); (false, true) ];
   let probed = ref false in
@@ -1063,8 +1142,10 @@ let () =
          probed := true;
          None)
        run);
-  assert (not !probed);
-  (* Podman unavailable: a full report with unknown Podman fields. *)
+  assert (not !probed)
+
+(* Podman unavailable: a full report with unknown Podman fields. *)
+let podman_unavailable () =
   List.iter
     (fun version ->
       let run, calls = fake ~version (ok (container "running")) in
@@ -1073,8 +1154,9 @@ let () =
           assert (reason <> "");
           assert (!calls = [ version_json ]);
           assert (r.podman = { available = false; version = None });
-          assert (r.project.name = "example");
-          assert (r.image.name = "example-dev-image");
+          Alcotest.(check string) "r.project.name" "example" r.project.name;
+          Alcotest.(check string)
+            "r.image.name" "example-dev-image" r.image.name;
           assert (r.image.id = None && r.image.exists = None);
           assert (r.image.owned = None && r.image.created = None);
           assert (r.container.exists = None && r.container.state = None);
@@ -1088,12 +1170,14 @@ let () =
     [
       Error { Process.operation = "launch"; message = "not found" };
       ok ~status:(Unix.WEXITED 125) "";
-    ];
-  (* Without Podman, configured volumes are listed with unknown state. *)
+    ]
+
+(* Without Podman, configured volumes are listed with unknown state. *)
+let volumes_without_podman () =
   let run, _ =
     fake ~version:(ok ~status:(Unix.WEXITED 125) "") (ok (container "running"))
   in
-  (match Info.collect ~run ~probe:no_probe ~trust:None with_volumes with
+  match Info.collect ~run ~probe:no_probe ~trust:None with_volumes with
   | Ok (r, Some _) ->
       assert (
         r.volumes
@@ -1103,8 +1187,10 @@ let () =
       assert (
         contains (Info.render_json r)
           {|{ "name": "cache", "exists": null, "owned": null }|})
-  | _ -> assert false);
-  (* A failed query that leaves Podman usable is an error. *)
+  | _ -> assert false
+
+(* A failed query that leaves Podman usable is an error. *)
+let failed_query () =
   let failing =
     Ok { Process.status = Unix.WSIGNALED 9; stdout = ""; stderr = "" }
   in
@@ -1114,10 +1200,12 @@ let () =
   | _ -> assert false);
   (* ... unless Podman has become unavailable in the meantime. *)
   let run, _ = fake ~probe_version:(ok ~status:(Unix.WEXITED 125) "") failing in
-  (match Info.collect ~run ~probe:no_probe ~trust:None loaded with
+  match Info.collect ~run ~probe:no_probe ~trust:None loaded with
   | Ok (r, Some _) -> assert (not r.podman.available)
-  | _ -> assert false);
-  (* Malformed responses are errors. *)
+  | _ -> assert false
+
+(* Malformed responses are errors. *)
+let malformed_responses () =
   let run, _ = fake (ok "not json") in
   (match Info.collect ~run ~probe:no_probe ~trust:None loaded with
   | Error (Podman.Invalid_response _) -> ()
@@ -1126,3 +1214,55 @@ let () =
   match Info.collect ~run ~probe:no_probe ~trust:None loaded with
   | Error (Podman.Invalid_response _) -> ()
   | _ -> assert false
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "info"
+    [
+      ( "report",
+        [
+          case "complete report" complete_report;
+          case "trust" trust;
+          case "exact JSON" exact_json;
+          case "untrusted" untrusted;
+          case "batched reads" batched_reads;
+          case "missing resources" missing_resources;
+          case "state mapping" state_mapping;
+          case "creation times" creation_times;
+        ] );
+      ( "configuration",
+        [
+          case "hooks" hooks;
+          case "actions" actions;
+          case "security options" security_options;
+          case "environment" environment;
+          case "namespaces" namespaces;
+          case "secrets" secrets;
+          case "resource limits" resources;
+          case "workdir" workdir;
+          case "keep-id" keep_id;
+        ] );
+      ("network", [ case "mode and DNS" network; case "ports" ports ]);
+      ( "mounts",
+        [
+          case "applied mounts" mounts;
+          case "named volumes" named_volumes;
+          case "workspace relabel" workspace_relabel;
+          case "protection" protection;
+          case "SELinux" selinux;
+        ] );
+      ( "compatibility",
+        [
+          case "foreign labels" foreign_labels;
+          case "every mismatch" every_mismatch;
+          case "create-settings digest" create_digest;
+          case "moved copy" moved_copy;
+        ] );
+      ( "podman",
+        [
+          case "unavailable" podman_unavailable;
+          case "volumes without Podman" volumes_without_podman;
+          case "failed query" failed_query;
+          case "malformed responses" malformed_responses;
+        ] );
+    ]

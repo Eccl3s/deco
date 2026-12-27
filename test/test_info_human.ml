@@ -1,141 +1,140 @@
 open Deco
 
-let () =
-  let created =
-    1794388442.
-    (* 2026-11-11T09:14:02Z *)
-  in
-  let now = created +. (9. *. 86400.) in
-  let full : Info.report =
-    {
-      project =
+(* Fixture: a full report with every section set, some values carrying
+   terminal escapes, and a check that compares rendered output. *)
+let created = 1794388442.
+(* 2026-11-11T09:14:02Z *)
+
+let now = created +. (9. *. 86400.)
+
+let full : Info.report =
+  {
+    project =
+      {
+        name = "example";
+        description = Some "Demo";
+        root = "/project";
+        config = "/project/.deco/config.toml";
+      };
+    trust =
+      Some
         {
-          name = "example";
-          description = Some "Demo";
-          root = "/project";
-          config = "/project/.deco/config.toml";
+          state = "changed";
+          digest = "blake2b-256:abc";
+          trusted_at = Some created;
+          changed =
+            [ ("config.toml", "modified"); ("build/Containerfile", "removed") ];
+          earlier = None;
         };
-      trust =
-        Some
-          {
-            state = "changed";
-            digest = "blake2b-256:abc";
-            trusted_at = Some created;
-            changed =
-              [
-                ("config.toml", "modified"); ("build/Containerfile", "removed");
-              ];
-            earlier = None;
-          };
-      podman = { available = true; version = Some "5.7.0" };
-      image =
+    podman = { available = true; version = Some "5.7.0" };
+    image =
+      {
+        name = "example-dev-image";
+        tag = "latest";
+        id = Some "iid";
+        exists = Some true;
+        created = Some created;
+        owned = Some true;
+        moved_from = None;
+      };
+    container =
+      {
+        name = "example-dev-container";
+        id = Some "cid";
+        exists = Some true;
+        state = Some "stopped";
+        podman_state = Some "exited";
+        created = Some (created +. 3600.);
+        owned = Some true;
+        moved_from = None;
+        compatible = Some false;
+        incompatibilities =
+          [ "Container init is disabled"; "Working directory differs" ];
+      };
+    runtime =
+      { user_mode = "keep-id"; workdir = Some "/workspace"; shell = "bash" };
+    security =
+      {
+        privileged = true;
+        devices = [ "/dev/fuse"; "/dev/a:/dev/b:rw" ];
+        cap_add = [ "SYS_ADMIN" ];
+        cap_drop = [ "ALL" ];
+        security_options = [ "label=disable\x1b[2J" ];
+      };
+    namespaces =
+      {
+        pid = Some "host";
+        ipc = None;
+        uts = Some "container:other\x1b[2J";
+        cgroup = None;
+        user = Some "nomap";
+      };
+    secrets =
+      [
+        { name = "npmrc"; kind = "mount"; target = Some "/home/dev/.npmrc" };
+        { name = "TOKEN\x1b[2J"; kind = "env"; target = None };
+      ];
+    environment =
+      {
+        variables = [ "NODE_ENV"; "TOKEN\x1b[2J" ];
+        env_files = [ "/project/.env"; "/host/shared.env" ];
+      };
+    resources =
+      {
+        cpus = Some 2.5;
+        memory = Some "4g\x1b[2J";
+        memory_swap = None;
+        pids = Some 1024;
+      };
+    mounts =
+      [
         {
-          name = "example-dev-image";
-          tag = "latest";
-          id = Some "iid";
-          exists = Some true;
-          created = Some created;
-          owned = Some true;
-          moved_from = None;
+          source = "/project";
+          target = "/workspace";
+          kind = "bind";
+          readonly = false;
+          relabel = "private";
+          protected = false;
         };
-      container =
         {
-          name = "example-dev-container";
-          id = Some "cid";
-          exists = Some true;
-          state = Some "stopped";
-          podman_state = Some "exited";
-          created = Some (created +. 3600.);
-          owned = Some true;
-          moved_from = None;
-          compatible = Some false;
-          incompatibilities =
-            [ "Container init is disabled"; "Working directory differs" ];
+          source = "/project/.deco";
+          target = "/workspace/.deco";
+          kind = "bind";
+          readonly = true;
+          relabel = "none";
+          protected = true;
         };
-      runtime =
-        { user_mode = "keep-id"; workdir = Some "/workspace"; shell = "bash" };
-      security =
         {
-          privileged = true;
-          devices = [ "/dev/fuse"; "/dev/a:/dev/b:rw" ];
-          cap_add = [ "SYS_ADMIN" ];
-          cap_drop = [ "ALL" ];
-          security_options = [ "label=disable\x1b[2J" ];
+          source = "-";
+          target = "/tmp/build";
+          kind = "tmpfs";
+          readonly = false;
+          relabel = "none";
+          protected = false;
         };
-      namespaces =
-        {
-          pid = Some "host";
-          ipc = None;
-          uts = Some "container:other\x1b[2J";
-          cgroup = None;
-          user = Some "nomap";
-        };
-      secrets =
-        [
-          { name = "npmrc"; kind = "mount"; target = Some "/home/dev/.npmrc" };
-          { name = "TOKEN\x1b[2J"; kind = "env"; target = None };
-        ];
-      environment =
-        {
-          variables = [ "NODE_ENV"; "TOKEN\x1b[2J" ];
-          env_files = [ "/project/.env"; "/host/shared.env" ];
-        };
-      resources =
-        {
-          cpus = Some 2.5;
-          memory = Some "4g\x1b[2J";
-          memory_swap = None;
-          pids = Some 1024;
-        };
-      mounts =
-        [
-          {
-            source = "/project";
-            target = "/workspace";
-            kind = "bind";
-            readonly = false;
-            relabel = "private";
-            protected = false;
-          };
-          {
-            source = "/project/.deco";
-            target = "/workspace/.deco";
-            kind = "bind";
-            readonly = true;
-            relabel = "none";
-            protected = true;
-          };
-          {
-            source = "-";
-            target = "/tmp/build";
-            kind = "tmpfs";
-            readonly = false;
-            relabel = "none";
-            protected = false;
-          };
-        ];
-      protection = { deco = "protected"; git = "unprotected" };
-      volumes =
-        [
-          { name = "cache"; exists = Some true; owned = Some true };
-          { name = "data"; exists = Some false; owned = None };
-          { name = "foreign\x1b[2J"; exists = Some true; owned = Some false };
-          { name = "later"; exists = None; owned = None };
-        ];
-      network = { mode = Some "pasta"; dns = [ "1.1.1.1"; "fe80::1\x1b[2J" ] };
-      ports =
-        [
-          { host = 8080; container = 80; protocol = "tcp"; bind = "127.0.0.1" };
-          { host = 5353; container = 53; protocol = "udp"; bind = "::1" };
-        ];
-      hooks = [ "post_start" ];
-      actions = [ "test" ];
-    }
-  in
-  let check name actual expected =
-    if actual <> expected then
-      failwith (Printf.sprintf "%s:\n%s\nexpected:\n%s" name actual expected)
-  in
+      ];
+    protection = { deco = "protected"; git = "unprotected" };
+    volumes =
+      [
+        { name = "cache"; exists = Some true; owned = Some true };
+        { name = "data"; exists = Some false; owned = None };
+        { name = "foreign\x1b[2J"; exists = Some true; owned = Some false };
+        { name = "later"; exists = None; owned = None };
+      ];
+    network = { mode = Some "pasta"; dns = [ "1.1.1.1"; "fe80::1\x1b[2J" ] };
+    ports =
+      [
+        { host = 8080; container = 80; protocol = "tcp"; bind = "127.0.0.1" };
+        { host = 5353; container = 53; protocol = "udp"; bind = "::1" };
+      ];
+    hooks = [ "post_start" ];
+    actions = [ "test" ];
+  }
+
+let check name actual expected = Alcotest.(check string) name expected actual
+
+(* Every section of a full report. *)
+let full_report () =
   check "full"
     (Info.render_human ~now ~ignored:[] full)
     {|Project
@@ -233,9 +232,11 @@ Hooks
 
 Actions
   test
-|};
-  (* Podman unavailable: unknown values are "-", empty collections "none",
-     and ignored settings close the report. *)
+|}
+
+(* Podman unavailable: unknown values are "-", empty collections "none",
+   and ignored settings close the report. *)
+let podman_unavailable () =
   let sparse : Info.report =
     {
       project = { full.project with description = None };
@@ -377,8 +378,10 @@ Actions
 Ignored planned settings (not applied yet):
   hooks.post_start
   actions
-|};
-  (* A state Podman reports identically is shown once. *)
+|}
+
+(* A state Podman reports identically is shown once. *)
+let same_state () =
   let running =
     {
       full with
@@ -391,8 +394,10 @@ Ignored planned settings (not applied yet):
     }
   in
   let out = Info.render_human ~now ~ignored:[] running in
-  assert (List.mem "  State:       running" (String.split_on_char '\n' out));
-  (* Reported values cannot inject terminal sequences. *)
+  assert (List.mem "  State:       running" (String.split_on_char '\n' out))
+
+(* Reported values cannot inject terminal sequences. *)
+let escaped_values () =
   let hostile : Info.report =
     {
       full with
@@ -421,9 +426,11 @@ Ignored planned settings (not applied yet):
       "  /s\\x09t -> /workspace (bind, read-write, relabel private)";
       "  x\\x1by";
       "    - added evil\\x1b[2J";
-    ];
-  (* A resource left by a moved copy of the project says where, and whether
-     that copy is gone; JSON reports the same as moved_from. *)
+    ]
+
+(* A resource left by a moved copy of the project says where, and whether
+   that copy is gone; JSON reports the same as moved_from. *)
+let moved_copy () =
   let moved gone : Info.report =
     {
       full with
@@ -473,9 +480,11 @@ Ignored planned settings (not applied yet):
            String.trim line = {|"moved_from": null,|}
            || String.trim line = {|"moved_from": null|})
          (String.split_on_char '\n' plain))
-    = 2);
-  (* An earlier approval at a missing root is shown in the trust section, and
-     in JSON as earlier_approval. *)
+    = 2)
+
+(* An earlier approval at a missing root is shown in the trust section, and
+   in JSON as earlier_approval. *)
+let earlier_approval () =
   let earlier : Info.report =
     {
       full with
@@ -509,3 +518,21 @@ Ignored planned settings (not applied yet):
           ("root", `String "/old\027");
           ("trusted_at", `String "2026-11-11T09:14:02Z");
         ])
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "info_human"
+    [
+      ( "render",
+        [
+          case "every section" full_report;
+          case "Podman unavailable" podman_unavailable;
+          case "state shown once" same_state;
+          case "escaped values" escaped_values;
+        ] );
+      ( "resources",
+        [
+          case "moved copy" moved_copy;
+          case "earlier approval at a missing root" earlier_approval;
+        ] );
+    ]
