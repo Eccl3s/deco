@@ -29,7 +29,7 @@ mode=os.environ['DECO_PTY_MODE']; marker=root/'started'
 with open(root/'calls','a') as log: log.write(json.dumps(a)+'\\n')
 labels={'dev.deco.managed':'true','dev.deco.project':'foreign' if mode=='owner' else 'example','dev.deco.project-root':str(root)}
 if a[0]=='version': sys.exit(125 if mode=='unavailable' else 0)
-elif a[:2]==['image','inspect']: print(json.dumps([dict(Id='iid',Labels=labels,Config=dict(WorkingDir='/'))]))
+elif a[:2]==['image','inspect']: print(json.dumps([dict(Id='iid',Labels={**labels,'dev.deco.built-at':'2020-01-01T00:00:00Z'},Config=dict(WorkingDir='/'))]))
 elif a[:2]==['container','inspect']:
  if mode=='missing': sys.exit(125)
  print(json.dumps([dict(Id='cid',Image='iid',State=dict(Status='exited' if mode in ('stopped','pre-enter') and not marker.exists() else 'running'),Config=dict(Labels=labels,WorkingDir='/'),HostConfig=dict(UsernsMode='',Init=True),Mounts=[])]))
@@ -88,6 +88,13 @@ else: sys.exit(99)
             if mode in ('running','stopped','pre-enter'):
                 assert b'31 91' in data and b'GOT:hello' in data,(mode,data)
             calls=(root/'calls').read_text()
+            # The old image is reported before any hook and the shell.
+            warning=data.find(b'deco: warning: image built ')
+            if mode in ('running','stopped','interrupt','pre-enter','pre-enter-fail'):
+                assert warning>=0 and data.count(b'deco: warning')==1,(mode,data)
+                for later in (b'HOOK:',b'31 91',b'READY'):
+                    assert later not in data or warning<data.index(later),(mode,data)
+            else: assert warning<0,(mode,data)
             if mode == 'pre-enter':
                 # post_start after the start, then pre_enter, then the shell.
                 assert data.index(b'HOOK:echo post') < data.index(b'HOOK:echo pre') < data.index(b'GOT:hello'),data

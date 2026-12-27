@@ -28,6 +28,9 @@ releases may change behaviour.
 - `deco stop` stops the container left by a moved copy of the project when
   the old location no longer exists, without running hooks in it.
 - Images record when they were last built in the `dev.deco.built-at` label.
+- `deco assemble`, `deco start` and `deco shell` warn when the image was built
+  longer ago than the new `image.max_age` setting, `"30d"` by default, and
+  suggest `deco refresh`. `"off"` disables the warning.
 
 ### Changed
 

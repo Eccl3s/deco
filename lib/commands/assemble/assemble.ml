@@ -37,6 +37,7 @@ let built_step = step [ "podman"; "--remote=false"; "build" ]
 let run ?now ?execute ?read_many
     ?(probe = fun () -> Container_runtime.local_selinux ()) ?hook
     ?(warn = fun (_ : string) -> ()) ?(on_ready = fun (_ : outcome) -> Ok ())
+    ?(on_image = fun (_ : Podman.image) -> ())
     ?(root_gone = Ownership.root_gone)
     ?(on_moved = fun (_ : Remove.moved) -> ()) loaded =
   let concurrent = Option.is_some read_many || Option.is_none execute in
@@ -443,6 +444,7 @@ let run ?now ?execute ?read_many
   let* () =
     match on_ready outcome with Ok () -> Ok () | Error cause -> fail cause
   in
+  on_image image;
   (* Hooks run in the verified running container: post_create on its first
      start, then post_start after any start. *)
   let run_hook name =

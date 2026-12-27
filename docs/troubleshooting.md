@@ -138,6 +138,16 @@ difference under `Compatible`. See
 Changes to the Containerfile aren't detected at all. If the container doesn't
 have what you just added to the image, run `deco refresh`.
 
+## Image built a long time ago
+
+```text
+deco: warning: image built 45 days ago; run 'deco refresh' to rebuild it
+```
+
+The image is older than `image.max_age`, 30 days by default. The command still
+works. Rebuild the image, or change or turn off the limit; see
+[Image age](configuration.md#image-age).
+
 ## SELinux and mounts
 
 On SELinux hosts such as Fedora, the container can't read a bind mount that

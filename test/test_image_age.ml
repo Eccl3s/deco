@@ -41,6 +41,22 @@ let unknown () =
       check value "unknown" (status ~now [ (Image_age.label, value) ]))
     [ ""; "yesterday"; "1800000000"; "2027-01-15"; "2027-01-15T08:00:00" ]
 
+let warning () =
+  let warning ?(max_age = Some day) days =
+    Image_age.warning
+      (Image_age.of_labels
+         ~now:(at +. float_of_int (days * day))
+         ~max_age
+         [ label at ])
+  in
+  let check = Alcotest.(check (option string)) in
+  check "stale"
+    (Some "warning: image built 12 days ago; run 'deco refresh' to rebuild it")
+    (warning 12);
+  check "fresh" None (warning 1);
+  check "no limit" None (warning ~max_age:None 12);
+  check "unknown" None (Image_age.warning Unknown)
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "image_age"
@@ -50,5 +66,6 @@ let () =
           case "label" label_format;
           case "age limit" limit;
           case "unknown age" unknown;
+          case "warning" warning;
         ] );
     ]

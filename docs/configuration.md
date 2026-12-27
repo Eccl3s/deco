@@ -45,6 +45,7 @@ or digit.
 [image]
 name = "my-project-dev-image"
 tag = "latest"
+max_age = "30d"
 
 [build]
 context = ".deco/build"
@@ -61,6 +62,7 @@ NODE_VERSION = "22"
 | --- | --- | --- |
 | `image.name` | `<project.name>-dev-image` | The local image name, without a tag. |
 | `image.tag` | `latest` | The local image tag. |
+| `image.max_age` | `30d` | How old the image may get before Deco warns: a number of hours (`12h`), days (`30d`) or weeks (`2w`), or `off`. |
 | `build.context` | `.deco/build` | The directory sent to the build. Relative paths resolve from the project root. |
 | `build.containerfile` | `Containerfile` | The Containerfile, relative to the build context. |
 | `build.target` | none | A stage of a multi-stage build. |
@@ -78,6 +80,27 @@ kept in the image's history.
 
 Deco doesn't notice changes to the Containerfile or build context. Run
 `deco refresh` to rebuild.
+
+### Image age
+
+An image that is never rebuilt misses package and security updates. When it was
+last built longer ago than `image.max_age`, `assemble`, `start` and `shell` warn
+on stderr and carry on:
+
+```text
+deco: warning: image built 45 days ago; run 'deco refresh' to rebuild it
+```
+
+The age counts from the last build, not from the last package update. With
+`build.no_cache = false`, a rebuild can reuse cached layers, which makes the
+image new again without updating the packages in them. Set
+`build.no_cache = true`, and `build.pull = true` for a newer base image, to
+update everything on each rebuild.
+
+Images built by a version of Deco that didn't record the build time have no
+known age, so there is no warning until they are rebuilt. Changing `max_age`
+doesn't need a refresh, but like any change under `.deco/` it needs
+`deco trust`.
 
 ## User
 

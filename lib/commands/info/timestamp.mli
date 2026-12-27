@@ -10,6 +10,10 @@ val to_rfc3339 : float -> string
 (** UTC with second precision, truncating fractions: ["2026-11-20T08:39:25Z"].
 *)
 
+val age : now:float -> float -> string
+(** The age of a time relative to [now] in the largest whole unit, up to days:
+    ["9 days ago"], ["just now"] or ["in the future"], as in {!to_human}. *)
+
 val to_human : now:float -> float -> string
 (** UTC to the minute with the age relative to [now]:
     ["2026-11-11 09:14 UTC (9 days ago)"]. An age under a minute either way is

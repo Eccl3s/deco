@@ -175,6 +175,16 @@ let load_trusted_project ?no_hooks ?force ?keep_volumes ~command ~dry_run
     (load_project_trust ?no_hooks ?force ?keep_volumes ~command ~dry_run
        selection)
 
+let warn_stale_image loaded (image : Deco.Podman.image) =
+  let max_age =
+    loaded.Deco.Config_loader.effective.Config.Effective.image
+      .Config.Effective.max_age
+  in
+  let labels = (image.Deco.Podman.labels [@warning "-42"]) in
+  Deco.Image_age.of_labels ~now:(Unix.gettimeofday ()) ~max_age labels
+  |> Deco.Image_age.warning
+  |> Option.iter (fun warning -> prerr_endline ("deco: " ^ warning))
+
 let report_execution_result = function
   | Ok outcome -> (
       match outcome.Deco.Exec.status with

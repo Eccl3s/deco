@@ -47,7 +47,9 @@ let assemble selection dry_run =
               ~execute:runners.Build_output.execute
               ~hook:runners.Build_output.hook
               ~warn:(fun message -> prerr_endline ("deco: " ^ message))
-              ~on_ready ~on_moved:Cli_common.announce_moved loaded
+              ~on_ready
+              ~on_image:(Cli_common.warn_stale_image loaded)
+              ~on_moved:Cli_common.announce_moved loaded
           with e ->
             runners.Build_output.close false;
             raise e

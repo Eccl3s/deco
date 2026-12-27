@@ -52,7 +52,7 @@ case "$1 $2" in
  'version ') exit 0;;
  'info --format') printf '{}';;
  'image inspect') image_present || exit 125
-   printf '[{"Id":"%s","Labels":{%s},"Config":{"User":"","WorkingDir":"/"}}]' "$IID" "$LABELS";;
+   printf '[{"Id":"%s","Labels":{%s,"dev.deco.built-at":"2020-01-01T00:00:00Z"},"Config":{"User":"","WorkingDir":"/"}}]' "$IID" "$LABELS";;
  'image exists') image_present || exit 1;;
  'container inspect') container_present || exit 125
    if test "$4" = cid && test -f "$L.removed"; then exit 125; fi; container_json;;
@@ -270,7 +270,9 @@ let moved () =
 let keep_image () =
   trusted ();
   install "ok";
-  let out, _ = run [ "refresh"; "--keep-image" ] 0 in
+  let out, err = run [ "refresh"; "--keep-image" ] 0 in
+  (* The fake image is years old, but refresh does not suggest itself. *)
+  Alcotest.(check string) "no stale image warning" "" err;
   Alcotest.(check string)
     "out"
     "Kept image example-dev-image:latest (--keep-image)\n\

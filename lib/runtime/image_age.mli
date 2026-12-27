@@ -22,3 +22,7 @@ type t =
 val of_labels : now:float -> max_age:int option -> (string * string) list -> t
 (** The age of an image with these labels. [max_age] is
     {!Config.Effective.image.max_age}; with [None] no image is stale. *)
+
+val warning : t -> string option
+(** For a stale image, the warning that suggests [deco refresh], without the
+    [deco:] prefix; [None] for any other. *)

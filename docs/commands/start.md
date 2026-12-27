@@ -30,6 +30,9 @@ and that the container still matches the configuration. An incompatible
 container, or one in an unsupported state such as `paused`, exits with code 4;
 use [`deco refresh`](refresh.md) to recreate it.
 
+If the image is older than `image.max_age`, `start` warns on stderr; see
+[Image age](../configuration.md#image-age).
+
 If `post_start` fails, the container is left running and `start` exits with
 the hook's status.
 

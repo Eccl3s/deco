@@ -23,7 +23,9 @@ let run ?(path = temp ^ "/fake") ?(env = []) args expected =
   if status <> Unix.WEXITED expected then failwith stderr;
   (stdout, stderr)
 
-(* A project, a child directory to run deco in, and the fake Podman. *)
+(* A project, a child directory to run deco in, and the fake Podman. Its image
+   is years old, so every empty stderr below also shows that [exec] does not
+   warn about it. *)
 let () =
   let mkdir p = Unix.mkdir (temp ^ p) 0o700 in
   mkdir "/.deco";
@@ -39,7 +41,7 @@ case "$1 $2" in
   'version ') exit 0;;
   'info --format') printf '{}';;
   'image exists'|'container exists') exit 0;;
-  'image inspect') printf '%s' '[{"Id":"iid","Labels":{"dev.deco.managed":"true","dev.deco.project":"example","dev.deco.project-root":"ROOT"},"Config":{"WorkingDir":"/"}}]';;
+  'image inspect') printf '%s' '[{"Id":"iid","Labels":{"dev.deco.built-at":"2020-01-01T00:00:00Z","dev.deco.managed":"true","dev.deco.project":"example","dev.deco.project-root":"ROOT"},"Config":{"WorkingDir":"/"}}]';;
   'container inspect') state=running; if [ -n "$DECO_TEST_STOPPED" ] && [ ! -f "$DECO_TEST_LOG.started" ]; then state=exited; fi; printf '%s' '[{"Id":"cid","Image":"iid","State":{"Status":"'"$state"'"},"Config":{"Labels":{"dev.deco.managed":"true","dev.deco.project":"example","dev.deco.project-root":"ROOT"},"WorkingDir":"/"},"HostConfig":{"UsernsMode":"","Init":true},"Mounts":[]}]';;
   'start --') [ "$3" = cid ] || exit 93; : > "$DECO_TEST_LOG.started";;
   'exec --') printf '%s\n' "$*" >> "$DECO_TEST_LOG"; printf 'hook-output\n'; exit "${DECO_TEST_HOOK_STATUS:-0}";;

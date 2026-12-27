@@ -1,4 +1,5 @@
-let run ?execute ?read_many ?probe ?hook (loaded : Config_loader.t) ~tty =
+let run ?execute ?read_many ?probe ?hook ?on_image (loaded : Config_loader.t)
+    ~tty =
   if not tty then
     Error
       {
@@ -7,7 +8,7 @@ let run ?execute ?read_many ?probe ?hook (loaded : Config_loader.t) ~tty =
         started = false;
       }
   else
-    Exec.run ?execute ?read_many ?probe ?hook
+    Exec.run ?execute ?read_many ?probe ?hook ?on_image
       ~before_exec:(fun ~container_id ->
         Hook.run ?run:hook loaded ~container_id Hook.Pre_enter)
       loaded ~tty:true

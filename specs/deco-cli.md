@@ -150,6 +150,17 @@ image is *stale* when its age is known and more than `image.max_age`. Podman cop
 image labels to containers; Deco ignores the label there. Dry runs show the time
 as `<build-time>`.
 
+When the image is stale, `assemble`, `start` and `shell` write a warning to
+stderr once the container is running, before any hook and before the shell:
+
+```text
+deco: warning: image built 45 days ago; run 'deco refresh' to rebuild it
+```
+
+They warn whether or not the container was already running, and the exit status
+does not change. Other commands, including `exec`, `run` and `refresh`, and all
+dry runs do not warn.
+
 Named volumes created by Deco receive only the `dev.deco.managed` label. A
 named volume belongs to no project or root: several projects may configure
 the same volume, for example to share a package cache, and a project keeps its

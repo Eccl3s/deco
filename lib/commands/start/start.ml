@@ -9,7 +9,7 @@ type error = { cause : cause; started : bool }
 type outcome = { environment : Container_runtime.environment; started : bool }
 
 let run ?run ?read_many ?(probe = fun () -> Container_runtime.local_selinux ())
-    ?hook loaded =
+    ?hook ?(on_image = fun (_ : Podman.image) -> ()) loaded =
   let injected = run in
   let run = Option.value ~default:(fun argv -> Process.run argv) run in
   let read_many =
@@ -37,8 +37,9 @@ let run ?run ?read_many ?(probe = fun () -> Container_runtime.local_selinux ())
   in
   let* initial = inspect () in
   let container_id = initial.container.id in
-  if initial.container.state = "running" then
-    Ok { environment = initial; started = false }
+  if initial.container.state = "running" then (
+    on_image initial.image;
+    Ok { environment = initial; started = false })
   else
     let argv =
       Command_plan.resolve ~image_id:initial.image.id ~container_id plan.start
@@ -59,7 +60,8 @@ let run ?run ?read_many ?(probe = fun () -> Container_runtime.local_selinux ())
       then fail (Conflict "Resource ID changed after start")
       else if current.container.state <> "running" then
         fail (Runtime "Container is not running after start")
-      else
+      else (
+        on_image current.image;
         (* A container that was never started (an earlier assemble created it
            but did not get as far as starting it) still owes post_create. *)
         let run_hook name =
@@ -73,4 +75,4 @@ let run ?run ?read_many ?(probe = fun () -> Container_runtime.local_selinux ())
           else Ok ()
         in
         let* () = run_hook Hook.Post_start in
-        Ok { environment = current; started = true })
+        Ok { environment = current; started = true }))

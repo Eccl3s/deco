@@ -56,6 +56,7 @@ val run :
   ?hook:Hook.runner ->
   ?warn:(string -> unit) ->
   ?on_ready:(outcome -> (unit, cause) result) ->
+  ?on_image:(Podman.image -> unit) ->
   ?root_gone:(string -> bool) ->
   ?on_moved:(Remove.moved -> unit) ->
   Config_loader.t ->
@@ -71,15 +72,16 @@ val run :
     container is created, each missing one is created with
     {!Assemble_plan.t.volumes} and verified. [on_ready] is called once the
     container is verified running, before any hook; an error from it fails the
-    run with that cause and runs no hook. Then a container on its first start
-    (created by this run, or created earlier but never started) runs
-    [post_create], and a created or started container runs [post_start], with
-    [hook]; an already running container runs no hook. A failed hook stops later
-    hooks and leaves the container running. Just before creating a container,
-    the {!Assemble_plan.unprotected_git} warning, if any, is passed to [warn].
-    When [network.mode] is [pasta] and [podman create] fails, the [Runtime]
-    message ends with {!pasta_hint} on its own lines; Deco never retries with
-    another mode.
+    run with that cause and runs no hook. Next, still before any hook,
+    [on_image] is called with the image the container uses. Then a container on
+    its first start (created by this run, or created earlier but never started)
+    runs [post_create], and a created or started container runs [post_start],
+    with [hook]; an already running container runs no hook. A failed hook stops
+    later hooks and leaves the container running. Just before creating a
+    container, the {!Assemble_plan.unprotected_git} warning, if any, is passed
+    to [warn]. When [network.mode] is [pasta] and [podman create] fails, the
+    [Runtime] message ends with {!pasta_hint} on its own lines; Deco never
+    retries with another mode.
 
     The initial inspections also accept a container or image left by a moved
     copy of the project while [root_gone] (default {!Ownership.root_gone})

@@ -17,3 +17,11 @@ let of_labels ~now ~max_age labels =
           Built { at; age; stale }
       | Some _ | None -> Unknown)
   | [] | _ :: _ :: _ -> Unknown
+
+let warning = function
+  | Built { at; age; stale = true } ->
+      Some
+        ("warning: image built "
+        ^ Timestamp.age ~now:(at +. age) at
+        ^ "; run 'deco refresh' to rebuild it")
+  | Built { stale = false; _ } | Unknown -> None
