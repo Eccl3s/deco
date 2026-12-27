@@ -85,7 +85,7 @@ let needs_yes () =
       Alcotest.(check (option string))
         "trust state without --yes" (Some "untrusted") (state_of ());
       let out, err = run ?term [ "trust"; "--dry-run" ] 0 in
-      assert (contains out "Planned settings");
+      assert (contains out "\nActions\n");
       Alcotest.(check string) "err" "" err;
       Alcotest.(check (option string))
         "trust state after a dry run" (Some "untrusted") (state_of ()))

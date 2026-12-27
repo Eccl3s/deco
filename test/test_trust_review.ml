@@ -64,7 +64,7 @@ let root_mode () =
   let review = Deco.Trust_review.render ~now:0. status loaded in
   if not (contains review "  User mode:      root\n") then failwith review
 
-(* Defaults: nothing flagged, no changes section, no planned settings. *)
+(* Defaults: nothing flagged, no changes section. *)
 let defaults () =
   let root = Filename.concat temp "plain" in
   let loaded, status = project root "project.name='plain'\n" in
@@ -147,15 +147,12 @@ let defaults () =
         "Actions";
         "  none";
         "";
-        "Planned settings (accepted, not applied by this version)";
-        "  none";
-        "";
       ]
   in
   Alcotest.(check string) "review" expected review
 
-(* Flags, build argument names without values, planned settings, changes
-   and escaping. *)
+(* Flags, build argument names without values, changes and
+   escaping. *)
 let flagged () =
   let root = Filename.concat temp "risky\027[2J" in
   let loaded, status =
@@ -235,14 +232,12 @@ let flagged () =
       "  Workspace:      " ^ outside
       ^ " -> /workspace (read-write)  [outside the project]\n";
       "  Volumes:        cache -> /cache (volume, read-write)\n";
-      "\nPlanned settings (accepted, not applied by this version)\n  none\n";
       "\n\
        Hooks\n\
       \  post_create = curl example | sh\n\
       \  pre_stop = echo \\x1b[2J\n\n\
        Actions\n\
-      \  test = line one\\x0aline two\n\n\
-       Planned settings";
+      \  test = line one\\x0aline two\n";
     ];
   assert (not (contains review "secret-looking-value"));
   assert (not (contains review "SECRET_VALUE"));

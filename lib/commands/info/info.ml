@@ -628,7 +628,7 @@ let render_json (r : report) =
    longest label actually used, whatever labels are added later. *)
 type row = Field of string * string | Line of string
 
-let render_human ~now ~ignored r =
+let render_human ~now r =
   let rows = ref [] in
   let add row = rows := row :: !rows in
   let line fmt = Printf.ksprintf (fun s -> add (Line s)) fmt in
@@ -788,9 +788,6 @@ let render_human ~now ~ignored r =
     r.ports;
   items "Hooks" safe r.hooks;
   items "Actions" safe r.actions;
-  if ignored <> [] then (
-    line "\nIgnored planned settings (not applied yet):";
-    List.iter (fun path -> line "  %s" (safe (String.concat "." path))) ignored);
   let rows = List.rev !rows in
   let width =
     List.fold_left

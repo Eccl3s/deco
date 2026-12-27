@@ -323,9 +323,7 @@ let environment () =
       });
   List.iter
     (fun rendered -> assert (not (contains rendered "SECRET")))
-    [
-      Info.render_json reported; Info.render_human ~now:0. ~ignored:[] reported;
-    ]
+    [ Info.render_json reported; Info.render_human ~now:0. reported ]
 
 (* The network comes from the configuration; DNS keeps configured order. *)
 let network () =
@@ -352,7 +350,7 @@ let network () =
     "dns": [ "9.9.9.9", "2606:4700:4700::1111" ]
   },
   "dns": [ "9.9.9.9", "2606:4700:4700::1111" ],|});
-  let human = Info.render_human ~now:0. ~ignored:[] networked in
+  let human = Info.render_human ~now:0. networked in
   assert (contains human "\nNetwork\n  Mode:        pasta\n");
   assert (contains human "  DNS:         9.9.9.9, 2606:4700:4700::1111\n")
 
@@ -391,7 +389,7 @@ let namespaces () =
     "user": "nomap"
   },|})
   then failwith ns_json;
-  let ns_human = Info.render_human ~now:0. ~ignored:[] namespaced in
+  let ns_human = Info.render_human ~now:0. namespaced in
   assert (contains ns_human "\nNamespaces\n  PID:         host\n");
   assert (contains ns_human "  User:        nomap\n\nEnvironment\n")
 
@@ -430,7 +428,7 @@ let secrets () =
   ],|})
   then failwith secrets_json;
   assert (not (contains secrets_json "0400"));
-  let secrets_human = Info.render_human ~now:0. ~ignored:[] with_secrets in
+  let secrets_human = Info.render_human ~now:0. with_secrets in
   assert (
     contains secrets_human
       "\nSecrets\n  npmrc (mount, /home/dev/.npmrc)\n  TOKEN (env)\n\n")
@@ -479,7 +477,7 @@ let resources () =
   assert (contains (Info.render_json whole) {|"cpus": 2,|});
   assert (
     contains
-      (Info.render_human ~now:0. ~ignored:[] limited)
+      (Info.render_human ~now:0. limited)
       "\n\
        Resources\n\
       \  CPUs:        2.5\n\
@@ -561,7 +559,7 @@ let mounts () =
           protected = false;
         };
       ]);
-  let mounts_human = Info.render_human ~now:0. ~ignored:[] reported in
+  let mounts_human = Info.render_human ~now:0. reported in
   assert (
     contains mounts_human
       "  /home/user/.ssh -> /home/dev/.ssh (bind, read-only, relabel private)\n\
@@ -634,7 +632,7 @@ let named_volumes () =
     { "name": "foreign", "exists": true, "owned": false }
   ],
   "network": |});
-  let volumes_human = Info.render_human ~now:0. ~ignored:[] reported in
+  let volumes_human = Info.render_human ~now:0. reported in
   assert (
     contains volumes_human
       "\n\
@@ -724,7 +722,7 @@ let ports () =
     { "host": 5353, "container": 53, "protocol": "udp", "bind": "::1" }
   ],|})
   then failwith ports_json;
-  let ports_human = Info.render_human ~now:0. ~ignored:[] published in
+  let ports_human = Info.render_human ~now:0. published in
   assert (
     contains ports_human
       "\nPorts\n  127.0.0.1:3000 -> 80/tcp\n  [::1]:5353 -> 53/udp\n")

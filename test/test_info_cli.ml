@@ -272,7 +272,6 @@ let human_output () =
           "\nResources\n  CPUs:        -\n";
           "Actions\n  test\n";
         ];
-      assert (not (contains out "Ignored planned settings"));
       let expected = run ?term [ "info"; "--format"; "json" ] 0 in
       List.iter
         (fun args ->

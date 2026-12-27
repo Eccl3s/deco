@@ -54,8 +54,6 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
     originals={p:p.read_bytes() for p in (root/'.deco/config.toml',root/'.deco/build/Containerfile')}
     try:
         result=deco('--project-dir',str(root),'validate')
-        # Every setting the templates enable is applied, so none is ignored.
-        assert 'Ignored planned settings' not in result.stdout,result.stdout
         assert 'pasta' not in result.stdout and 'ALL' not in result.stdout
         deco('--project-dir',str(root),'assemble','--dry-run')
         deco('--project-dir',str(root),'assemble')
@@ -103,7 +101,7 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
                                    'readonly':True,'relabel':'none','protected':True}],report
         human=deco('info',cwd=root).stdout
         assert container_id in human and ' UTC (' in human and 'Compatible:  yes' in human,human
-        assert '\x1b' not in human and 'Ignored planned settings' not in human,human
+        assert '\x1b' not in human,human
         table=subprocess.run([binary,'list'],check=True,capture_output=True,text=True,timeout=60,cwd='/',env=env).stdout
         assert container in table and str(root) in table and '\x1b' not in table,table
         # --project selects the listed project by name from an unrelated directory,
@@ -248,7 +246,6 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
         review=reconfigure('mode = "pasta"\ndns = ["192.0.2.53"]\n')
         assert 'Mode:           pasta\n  DNS:            192.0.2.53\n' in review,review
         result=deco('--project-dir',str(root),'validate')
-        assert 'Ignored planned settings' not in result.stdout,result.stdout
         assert info('--project-dir',str(root))['network']=={'mode':'pasta','dns':['192.0.2.53']}
         result=deco('--project-dir',str(root),'refresh','--keep-image','--dry-run')
         assert '--network=pasta' in result.stdout and '--dns=192.0.2.53' in result.stdout,result.stdout
@@ -278,7 +275,6 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
         config_path.write_text(originals[config_path].decode()
             +'\n[[network.ports]]\nhost = %d\ncontainer = 8080\n'%host_port)
         result=deco('--project-dir',str(root),'validate')
-        assert 'Ignored planned settings' not in result.stdout,result.stdout
         review=deco('--project-dir',str(root),'trust','--yes').stdout
         assert 'Ports\n  127.0.0.1:%d -> 8080/tcp\n'%host_port in review,review
         result=in_container('true')
@@ -326,7 +322,6 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
         config_path.write_text(originals[config_path].decode()
             +'\n[container.namespaces]\npid = "host"\nuts = "host"\n')
         result=deco('--project-dir',str(root),'validate')
-        assert 'Ignored planned settings' not in result.stdout,result.stdout
         review=deco('--project-dir',str(root),'trust','--yes').stdout
         flag='[joins a namespace outside the container]'
         assert 'PID:            host  '+flag in review and 'UTS:            host  '+flag in review,review
@@ -370,7 +365,6 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
             +'\n[[container.secrets]]\nname = "%s"\ntarget = "/tmp/deco-secret"\nuid = %s\ngid = %s\nmode = "0400"\n'
             %(secret_name,uid,gid))
         result=deco('--project-dir',str(root),'validate')
-        assert 'Ignored planned settings' not in result.stdout,result.stdout
         review=deco('--project-dir',str(root),'trust','--yes').stdout
         assert '%s (env, DECO_SECRET)'%secret_name in review and '%s (mount, /tmp/deco-secret)'%secret_name in review,review
         before=ids()[0]
@@ -418,7 +412,6 @@ with tempfile.TemporaryDirectory(prefix='deco-debian-workflow-') as directory:
                 +'\n[[mounts.volumes]]\nsource = "%s"\ntarget = "/opt/self"\ntype = "image"\nsubpath = "/etc"\n'%image)
             config_path.write_text(mounts_config)
             result=deco('--project-dir',str(root),'validate')
-            assert 'Ignored planned settings' not in result.stdout,result.stdout
             review=deco('--project-dir',str(root),'trust','--yes').stdout
             assert '%s -> /opt/note (bind, read-only)  [outside the project]'%(host/'note') in review,review
             assert '%s -> /opt/shared (bind, read-write)  [outside the project, read-write]'%(host/'shared') in review,review
