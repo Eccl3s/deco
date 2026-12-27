@@ -479,13 +479,9 @@ let invalid_configuration () =
 
 let () =
   let case name f = Alcotest.test_case name `Quick f in
-  (* Arguments after the binary and the version are for Alcotest. *)
-  let argv =
-    Array.append
-      [| Sys.argv.(0) |]
-      (Array.sub Sys.argv 3 (Array.length Sys.argv - 3))
-  in
-  Alcotest.run ~argv "cli"
+  Alcotest.run
+    ~argv:(Test_support.alcotest_argv 2)
+    "cli"
     [
       ( "output",
         [

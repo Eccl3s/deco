@@ -64,13 +64,9 @@ let bad_placeholders () =
 
 let () =
   let case name f = Alcotest.test_case name `Quick f in
-  (* Arguments after the embedder are for Alcotest. *)
-  let argv =
-    Array.append
-      [| Sys.argv.(0) |]
-      (Array.sub Sys.argv 2 (Array.length Sys.argv - 2))
-  in
-  Alcotest.run ~argv "embed_templates"
+  Alcotest.run
+    ~argv:(Test_support.alcotest_argv 1)
+    "embed_templates"
     [
       ( "embed",
         [

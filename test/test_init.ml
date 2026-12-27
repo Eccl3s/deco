@@ -227,13 +227,9 @@ let placeholders () =
 
 let () =
   let case name f = Alcotest.test_case name `Quick f in
-  (* Arguments after the template directory are for Alcotest. *)
-  let argv =
-    Array.append
-      [| Sys.argv.(0) |]
-      (Array.sub Sys.argv 2 (Array.length Sys.argv - 2))
-  in
-  Alcotest.run ~argv "init"
+  Alcotest.run
+    ~argv:(Test_support.alcotest_argv 1)
+    "init"
     [
       ( "templates",
         [

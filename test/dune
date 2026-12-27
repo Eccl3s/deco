@@ -79,7 +79,7 @@
 (test
  (name test_cli)
  (modules test_cli)
- (libraries alcotest config unix)
+ (libraries alcotest test_support config unix)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe} %{read:../lib/cli/build_version.txt})))
@@ -97,7 +97,7 @@
 (test
  (name test_init)
  (modules test_init init_test_support)
- (libraries alcotest deco config unix otoml)
+ (libraries alcotest test_support deco config unix otoml)
  (deps
   (glob_files ../lib/templates/*.Containerfile)
   (glob_files ../lib/templates/*.toml))
@@ -107,7 +107,7 @@
 (test
  (name test_embed_templates)
  (modules test_embed_templates)
- (libraries alcotest unix)
+ (libraries alcotest test_support unix)
  (deps ../tools/embed_templates/embed_templates.exe)
  (action
   (run %{test} %{exe:../tools/embed_templates/embed_templates.exe})))
@@ -123,7 +123,7 @@
 (test
  (name test_exec_cli)
  (modules test_exec_cli)
- (libraries unix)
+ (libraries alcotest test_support unix)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
@@ -131,7 +131,7 @@
 (test
  (name test_shell_cli)
  (modules test_shell_cli)
- (libraries unix)
+ (libraries alcotest test_support unix)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
@@ -161,7 +161,7 @@
 (test
  (name test_list_cli)
  (modules test_list_cli)
- (libraries unix yojson)
+ (libraries alcotest test_support unix yojson)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
@@ -209,7 +209,7 @@
 (test
  (name test_validate_cli)
  (modules test_validate_cli)
- (libraries unix)
+ (libraries alcotest test_support unix)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
@@ -233,7 +233,7 @@
 (test
  (name test_trust_cli)
  (modules test_trust_cli)
- (libraries unix)
+ (libraries alcotest test_support unix)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
@@ -241,7 +241,7 @@
 (test
  (name test_actions_cli)
  (modules test_actions_cli)
- (libraries unix yojson)
+ (libraries alcotest test_support unix yojson)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
