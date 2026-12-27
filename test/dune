@@ -145,7 +145,7 @@
 (test
  (name test_stop_cli)
  (modules test_stop_cli)
- (libraries unix yojson)
+ (libraries alcotest test_support unix yojson)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
@@ -153,7 +153,7 @@
 (test
  (name test_refresh_cli)
  (modules test_refresh_cli)
- (libraries unix)
+ (libraries alcotest test_support unix)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
@@ -169,7 +169,7 @@
 (test
  (name test_remove_cli)
  (modules test_remove_cli)
- (libraries unix yojson)
+ (libraries alcotest test_support unix yojson)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
@@ -225,7 +225,7 @@
 (test
  (name test_start_cli)
  (modules test_start_cli)
- (libraries unix yojson)
+ (libraries alcotest test_support unix yojson)
  (deps ../bin/deco.exe)
  (action
   (run %{test} %{exe:../bin/deco.exe})))
