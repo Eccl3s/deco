@@ -27,9 +27,12 @@ releases may change behaviour.
   symlinked and copied projects and of a renamed parent directory.
 - `deco stop` stops the container left by a moved copy of the project when
   the old location no longer exists, without running hooks in it.
+- Images record when they were last built in the `dev.deco.built-at` label.
 
 ### Changed
 
+- Every `deco refresh` that rebuilds the image produces a new image ID, even
+  when all layers are cached, because the build time label changes.
 - Commands that refuse a container or image left by a moved copy of the
   project, such as `deco shell`, print a two-line message naming the old
   location and suggesting `deco assemble`, instead of the label details, when

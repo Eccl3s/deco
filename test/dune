@@ -23,6 +23,7 @@
   test_assemble
   test_podman
   test_timestamp
+  test_image_age
   test_managed_list
   test_terminal_text
   test_ownership

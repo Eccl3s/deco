@@ -33,7 +33,7 @@ type progress =
   | Volumes_removed of string list
   | Container_started
 
-let run ?execute ?read_many ?probe ?hook ?warn
+let run ?now ?execute ?read_many ?probe ?hook ?warn
     ?(progress = fun (_ : progress) -> ()) ?(volumes = false)
     ?(root_gone = Ownership.root_gone)
     ?(on_moved = fun (_ : Remove.moved) -> ()) (loaded : Config_loader.t)
@@ -157,7 +157,10 @@ let run ?execute ?read_many ?probe ?hook ?warn
     | None -> Ok image
     | Some build -> (
         let* () =
-          match execute Process.Inherit build with
+          match
+            execute Process.Inherit
+              (Command_plan.resolve ?now ~image_id:"" ~container_id:"" build)
+          with
           | Error e -> fail (Runtime (e.operation ^ ": " ^ e.message))
           | Ok r when r.status = Unix.WEXITED 0 ->
               record Build_image;
@@ -250,7 +253,7 @@ let run ?execute ?read_many ?probe ?hook ?warn
       Ok ())
   in
   match
-    Assemble.run ?execute:injected ?read_many ?probe ?hook ?warn ~on_ready
+    Assemble.run ?now ?execute:injected ?read_many ?probe ?hook ?warn ~on_ready
       ~root_gone ~on_moved loaded
   with
   | Ok outcome ->

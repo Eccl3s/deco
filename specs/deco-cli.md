@@ -139,6 +139,17 @@ these labels:
 | `dev.deco.project-root` | Canonical absolute project-root path |
 | `dev.deco.user-identity` | `uid:<resolved uid>,gid:<resolved gid>` when `[user]` uses `keep-id` |
 
+Images also receive `dev.deco.built-at`, the time the build started, in UTC
+RFC 3339 format with second precision, such as `2026-11-11T09:14:02Z`. `assemble`
+and `refresh` set it on every build, including one served entirely from cached
+layers, so every build produces a new image ID. It records when the image was last
+built, not when its packages were last updated. The image's age is measured from
+this label, not from Podman's `Created`, which a cached rebuild may keep. The age
+is unknown when the label is missing, duplicated, malformed or in the future. An
+image is *stale* when its age is known and more than `image.max_age`. Podman copies
+image labels to containers; Deco ignores the label there. Dry runs show the time
+as `<build-time>`.
+
 Named volumes created by Deco receive only the `dev.deco.managed` label. A
 named volume belongs to no project or root: several projects may configure
 the same volume, for example to share a package cache, and a project keeps its

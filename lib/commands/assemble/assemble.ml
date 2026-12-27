@@ -34,7 +34,7 @@ let volume_created_step = step (Podman_command.create_volume ~labels:[] "")
 let created_step = step [ "podman"; "--remote=false"; "create" ]
 let built_step = step [ "podman"; "--remote=false"; "build" ]
 
-let run ?execute ?read_many
+let run ?now ?execute ?read_many
     ?(probe = fun () -> Container_runtime.local_selinux ()) ?hook
     ?(warn = fun (_ : string) -> ()) ?(on_ready = fun (_ : outcome) -> Ok ())
     ?(root_gone = Ownership.root_gone)
@@ -125,7 +125,7 @@ let run ?execute ?read_many
         (fun (step : Assemble_plan.step) -> step.operation = operation)
         plan.steps
     in
-    Assemble_plan.resolve ~image_id ~container_id step.command
+    Assemble_plan.resolve ?now ~image_id ~container_id step.command
   in
   (* Before any mutation, the resources found must fit together. Ownership was
      already verified when each one was inspected. *)

@@ -265,6 +265,26 @@ let running_container () =
   assert (events w = [ Image_rebuilt; removed true; Container_started ]);
   assert (w.build_output = Some Process.Inherit)
 
+(* The rebuilt image records when its build started. *)
+let build_time () =
+  let w = world ~image:old_image () in
+  let builds = ref [] in
+  let run output argv =
+    if List.mem "build" argv then builds := argv :: !builds;
+    execute w output argv
+  in
+  let result =
+    Refresh.run
+      ~now:(fun () -> 1_800_000_000.)
+      ~execute:run
+      ~probe:(fun () -> Some false)
+      loaded ~keep_image:false
+  in
+  assert (Result.is_ok result);
+  match !builds with
+  | [ argv ] -> assert (List.mem "dev.deco.built-at=2027-01-15T08:00:00Z" argv)
+  | _ -> Alcotest.fail "Expected one build"
+
 (* Stopped container: no stop. *)
 let stopped_container () =
   let w =
@@ -1217,6 +1237,7 @@ let () =
     [
       ( "refresh",
         [
+          case "build time" build_time;
           case "running container" running_container;
           case "stopped container" stopped_container;
           case "no container" no_container;

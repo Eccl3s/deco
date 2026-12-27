@@ -4,7 +4,8 @@ type t = private {
   keep_image : bool;
   stop : Command_plan.argument list;
   remove_container : Command_plan.argument list;
-  build : string list option;  (** [None] when keeping the image. *)
+  build : Command_plan.argument list option;
+      (** [None] when keeping the image. *)
   create : Command_plan.argument list;
   start : Command_plan.argument list;
   secrets : string list;

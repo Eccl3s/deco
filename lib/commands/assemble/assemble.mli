@@ -49,6 +49,7 @@ val compatibility :
   (unit, string) result
 
 val run :
+  ?now:(unit -> float) ->
   ?execute:runner ->
   ?read_many:(string list list -> (Process.result, Process.error) result list) ->
   ?probe:(unit -> bool option) ->
@@ -60,8 +61,9 @@ val run :
   Config_loader.t ->
   (outcome, error) result
 (** Inspect, build the missing image, create the missing container and start it,
-    verifying each step. Right after the availability check, on every run,
-    configured resource limits are checked with
+    verifying each step. [now] (default [Unix.gettimeofday]) is read just before
+    the build, for the {!Image_age.label} label. Right after the availability
+    check, on every run, configured resource limits are checked with
     {!Container_runtime.check_resources}; any limit Podman cannot apply fails
     with [Planning], naming each one, before anything is inspected, built or
     created. Every configured named volume is inspected on each run and must be

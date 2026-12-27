@@ -4,7 +4,7 @@ type t = {
   keep_image : bool;
   stop : Command_plan.argument list;
   remove_container : Command_plan.argument list;
-  build : string list option;
+  build : Command_plan.argument list option;
   create : Command_plan.argument list;
   start : Command_plan.argument list;
   secrets : string list;
@@ -144,8 +144,7 @@ let render plan =
     match plan.build with
     | Some build ->
         "Rebuild image " ^ quote plan.image_reference
-        ^ " while the existing container keeps running:\n"
-        ^ block (List.map (fun s -> Command_plan.Literal s) build)
+        ^ " while the existing container keeps running:\n" ^ block build
     | None ->
         "Keep the existing image " ^ quote plan.image_reference
         ^ "; it is not rebuilt."
@@ -156,7 +155,7 @@ let render plan =
         (function
           | Command_plan.Literal arg ->
               String.starts_with ~prefix:"--cap-add=" arg
-          | Redacted _ | Image_id | Container_id -> false)
+          | Redacted _ | Image_id | Container_id | Built_at -> false)
         plan.create
     then
       image ^ "\n   If the image's " ^ Container_runtime.capabilities_label
@@ -234,3 +233,7 @@ let render plan =
         else
           "Existing named volumes are kept; use --volumes to recreate them.\n\n")
   ^ "<container-id> and <image-id> are resolved by inspection during execution.\n"
+  ^
+  if Option.is_some plan.build then
+    "<build-time> is the time the build starts.\n"
+  else ""
