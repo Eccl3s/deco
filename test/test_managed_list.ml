@@ -16,7 +16,7 @@ let entry ?project ?project_root ?container ?(state = "running")
 let ids entries = List.map (fun e -> e.Managed_list.container_id) entries
 
 (* Labels and the first name become entry fields; other labels are ignored. *)
-let () =
+let entry_fields () =
   let listed =
     {
       Podman.id = "cid";
@@ -44,7 +44,7 @@ let () =
   assert (bare.container = None)
 
 (* Project, then container, then ID; byte-wise; missing values last. *)
-let () =
+let sort_order () =
   let sorted =
     Managed_list.sort
       [
@@ -57,14 +57,21 @@ let () =
         entry ~project:"a" ~container:"a" "6";
       ]
   in
-  assert (ids sorted = [ "5"; "6"; "7"; "4"; "3"; "2"; "1" ])
+  Alcotest.(check (list string))
+    "IDs in sort order"
+    [ "5"; "6"; "7"; "4"; "3"; "2"; "1" ]
+    (ids sorted)
 
 (* Empty results print a message rather than an empty table. *)
-let () =
-  assert (Managed_list.render_human [] = "No Deco-managed containers.\n");
-  assert (Managed_list.render_json [] = "[]\n")
+let empty_results () =
+  Alcotest.(check string)
+    "human" "No Deco-managed containers.\n"
+    (Managed_list.render_human []);
+  Alcotest.(check string) "JSON" "[]\n" (Managed_list.render_json [])
 
-let () =
+(* Columns fit their widest value, counted in characters; missing values
+   show as "-". *)
+let table_layout () =
   let table =
     Managed_list.render_human
       [
@@ -89,13 +96,11 @@ let () =
         "";
       ]
   in
-  if table <> expected then (
-    print_string table;
-    assert false);
+  Alcotest.(check string) "table" expected table;
   assert (not (String.contains table '\027'))
 
 (* Values cannot inject terminal sequences or break rows. *)
-let () =
+let escaped_values () =
   let table =
     Managed_list.render_human
       [
@@ -115,9 +120,12 @@ let () =
       assert (found 0))
     [ "a\\x1b[31mb"; "x\\x0ay"; "s\\x09t"; "r\\x9b\\u{202e}\\xff" ];
   (* Five table lines: top rule, header, rule, one row, bottom rule. *)
-  assert (List.length (String.split_on_char '\n' (String.trim table)) = 5)
+  Alcotest.(check int)
+    "five table lines" 5
+    (List.length (String.split_on_char '\n' (String.trim table)))
 
-let () =
+(* JSON lists every field, with null for missing values. *)
+let json_fields () =
   let json =
     Managed_list.render_json
       [
@@ -157,7 +165,7 @@ let () =
         ])
 
 (* Availability is checked first; listing results are sorted. *)
-let () =
+let availability_first () =
   let calls = ref [] in
   let run argv =
     calls := argv :: !calls;
@@ -182,7 +190,7 @@ let () =
     = [ Podman_command.version; Podman_command.list_managed_containers ])
 
 (* Errors pass through unchanged; an unavailable Podman is never listed. *)
-let () =
+let errors () =
   let calls = ref 0 in
   let run _ =
     incr calls;
@@ -192,7 +200,7 @@ let () =
   (match Managed_list.run ~run () with
   | Error (Podman.Unavailable _) -> ()
   | _ -> failwith "Expected Podman to be unavailable");
-  assert (!calls = 1);
+  Alcotest.(check int) "only the availability check" 1 !calls;
   let run argv =
     if argv = Podman_command.version then
       Ok { Process.status = Unix.WEXITED 0; stdout = ""; stderr = "" }
@@ -204,7 +212,7 @@ let () =
 
 (* check_root marks an absolute root confirmed gone; the table shows it as
    missing, with one explanatory line, and JSON as root_gone. *)
-let () =
+let root_gone () =
   let gone root = root = "/gone" in
   let check e = Managed_list.check_root ~root_gone:gone e in
   let present = check (entry ~project:"a" ~project_root:"/here" "1")
@@ -243,3 +251,25 @@ let () =
       (Yojson.Basic.Util.member "root_gone")
       (Yojson.Basic.Util.to_list json)
     = [ `Bool false; `Bool true; `Null ])
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "managed_list"
+    [
+      ( "entries",
+        [ case "labels and names" entry_fields; case "sort order" sort_order ]
+      );
+      ( "render",
+        [
+          case "empty results" empty_results;
+          case "table layout" table_layout;
+          case "escaped values" escaped_values;
+          case "JSON fields" json_fields;
+        ] );
+      ( "list",
+        [
+          case "availability first" availability_first;
+          case "errors" errors;
+          case "root gone" root_gone;
+        ] );
+    ]

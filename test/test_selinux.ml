@@ -2,92 +2,96 @@ open Deco
 
 let get = function Ok x -> x | Error e -> failwith e
 
-let () =
-  let source =
-    Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
-  in
-  let effective = Result.get_ok (Config.Resolve.apply source) in
-  let loaded : Config_loader.t =
-    {
-      ignored_paths = [];
-      contents = "";
-      project =
-        { root = "/project"; config_path = "/project/.deco/config.toml" };
-      source;
-      effective;
-      host_paths =
-        {
-          build_context = "/project/.deco/build";
-          containerfile = "/project/.deco/build/Containerfile";
-          workspace_source = None;
-          env_files = [];
-          protected = [];
-          deco_protection = Not_applicable;
-          git_protection = Not_applicable;
-          volume_sources = [];
-        };
-      identity = User_identity.Image;
-    }
-  in
-  let labels =
-    `Assoc
-      [
-        ("dev.deco.managed", `String "true");
-        ("dev.deco.project", `String "example");
-        ("dev.deco.project-root", `String "/project");
-      ]
-  in
-  let json state =
-    Yojson.Basic.to_string
-      (`List
-         [
-           `Assoc
-             [
-               ("Id", `String "cid");
-               ("Image", `String "iid");
-               ("State", `Assoc [ ("Status", `String state) ]);
-               ( "Config",
-                 `Assoc [ ("Labels", labels); ("WorkingDir", `String "/") ] );
-               ( "HostConfig",
-                 `Assoc [ ("UsernsMode", `String ""); ("Init", `Bool true) ] );
-               ("Mounts", `List []);
-             ];
-         ])
-  in
-  let image =
-    Yojson.Basic.to_string
-      (`List
-         [
-           `Assoc
-             [
-               ("Id", `String "iid");
-               ("Labels", labels);
-               ("Config", `Assoc [ ("WorkingDir", `String "/") ]);
-             ];
-         ])
-  in
-  let loaded =
-    {
-      loaded with
-      effective =
-        {
-          loaded.effective with
-          mounts =
-            {
-              workspace =
-                Some
-                  {
-                    source = ".";
-                    target = "/workspace";
-                    relabel = Config.Private;
-                    protect_git = true;
-                  };
-              volumes = [];
-            };
-        };
-      host_paths = { loaded.host_paths with workspace_source = Some "/project" };
-    }
-  in
+(* Fixture: a loaded project with a private-relabelled workspace, and Podman
+   inspection output for its image and container. *)
+let source =
+  Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
+
+let effective = Result.get_ok (Config.Resolve.apply source)
+
+let loaded : Config_loader.t =
+  {
+    ignored_paths = [];
+    contents = "";
+    project = { root = "/project"; config_path = "/project/.deco/config.toml" };
+    source;
+    effective;
+    host_paths =
+      {
+        build_context = "/project/.deco/build";
+        containerfile = "/project/.deco/build/Containerfile";
+        workspace_source = None;
+        env_files = [];
+        protected = [];
+        deco_protection = Not_applicable;
+        git_protection = Not_applicable;
+        volume_sources = [];
+      };
+    identity = User_identity.Image;
+  }
+
+let labels =
+  `Assoc
+    [
+      ("dev.deco.managed", `String "true");
+      ("dev.deco.project", `String "example");
+      ("dev.deco.project-root", `String "/project");
+    ]
+
+let json state =
+  Yojson.Basic.to_string
+    (`List
+       [
+         `Assoc
+           [
+             ("Id", `String "cid");
+             ("Image", `String "iid");
+             ("State", `Assoc [ ("Status", `String state) ]);
+             ( "Config",
+               `Assoc [ ("Labels", labels); ("WorkingDir", `String "/") ] );
+             ( "HostConfig",
+               `Assoc [ ("UsernsMode", `String ""); ("Init", `Bool true) ] );
+             ("Mounts", `List []);
+           ];
+       ])
+
+let image =
+  Yojson.Basic.to_string
+    (`List
+       [
+         `Assoc
+           [
+             ("Id", `String "iid");
+             ("Labels", labels);
+             ("Config", `Assoc [ ("WorkingDir", `String "/") ]);
+           ];
+       ])
+
+let loaded =
+  {
+    loaded with
+    effective =
+      {
+        loaded.effective with
+        mounts =
+          {
+            workspace =
+              Some
+                {
+                  source = ".";
+                  target = "/workspace";
+                  relabel = Config.Private;
+                  protect_git = true;
+                };
+            volumes = [];
+          };
+      };
+    host_paths = { loaded.host_paths with workspace_source = Some "/project" };
+  }
+
+(* Exec and assemble probe SELinux, and read podman info, only when the
+   workspace relabel option does not settle the question. *)
+let probes () =
   List.iter
     (fun (create, options, detected, expected_probes, expected_info, success) ->
       let probes = ref 0 and infos = ref 0 and started = ref false in
@@ -202,7 +206,9 @@ let () =
       (Some "/project:/workspace:Z", [ "rbind" ], Some true, 0, 0, true);
       (Some "/project:/workspace:z", [ "rbind" ], Some true, 0, 0, false);
       (Some "/project:/workspace", [ "rbind" ], Some true, 1, 0, false);
-    ];
+    ]
+
+let compatibility () =
   (* A container incompatible for another reason still resolves SELinux, so
      the relabel mismatch is reported only where it applies. *)
   let container ~init options =
@@ -270,3 +276,14 @@ let () =
   with
   | Error (Container_runtime.Podman (Podman.Unavailable "gone")) -> ()
   | _ -> assert false
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "selinux"
+    [
+      ( "selinux",
+        [
+          case "probes by relabel state" probes;
+          case "compatibility" compatibility;
+        ] );
+    ]

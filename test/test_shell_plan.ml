@@ -2,7 +2,7 @@ open Deco
 
 let get = function Ok x -> x | Error e -> failwith e
 
-let () =
+let preview () =
   let source =
     Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
   in
@@ -44,9 +44,10 @@ let () =
       }
     in
     let plan = get (Shell_plan.make loaded) in
-    assert (
-      resolve plan.exec.Exec_plan.start
-      = [ "podman"; "--remote=false"; "start"; "--"; "verified-id" ]);
+    Alcotest.(check (list string))
+      "start command"
+      [ "podman"; "--remote=false"; "start"; "--"; "verified-id" ]
+      (resolve plan.exec.Exec_plan.start);
     assert (
       resolve plan.exec.Exec_plan.exec
       = [ "podman"; "--remote=false"; "exec"; "--interactive"; "--tty" ]
@@ -67,7 +68,7 @@ let () =
       ^ Command_plan.render_multiline plan.exec.Exec_plan.exec
       ^ "\n\n<container-id> is resolved by inspection during execution.\n"
     in
-    assert (Shell_plan.render plan = expected)
+    Alcotest.(check string) "preview" expected (Shell_plan.render plan)
   in
   check loaded None None "sh";
   let keep =
@@ -149,3 +150,7 @@ let () =
       && (String.sub only i (String.length fragment) = fragment || loop (i + 1))
     in
     loop 0)
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "shell_plan" [ ("shell", [ case "preview" preview ]) ]

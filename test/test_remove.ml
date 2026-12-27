@@ -2,7 +2,7 @@ open Deco
 
 let get = function Ok x -> x | Error e -> failwith e
 
-let () =
+let container_and_image () =
   let source =
     Result.get_ok (Config.Decode.from_string "[project]\nname = 'example'\n")
   in
@@ -157,7 +157,9 @@ let () =
         ?read_many:(if batch then Some read_many else None)
         loaded ~keep_image
     in
-    assert (List.length (List.filter (( = ) Podman_command.version) !calls) = 1);
+    Alcotest.(check int)
+      "one availability check" 1
+      (List.length (List.filter (( = ) Podman_command.version) !calls));
     (if
        (keep_image && List.mem mode (ownership_modes "image"))
        || mode = "ok" || mode = "stopped" || mode = "missing"
@@ -196,7 +198,8 @@ let () =
            if mode = "dependencies" then
              match e.cause with
              | Remove.Image_in_use [ a; b ] ->
-                 assert (a.Podman.id = "a" && b.Podman.id = "z")
+                 Alcotest.(check string) "first dependent" "a" a.Podman.id;
+                 Alcotest.(check string) "last dependent" "z" b.Podman.id
              | _ -> assert false));
     if keep_image then
       List.iter
@@ -261,7 +264,7 @@ let () =
 
 (* pre_stop runs before a running container is stopped and removed; a failure
    prevents both, and hooks:false skips it. *)
-let () =
+let pre_stop_hook () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -366,7 +369,7 @@ let () =
 
 (* Named volumes: checked before anything changes, removed after the container
    and before the image, and kept with --keep-volumes. *)
-let () =
+let named_volumes () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -487,12 +490,19 @@ let () =
   in
   (match test () with
   | Ok outcome, mutations ->
-      assert (mutations = [ "container rm"; "volume rm"; "image rm" ]);
-      assert (outcome.volumes_removed = [ "cache" ])
+      Alcotest.(check (list string))
+        "mutations"
+        [ "container rm"; "volume rm"; "image rm" ]
+        mutations;
+      Alcotest.(check (list string))
+        "outcome.volumes_removed" [ "cache" ] outcome.volumes_removed
   | Error _, _ -> assert false);
   (match test ~keep_volumes:true () with
   | Ok outcome, mutations ->
-      assert (mutations = [ "container rm"; "image rm" ]);
+      Alcotest.(check (list string))
+        "mutations"
+        [ "container rm"; "image rm" ]
+        mutations;
       assert (outcome.volumes_removed = [])
   | Error _, _ -> assert false);
   (match test ~volume_labels:"{}" () with
@@ -519,7 +529,7 @@ let () =
 (* --force stops and removes every container using the image, announcing each
    first and running no hooks, then removes the image; failures and dependents
    that remain retain it. *)
-let () =
+let force_dependents () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -637,7 +647,8 @@ let () =
   (* Without force, nothing is announced or changed. *)
   (match scenario ~force:false () with
   | Error { cause = Remove.Image_in_use [ a; z ]; completed = [] }, [] ->
-      assert (a.Podman.id = "a" && z.Podman.id = "z")
+      Alcotest.(check string) "first dependent" "a" a.Podman.id;
+      Alcotest.(check string) "last dependent" "z" z.Podman.id
   | _ -> assert false);
   (match scenario ~fail_rm:"z" () with
   | ( Error
@@ -675,8 +686,8 @@ let () =
   | _ -> assert false);
   (match scenario ~stays:"z" () with
   | Error { cause = Remove.Image_in_use [ z ]; completed }, events ->
-      assert (z.Podman.id = "z");
-      assert (List.length completed = 4);
+      Alcotest.(check string) "failed dependent" "z" z.Podman.id;
+      Alcotest.(check int) "completed steps" 4 (List.length completed);
       assert (not (List.mem "image rm" events))
   | _ -> assert false);
   match
@@ -692,7 +703,7 @@ let () =
    them when the old root is not confirmed gone or without --force. Named
    volumes belong to no root: they are removed like owned ones, or kept with
    --keep-volumes. *)
-let () =
+let force_moved_copy () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -860,7 +871,7 @@ let () =
      whole copy is reported. *)
   refused
     ~gone:(fun path ->
-      assert (path = "/old/project");
+      Alcotest.(check string) "path" "/old/project" path;
       false)
     "container example-dev-container and image example-dev-image:latest belong \
      to the copy of this project at /old/project, which still exists or cannot \
@@ -932,3 +943,20 @@ let () =
       ] ) ->
       assert (contains message "/old/project still exists or cannot be checked")
   | _ -> assert false
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "remove"
+    [
+      ( "remove",
+        [
+          case "container and image" container_and_image;
+          case "pre_stop hook" pre_stop_hook;
+        ] );
+      ("volumes", [ case "named volumes" named_volumes ]);
+      ( "force",
+        [
+          case "dependent containers" force_dependents;
+          case "moved copy" force_moved_copy;
+        ] );
+    ]

@@ -1,6 +1,6 @@
 open Deco
 
-let () =
+let parse_and_render () =
   let parse s = Timestamp.parse s in
   let exact s expected =
     match parse s with
@@ -50,14 +50,23 @@ let () =
       "+026-11-20T08:39:25Z";
     ];
   (* JSON form: UTC, whole seconds, fractions truncated. *)
-  assert (Timestamp.to_rfc3339 0. = "1970-01-01T00:00:00Z");
-  assert (Timestamp.to_rfc3339 1795163965.9 = "2026-11-20T08:39:25Z");
-  assert (Timestamp.to_rfc3339 (-0.5) = "1969-12-31T23:59:59Z");
-  assert (Timestamp.to_rfc3339 1709208000. = "2024-02-29T12:00:00Z");
+  Alcotest.(check string)
+    "epoch" "1970-01-01T00:00:00Z" (Timestamp.to_rfc3339 0.);
+  Alcotest.(check string)
+    "fraction truncated" "2026-11-20T08:39:25Z"
+    (Timestamp.to_rfc3339 1795163965.9);
+  Alcotest.(check string)
+    "negative fraction rounds down" "1969-12-31T23:59:59Z"
+    (Timestamp.to_rfc3339 (-0.5));
+  Alcotest.(check string)
+    "leap day" "2024-02-29T12:00:00Z"
+    (Timestamp.to_rfc3339 1709208000.);
   (* Human form and age boundaries. *)
   let created = 1794388442. in
   let human offset = Timestamp.to_human ~now:(created +. offset) created in
-  assert (human (9. *. 86400.) = "2026-11-11 09:14 UTC (9 days ago)");
+  Alcotest.(check string)
+    "9 days ago" "2026-11-11 09:14 UTC (9 days ago)"
+    (human (9. *. 86400.));
   List.iter
     (fun (offset, age) ->
       let expected = "2026-11-11 09:14 UTC (" ^ age ^ ")" in
@@ -78,3 +87,8 @@ let () =
       (172800., "2 days ago");
       (400. *. 86400., "400 days ago");
     ]
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "timestamp"
+    [ ("timestamp", [ case "parse and render" parse_and_render ]) ]

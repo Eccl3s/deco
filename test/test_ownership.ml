@@ -20,7 +20,7 @@ let conflicts labels =
 let replace label value labels =
   List.map (fun (k, v) -> if k = label then (k, value) else (k, v)) labels
 
-let () =
+let ownership_conflicts () =
   (* This project's labels are accepted; unrelated labels are ignored. *)
   assert (verify owned = Ok ());
   assert (verify (("io.example.other", "x") :: owned) = Ok ());
@@ -78,7 +78,7 @@ let check name actual expected =
     failwith
       (Printf.sprintf "%s:\n--- got\n%s\n--- expected\n%s" name actual expected)
 
-let () =
+let conflict_messages () =
   (* Moved project: the only case where removal is suggested, conditionally. *)
   check "moved container"
     (describe (replace "dev.deco.project-root" "/old/example" owned))
@@ -149,7 +149,9 @@ let () =
               ~reference:"example-dev-container" cs
       in
       assert (not (String.contains hostile '\027'));
-      assert (List.length (String.split_on_char '\n' hostile) = 2));
+      Alcotest.(check int)
+        "embedded newline escaped" 2
+        (List.length (String.split_on_char '\n' hostile)));
   (* Gone changes nothing for a resource that is not moved. *)
   check "other project, gone ignored"
     (match verify (replace "dev.deco.project" "other" owned) with
@@ -216,17 +218,21 @@ let () =
         "container example-dev-container belongs to Deco project \
          \"\\x1b[31mevil\"\n"
       hostile);
-  assert (List.length (String.split_on_char '\n' hostile) = 4);
+  Alcotest.(check int)
+    "hostile message lines" 4
+    (List.length (String.split_on_char '\n' hostile));
   let hostile_moved =
     describe (replace "dev.deco.project-root" "/old\n\027[2J" owned)
   in
   assert (not (String.contains hostile_moved '\027'));
-  assert (List.length (String.split_on_char '\n' hostile_moved) = 4)
+  Alcotest.(check int)
+    "hostile moved message lines" 4
+    (List.length (String.split_on_char '\n' hostile_moved))
 
 (* Images and containers carry the three ownership labels. Volumes carry only
    dev.deco.managed and accept any other labels, including the project labels
    of older versions. *)
-let () =
+let owned_labels () =
   assert (
     Ownership.labels ~project ~project_root:root
     = [
@@ -235,7 +241,10 @@ let () =
         ("dev.deco.project-root", root);
       ]);
   assert (verify (Ownership.labels ~project ~project_root:root) = Ok ());
-  assert (Ownership.volume_labels = [ ("dev.deco.managed", "true") ]);
+  Alcotest.(check (list (pair string string)))
+    "volume labels"
+    [ ("dev.deco.managed", "true") ]
+    Ownership.volume_labels;
   assert (Ownership.verify_volume Ownership.volume_labels = Ok ());
   assert (Ownership.verify_volume owned = Ok ());
   assert (
@@ -259,7 +268,7 @@ let () =
      use a different name."
 
 (* The identity label round-trips through its parser. *)
-let () =
+let identity_label () =
   let ids = Ownership.{ uid = 1000; gid = 4294967294 } in
   assert (
     Ownership.identity_label ids
@@ -267,12 +276,12 @@ let () =
   assert (Ownership.identity [ Ownership.identity_label ids ] = Ok (Some ids))
 
 (* A moved resource differs only in a single, absolute project root. *)
-let () =
+let moved_resource () =
   let moved labels = Ownership.moved ~project ~project_root:root labels in
   assert (moved owned = None);
-  assert (
-    moved (replace "dev.deco.project-root" "/old/example" owned)
-    = Some "/old/example");
+  Alcotest.(check (option string))
+    "recorded root" (Some "/old/example")
+    (moved (replace "dev.deco.project-root" "/old/example" owned));
   assert (moved (replace "dev.deco.project-root" "old/example" owned) = None);
   assert (moved (replace "dev.deco.project-root" "" owned) = None);
   (* describe offers the moved-project hint exactly when [moved] accepts. *)
@@ -313,7 +322,7 @@ let () =
     = None)
 
 (* Only a missing path, or one under a file, is confirmed gone. *)
-let () =
+let root_gone () =
   let dir = Filename.temp_dir "deco-ownership" "" in
   let file = Filename.concat dir "file" in
   Out_channel.with_open_bin file (fun _ -> ());
@@ -329,7 +338,7 @@ let () =
 
 (* Removal inspection accepts a moved resource only with [root_gone], and only
    when it confirms the old root is gone; owned resources are unaffected. *)
-let () =
+let removal_inspection () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -404,10 +413,10 @@ let () =
   in
   let old = replace "dev.deco.project-root" "/old/example" owned in
   let gone path =
-    assert (path = "/old/example");
+    Alcotest.(check string) "path" "/old/example" path;
     true
   and exists path =
-    assert (path = "/old/example");
+    Alcotest.(check string) "path" "/old/example" path;
     false
   in
   let conflict = function
@@ -474,11 +483,12 @@ let () =
          (Container_runtime.Container "example-dev-container") old)
   in
   assert (contains (verified ()) "If the project was moved from /old/example");
-  assert (
-    verified ~root_gone:gone ()
-    = "container example-dev-container was left by this project at \
-       /old/example, which no longer exists.\n\
-      \  Run deco assemble to replace it, or deco stop --no-hooks to stop it.");
+  Alcotest.(check string)
+    "gone copy message"
+    "container example-dev-container was left by this project at /old/example, \
+     which no longer exists.\n\
+    \  Run deco assemble to replace it, or deco stop --no-hooks to stop it."
+    (verified ~root_gone:gone ());
   (* Without run, only this resource is described; with it, the copy. *)
   assert (
     contains
@@ -517,27 +527,52 @@ let () =
           loaded))
 
 (* describe_copy: one root or several, explicit and derived names, escaping. *)
+let describe_copy () =
+  Alcotest.(check string)
+    "existing copy message"
+    "image img:latest belongs to the copy of this project at /a\\x1b, which \
+     still exists or cannot be checked.\n\
+    \  To use both, set [project].name and [image].name in .deco/config.toml.\n\
+    \  Or, if that copy is no longer needed, run deco remove in it, then run \
+     this command again."
+    (Ownership.describe_copy
+       ~copies:[ (`Image, "img:latest", "/a\027") ]
+       ~keys:[ "[project].name"; "[image].name" ]
+       ~derived:[] ~volumes:[]);
+  Alcotest.(check string)
+    "two copies message"
+    "container c (at /a) and image i:latest (at /b) belong to copies of this \
+     project that still exist or cannot be checked.\n\
+    \  To use both, set [project].name and [container].name in \
+     .deco/config.toml (the default image name follows [project].name).\n\
+    \  Both copies would still share the named volumes db and c\\x1b; change \
+     their [[mounts.volumes]] sources to separate them.\n\
+    \  Or, if those copies are no longer needed, run deco remove \
+     --keep-volumes in them, then run this command again."
+    (Ownership.describe_copy
+       ~copies:[ (`Container, "c", "/a"); (`Image, "i:latest", "/b") ]
+       ~keys:[ "[project].name"; "[container].name" ]
+       ~derived:[ `Image ] ~volumes:[ "db"; "c\027" ])
+
 let () =
-  assert (
-    Ownership.describe_copy
-      ~copies:[ (`Image, "img:latest", "/a\027") ]
-      ~keys:[ "[project].name"; "[image].name" ]
-      ~derived:[] ~volumes:[]
-    = "image img:latest belongs to the copy of this project at /a\\x1b, which \
-       still exists or cannot be checked.\n\
-      \  To use both, set [project].name and [image].name in .deco/config.toml.\n\
-      \  Or, if that copy is no longer needed, run deco remove in it, then run \
-       this command again.");
-  assert (
-    Ownership.describe_copy
-      ~copies:[ (`Container, "c", "/a"); (`Image, "i:latest", "/b") ]
-      ~keys:[ "[project].name"; "[container].name" ]
-      ~derived:[ `Image ] ~volumes:[ "db"; "c\027" ]
-    = "container c (at /a) and image i:latest (at /b) belong to copies of this \
-       project that still exist or cannot be checked.\n\
-      \  To use both, set [project].name and [container].name in \
-       .deco/config.toml (the default image name follows [project].name).\n\
-      \  Both copies would still share the named volumes db and c\\x1b; change \
-       their [[mounts.volumes]] sources to separate them.\n\
-      \  Or, if those copies are no longer needed, run deco remove \
-       --keep-volumes in them, then run this command again.")
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "ownership"
+    [
+      ( "labels",
+        [
+          case "conflicts" ownership_conflicts;
+          case "ownership labels" owned_labels;
+          case "identity label" identity_label;
+        ] );
+      ( "messages",
+        [
+          case "conflict messages" conflict_messages;
+          case "describe_copy" describe_copy;
+        ] );
+      ( "moved projects",
+        [
+          case "moved resource" moved_resource;
+          case "root gone" root_gone;
+          case "removal inspection" removal_inspection;
+        ] );
+    ]

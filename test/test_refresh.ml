@@ -170,111 +170,161 @@ let execute w output argv =
           mutate "start")
     | _ -> failwith ("Unexpected command: " ^ String.concat " " argv)
 
-let () =
-  let source =
-    Result.get_ok (Config.Decode.from_string "[project]\nname='example'\n")
-  in
-  let effective = Result.get_ok (Config.Resolve.apply source) in
-  let loaded : Config_loader.t =
-    {
-      ignored_paths = [];
-      contents = "";
-      source;
-      effective;
-      project =
-        { root = "/project"; config_path = "/project/.deco/config.toml" };
-      host_paths =
-        {
-          build_context = "/project/.deco/build";
-          containerfile = "/project/.deco/build/Containerfile";
-          workspace_source = None;
-          env_files = [];
-          protected = [];
-          deco_protection = Not_applicable;
-          git_protection = Not_applicable;
-          volume_sources = [];
-        };
-      identity = User_identity.Image;
-    }
-  in
-  let old_image = { id = "old"; owned = Owned } in
-  let running () =
-    { cid = "oldc"; state = "running"; image_id = "old"; owner = Owned }
-  in
-  (* No old root is gone unless a test says so. *)
-  let refresh ?(keep_image = false) ?(root_gone = fun _ -> false) ?on_moved w =
-    Refresh.run ~execute:(execute w)
-      ~probe:(fun () -> Some false)
-      ~progress:(fun event -> w.events <- event :: w.events)
-      ~root_gone ?on_moved loaded ~keep_image
-  in
-  let mutations w = List.rev w.mutations in
-  let events w = List.rev w.events in
-  let removed stopped = Refresh.Container_removed { stopped } in
+(* Fixture: a loaded project, an owned image and running container, and a
+  refresh run against a fake Podman world. *)
+let source =
+  Result.get_ok (Config.Decode.from_string "[project]\nname='example'\n")
 
-  (* Running container: rebuild first, then stop, remove, create, start. *)
+let effective = Result.get_ok (Config.Resolve.apply source)
+
+let loaded : Config_loader.t =
+  {
+    ignored_paths = [];
+    contents = "";
+    source;
+    effective;
+    project = { root = "/project"; config_path = "/project/.deco/config.toml" };
+    host_paths =
+      {
+        build_context = "/project/.deco/build";
+        containerfile = "/project/.deco/build/Containerfile";
+        workspace_source = None;
+        env_files = [];
+        protected = [];
+        deco_protection = Not_applicable;
+        git_protection = Not_applicable;
+        volume_sources = [];
+      };
+    identity = User_identity.Image;
+  }
+
+let old_image = { id = "old"; owned = Owned }
+
+let running () =
+  { cid = "oldc"; state = "running"; image_id = "old"; owner = Owned }
+
+(* No old root is gone unless a test says so. *)
+let refresh ?(keep_image = false) ?(root_gone = fun _ -> false) ?on_moved w =
+  Refresh.run ~execute:(execute w)
+    ~probe:(fun () -> Some false)
+    ~progress:(fun event -> w.events <- event :: w.events)
+    ~root_gone ?on_moved loaded ~keep_image
+
+let mutations w = List.rev w.mutations
+let events w = List.rev w.events
+let removed stopped = Refresh.Container_removed { stopped }
+
+(* A refusal: a conflict before any mutation, with nothing run. *)
+let refused ?keep_image ?root_gone ?(prefix = "") w =
+  (match refresh ?keep_image ?root_gone w with
+  | Error { cause = Conflict message; completed = [] }
+    when String.starts_with ~prefix message ->
+      ()
+  | _ -> failwith "expected a conflict before any mutation");
+  assert (mutations w = [] && events w = [])
+
+(* The old root of a moved copy, gone. *)
+let gone path =
+  Alcotest.(check string) "path" "/old/project" path;
+  true
+
+(* Assemble against the same world, recording the moved resources it
+  announces. *)
+let assemble ?(root_gone = gone) ?(hook_log = ref []) w =
+  let announced = ref [] in
+  let result =
+    Assemble.run ~execute:(execute w)
+      ~probe:(fun () -> Some false)
+      ~root_gone
+      ~on_moved:(fun (m : Remove.moved) -> announced := m.kind :: !announced)
+      ~hook:(fun argv ->
+        hook_log := argv :: !hook_log;
+        ok "")
+      loaded
+  in
+  (result, List.rev !announced)
+
+(* Running container: rebuild first, then stop, remove, create, start. *)
+let running_container () =
   let w = world ~image:old_image ~container:(running ()) () in
   (match refresh w with
   | Ok o ->
       assert (o.stopped && o.container_removed && o.image_rebuilt);
-      assert (o.image_id = "built1");
+      Alcotest.(check string) "o.image_id" "built1" o.image_id;
       assert (o.container_id <> "oldc");
-      assert ((Option.get w.container).state = "running");
-      assert ((Option.get w.container).image_id = "built1")
+      Alcotest.(check string)
+        "container running" "running" (Option.get w.container).state;
+      Alcotest.(check string)
+        "container uses the rebuilt image" "built1"
+        (Option.get w.container).image_id
   | Error _ -> failwith "running refresh failed");
-  assert (mutations w = [ "build"; "stop"; "rm"; "create"; "start" ]);
+  Alcotest.(check (list string))
+    "mutations"
+    [ "build"; "stop"; "rm"; "create"; "start" ]
+    (mutations w);
   assert (events w = [ Image_rebuilt; removed true; Container_started ]);
-  assert (w.build_output = Some Process.Inherit);
+  assert (w.build_output = Some Process.Inherit)
 
-  (* Stopped container: no stop. *)
+(* Stopped container: no stop. *)
+let stopped_container () =
   let w =
     world ~image:old_image ~container:{ (running ()) with state = "exited" } ()
   in
   (match refresh w with
   | Ok o -> assert ((not o.stopped) && o.container_removed && o.image_rebuilt)
   | Error _ -> failwith "stopped refresh failed");
-  assert (mutations w = [ "build"; "rm"; "create"; "start" ]);
-  assert (events w = [ Image_rebuilt; removed false; Container_started ]);
+  Alcotest.(check (list string))
+    "mutations"
+    [ "build"; "rm"; "create"; "start" ]
+    (mutations w);
+  assert (events w = [ Image_rebuilt; removed false; Container_started ])
 
-  (* No container: skip the stop and removal. *)
+(* No container: skip the stop and removal. *)
+let no_container () =
   let w = world ~image:old_image () in
   (match refresh w with
   | Ok o ->
       assert ((not o.stopped) && (not o.container_removed) && o.image_rebuilt)
   | Error _ -> failwith "missing-container refresh failed");
-  assert (mutations w = [ "build"; "create"; "start" ]);
-  assert (events w = [ Image_rebuilt; No_container; Container_started ]);
+  Alcotest.(check (list string))
+    "mutations"
+    [ "build"; "create"; "start" ]
+    (mutations w);
+  assert (events w = [ Image_rebuilt; No_container; Container_started ])
 
-  (* No image and no container: build from scratch. *)
+(* No image and no container: build from scratch. *)
+let from_scratch () =
   let w = world () in
   assert (Result.is_ok (refresh w));
-  assert (mutations w = [ "build"; "create"; "start" ]);
-  assert (events w = [ Image_rebuilt; No_container; Container_started ]);
+  Alcotest.(check (list string))
+    "mutations"
+    [ "build"; "create"; "start" ]
+    (mutations w);
+  assert (events w = [ Image_rebuilt; No_container; Container_started ])
 
-  (* --keep-image: recreate the container from the existing image. *)
+(* --keep-image: recreate the container from the existing image. *)
+let keep_image () =
   let w = world ~image:old_image ~container:(running ()) () in
   (match refresh ~keep_image:true w with
   | Ok o ->
       assert (o.stopped && o.container_removed && not o.image_rebuilt);
-      assert (o.image_id = "old");
-      assert ((Option.get w.container).image_id = "old")
+      Alcotest.(check string) "o.image_id" "old" o.image_id;
+      Alcotest.(check string)
+        "container keeps the old image" "old" (Option.get w.container).image_id
   | Error _ -> failwith "keep-image refresh failed");
-  assert (mutations w = [ "stop"; "rm"; "create"; "start" ]);
+  Alcotest.(check (list string))
+    "mutations"
+    [ "stop"; "rm"; "create"; "start" ]
+    (mutations w);
   assert (events w = [ Image_kept; removed true; Container_started ]);
-  assert (w.build_output = None);
+  assert (w.build_output = None)
 
-  (* Refusals happen before any mutation and leave resources untouched. *)
-  let refused ?keep_image ?root_gone ?(prefix = "") w =
-    (match refresh ?keep_image ?root_gone w with
-    | Error { cause = Conflict message; completed = [] }
-      when String.starts_with ~prefix message ->
-        ()
-    | _ -> failwith "expected a conflict before any mutation");
-    assert (mutations w = [] && events w = [])
-  in
+(* Refusals happen before any mutation and leave resources untouched. *)
+let refusals () =
   let w = world ~container:(running ()) () in
   refused ~keep_image:true w;
-  assert ((Option.get w.container).state = "running");
+  Alcotest.(check string)
+    "container still running" "running" (Option.get w.container).state;
   List.iter
     (fun owner ->
       let container = "container example-dev-container "
@@ -286,16 +336,13 @@ let () =
            ~image:{ old_image with owned = owner }
            ~container:(running ()) ());
       refused ~prefix:image (world ~image:{ old_image with owned = owner } ()))
-    [ Foreign; Moved; Unlabelled ];
+    [ Foreign; Moved; Unlabelled ]
 
-  (* A container and image left by a moved copy whose old root is gone are
-     replaced like owned ones; the moved container is stopped without hooks
-     and announced. With --keep-image, a moved image is refused first. *)
+(* A container and image left by a moved copy whose old root is gone are
+   replaced like owned ones; the moved container is stopped without hooks
+   and announced. With --keep-image, a moved image is refused first. *)
+let moved_copy () =
   let announced = ref [] in
-  let gone path =
-    assert (path = "/old/project");
-    true
-  in
   let w =
     world
       ~image:{ old_image with owned = Moved }
@@ -310,7 +357,10 @@ let () =
    with
   | Ok o -> assert (o.stopped && o.container_removed && o.image_rebuilt)
   | Error _ -> failwith "moved refresh failed");
-  assert (mutations w = [ "build"; "stop"; "rm"; "create"; "start" ]);
+  Alcotest.(check (list string))
+    "mutations"
+    [ "build"; "stop"; "rm"; "create"; "start" ]
+    (mutations w);
   assert (!announced = [ (`Container, container_name, "/old/project") ]);
   assert ((Option.get w.container).owner = Owned);
   refused ~keep_image:true ~root_gone:gone
@@ -318,27 +368,14 @@ let () =
       "Image example-dev-image:latest was left by this project at \
        /old/project, which no longer exists; run deco refresh without \
        --keep-image"
-    (world ~image:{ old_image with owned = Moved } ~container:(running ()) ());
+    (world ~image:{ old_image with owned = Moved } ~container:(running ()) ())
 
-  (* Assemble replaces what a moved copy left before building: the moved
-     container is stopped without hooks and removed, the moved image removed
-     and rebuilt, and post_create runs in the new container. An owned
-     container using a moved image is removed with pre_stop. A moved resource
-     whose old root exists is a conflict before any change. *)
-  let assemble ?(root_gone = gone) ?(hook_log = ref []) w =
-    let announced = ref [] in
-    let result =
-      Assemble.run ~execute:(execute w)
-        ~probe:(fun () -> Some false)
-        ~root_gone
-        ~on_moved:(fun (m : Remove.moved) -> announced := m.kind :: !announced)
-        ~hook:(fun argv ->
-          hook_log := argv :: !hook_log;
-          ok "")
-        loaded
-    in
-    (result, List.rev !announced)
-  in
+(* Assemble replaces what a moved copy left before building: the moved
+   container is stopped without hooks and removed, the moved image removed
+   and rebuilt, and post_create runs in the new container. An owned
+   container using a moved image is removed with pre_stop. A moved resource
+   whose old root exists is a conflict before any change. *)
+let assemble_moved_copy () =
   let w =
     world
       ~image:{ old_image with owned = Moved }
@@ -348,11 +385,16 @@ let () =
   (match assemble w with
   | Ok o, [ `Container; `Image ] -> assert (o.created && o.started)
   | _ -> failwith "moved assemble failed");
-  assert (mutations w = [ "stop"; "rm"; "rmi"; "build"; "create"; "start" ]);
+  Alcotest.(check (list string))
+    "mutations"
+    [ "stop"; "rm"; "rmi"; "build"; "create"; "start" ]
+    (mutations w);
   assert ((Option.get w.container).owner = Owned);
-  assert ((Option.get w.image).owned = Owned);
-  (* A failure after the replacement reports the old resources' removal, by
-     the step names the CLI looks for, before the failed build. *)
+  assert ((Option.get w.image).owned = Owned)
+
+(* A failure after the replacement reports the old resources' removal, by
+   the step names the CLI looks for, before the failed build. *)
+let assemble_failure_after_replacement () =
   let w =
     world
       ~image:{ old_image with owned = Moved }
@@ -369,7 +411,16 @@ let () =
             Assemble.image_removed_step;
           ])
   | _ -> failwith "expected a build failure after the replacement");
-  assert (
+  Alcotest.(check (list string))
+    "step names the CLI looks for"
+    [
+      "podman --remote=false stop";
+      "podman --remote=false container";
+      "podman --remote=false image";
+      "podman --remote=false volume";
+      "podman --remote=false build";
+      "podman --remote=false create";
+    ]
     [
       Assemble.stopped_step;
       Assemble.container_removed_step;
@@ -378,32 +429,36 @@ let () =
       Assemble.built_step;
       Assemble.created_step;
     ]
-    = [
-        "podman --remote=false stop";
-        "podman --remote=false container";
-        "podman --remote=false image";
-        "podman --remote=false volume";
-        "podman --remote=false build";
-        "podman --remote=false create";
-      ]);
-  (* Only the container moved: the owned image is kept. *)
+
+(* Only the container moved: the owned image is kept. *)
+let only_container_moved () =
   let w =
     world ~image:old_image ~container:{ (running ()) with owner = Moved } ()
   in
   (match assemble w with
   | Ok o, [ `Container ] -> assert (o.created && o.image_id = "old")
   | _ -> failwith "moved container assemble failed");
-  assert (mutations w = [ "stop"; "rm"; "create"; "start" ]);
-  (* Only the image moved: the owned container must use the rebuilt image. *)
+  Alcotest.(check (list string))
+    "mutations"
+    [ "stop"; "rm"; "create"; "start" ]
+    (mutations w)
+
+(* Only the image moved: the owned container must use the rebuilt image. *)
+let only_image_moved () =
   let w =
     world ~image:{ old_image with owned = Moved } ~container:(running ()) ()
   in
   (match assemble w with
   | Ok o, [ `Image ] -> assert (o.created && o.image_id = "built1")
   | _ -> failwith "moved image assemble failed");
-  assert (mutations w = [ "stop"; "rm"; "rmi"; "build"; "create"; "start" ]);
-  (* Another container still uses the moved image: refused before anything
-     changes, naming it. *)
+  Alcotest.(check (list string))
+    "mutations"
+    [ "stop"; "rm"; "rmi"; "build"; "create"; "start" ]
+    (mutations w)
+
+(* Another container still uses the moved image: refused before anything
+   changes, naming it. *)
+let moved_image_in_use () =
   let w =
     world
       ~image:{ old_image with owned = Moved }
@@ -413,16 +468,20 @@ let () =
   in
   (match assemble w with
   | Error { cause = Conflict message; completed = [] }, [] ->
-      assert (
+      Alcotest.(check string)
+        "message"
+        "Image example-dev-image:latest left at another root is still used by \
+         other containers: scratch\n\
+        \  Remove them, or run deco remove --force --keep-volumes."
         message
-        = "Image example-dev-image:latest left at another root is still used \
-           by other containers: scratch\n\
-          \  Remove them, or run deco remove --force --keep-volumes.")
   | _ -> failwith "expected an image-in-use conflict");
   assert (mutations w = []);
-  assert ((Option.get w.container).state = "running");
-  (* Refresh rebuilds first, so the configured name then names an owned image
-     and the moved one, still in use, is left in place. *)
+  Alcotest.(check string)
+    "container still running" "running" (Option.get w.container).state
+
+(* Refresh rebuilds first, so the configured name then names an owned image
+   and the moved one, still in use, is left in place. *)
+let name_owned_after_rebuild () =
   let w =
     world
       ~image:{ old_image with owned = Moved }
@@ -433,8 +492,13 @@ let () =
   (match refresh ~root_gone:gone w with
   | Ok o -> assert (o.image_rebuilt && o.container_removed)
   | Error _ -> failwith "refresh with a used moved image failed");
-  assert (mutations w = [ "build"; "stop"; "rm"; "create"; "start" ]);
-  (* The old root still exists: the whole copy is reported at once. *)
+  Alcotest.(check (list string))
+    "mutations"
+    [ "build"; "stop"; "rm"; "create"; "start" ]
+    (mutations w)
+
+(* The old root still exists: the whole copy is reported at once. *)
+let old_root_exists () =
   let w =
     world
       ~image:{ old_image with owned = Moved }
@@ -450,9 +514,10 @@ let () =
              example-dev-image:latest belong to the copy of this project at"
           message)
   | _ -> failwith "expected a conflict");
-  assert (mutations w = []);
+  assert (mutations w = [])
 
-  (* A failed build happens before the old container is touched. *)
+(* A failed build happens before the old container is touched. *)
+let failed_build () =
   let w = world ~image:old_image ~container:(running ()) ~fail_build:true () in
   (match refresh w with
   | Error { cause = Runtime _; completed = [] } -> ()
@@ -462,9 +527,10 @@ let () =
   assert (
     match w.container with
     | Some { cid = "oldc"; state = "running"; image_id = "old"; _ } -> true
-    | _ -> false);
+    | _ -> false)
 
-  (* A start failure reports every completed step. *)
+(* A start failure reports every completed step. *)
+let failed_start () =
   let w = world ~image:old_image ~container:(running ()) ~fail_start:true () in
   (match refresh w with
   | Error
@@ -475,9 +541,10 @@ let () =
       } ->
       ()
   | _ -> failwith "expected a partial start failure");
-  assert (events w = [ Image_rebuilt; removed true ]);
+  assert (events w = [ Image_rebuilt; removed true ])
 
-  (* A container that takes the name after removal is not adopted. *)
+(* A container that takes the name after removal is not adopted. *)
+let intruding_container () =
   let w =
     world ~image:old_image ~container:(running ()) ~intruder:"running" ()
   in
@@ -489,11 +556,15 @@ let () =
       } ->
       ()
   | _ -> failwith "expected a running intruder to be refused");
-  assert (mutations w = [ "build"; "stop"; "rm" ]);
+  Alcotest.(check (list string))
+    "mutations" [ "build"; "stop"; "rm" ] (mutations w);
   assert (events w = [ Image_rebuilt; removed true ]);
-  assert ((Option.get w.container).cid = "intruder");
-  (* A stopped intruder is started by assemble before refresh can refuse it;
-     the start is reported, and the error still says it was not replaced. *)
+  Alcotest.(check string)
+    "intruder left in place" "intruder" (Option.get w.container).cid
+
+(* A stopped intruder is started by assemble before refresh can refuse it;
+   the start is reported, and the error still says it was not replaced. *)
+let stopped_intruder () =
   let w =
     world ~image:old_image ~container:(running ()) ~intruder:"exited" ()
   in
@@ -506,15 +577,20 @@ let () =
       } ->
       ()
   | _ -> failwith "expected a stopped intruder to be refused");
-  assert (mutations w = [ "build"; "stop"; "rm"; "start" ]);
-  assert (events w = [ Image_rebuilt; removed true ]);
+  Alcotest.(check (list string))
+    "mutations"
+    [ "build"; "stop"; "rm"; "start" ]
+    (mutations w);
+  assert (events w = [ Image_rebuilt; removed true ])
 
-  (* Unavailable Podman. *)
-  (match refresh (world ~unavailable:true ()) with
+(* Unavailable Podman. *)
+let podman_unavailable () =
+  match refresh (world ~unavailable:true ()) with
   | Error { cause = Podman (Podman.Unavailable _); completed = [] } -> ()
-  | _ -> failwith "expected unavailable Podman");
+  | _ -> failwith "expected unavailable Podman"
 
-  (* Invalid plans fail before Podman is used. *)
+(* Invalid plans fail before Podman is used. *)
+let invalid_plan () =
   let bad =
     {
       loaded with
@@ -537,7 +613,7 @@ let () =
    post_start in the replacement after it is reported as started. A failed
    pre_stop changes no container; a failed post hook is a partial refresh with
    the replacement running. No hook runs in a container that appeared. *)
-let () =
+let hooks () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -580,7 +656,8 @@ let () =
       in
       (* Hooks run in the container that is running at that moment. *)
       let current = Option.get w.container in
-      assert (current.cid = container && current.state = "running");
+      assert (current.cid = container);
+      Alcotest.(check string) "current.state" "running" current.state;
       w.mutations <- name :: w.mutations;
       Ok
         {
@@ -606,19 +683,20 @@ let () =
     world ~image:{ id = "old"; owned = Owned } ~container:(running ()) ()
   in
   assert (Result.is_ok (refresh w));
-  assert (
-    mutations w
-    = [
-        "build";
-        "pre_stop";
-        "stop";
-        "rm";
-        "create";
-        "start";
-        "progress:started";
-        "post_create";
-        "post_start";
-      ]);
+  Alcotest.(check (list string))
+    "mutations"
+    [
+      "build";
+      "pre_stop";
+      "stop";
+      "rm";
+      "create";
+      "start";
+      "progress:started";
+      "post_create";
+      "post_start";
+    ]
+    (mutations w);
   (* A failed pre_stop leaves the old container running; only the build
      completed. *)
   let w =
@@ -632,9 +710,12 @@ let () =
       } ->
       ()
   | _ -> assert false);
-  assert (mutations w = [ "build"; "pre_stop" ]);
-  assert ((Option.get w.container).cid = "oldc");
-  assert ((Option.get w.container).state = "running");
+  Alcotest.(check (list string))
+    "mutations" [ "build"; "pre_stop" ] (mutations w);
+  Alcotest.(check string)
+    "old container kept" "oldc" (Option.get w.container).cid;
+  Alcotest.(check string)
+    "old container running" "running" (Option.get w.container).state;
   (* A failed post_create after the removal: the replacement is running and
      post_start does not run. *)
   List.iter
@@ -669,7 +750,8 @@ let () =
             "progress:started";
           ]
           @ ran);
-      assert ((Option.get w.container).state = "running");
+      Alcotest.(check string)
+        "replacement running" "running" (Option.get w.container).state;
       assert ((Option.get w.container).cid <> "oldc"))
     [
       ("post_create", [ "post_create" ]);
@@ -685,11 +767,14 @@ let () =
   (match refresh w with
   | Error { cause = Container_appeared; _ } -> ()
   | _ -> assert false);
-  assert (mutations w = [ "build"; "pre_stop"; "stop"; "rm"; "start" ])
+  Alcotest.(check (list string))
+    "mutations"
+    [ "build"; "pre_stop"; "stop"; "rm"; "start" ]
+    (mutations w)
 
 (* Refresh checks the image's capabilities label after building and before
    removing the old container, so a refused cap_add leaves it running. *)
-let () =
+let capabilities_label () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -760,13 +845,15 @@ let () =
       | _ -> failwith "expected the capabilities conflict");
       (* Nothing but the build ran; the old container is still running. *)
       assert (List.rev w.mutations = if keep_image then [] else [ "build" ]);
-      assert ((Option.get w.container).cid = "oldc");
-      assert ((Option.get w.container).state = "running"))
+      Alcotest.(check string)
+        "old container kept" "oldc" (Option.get w.container).cid;
+      Alcotest.(check string)
+        "old container running" "running" (Option.get w.container).state)
     [ false; true ]
 
 (* Refresh checks that every configured secret exists before building or
    removing anything, so a missing one leaves the old container running. *)
-let () =
+let secrets () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -820,7 +907,8 @@ let () =
             = "Secret npmrc does not exist; create it with podman secret create")
       | _ -> assert false);
       assert (w.mutations = []);
-      assert ((Option.get w.container).state = "running");
+      Alcotest.(check string)
+        "old container running" "running" (Option.get w.container).state;
       let w =
         world
           ~image:{ id = "old"; owned = Owned }
@@ -840,7 +928,7 @@ let () =
 
 (* A missing image mount source stops refresh before building or removing
    anything, so the old container keeps running. *)
-let () =
+let image_mount_sources () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -899,14 +987,15 @@ let () =
             String.starts_with ~prefix:"Image alpine does not exist" message)
       | _ -> assert false);
       assert (w.mutations = []);
-      assert ((Option.get w.container).state = "running"))
+      Alcotest.(check string)
+        "old container running" "running" (Option.get w.container).state)
     [ false; true ]
 
 (* Named volumes: an unowned one, or with --volumes one used by another
    container, stops refresh before anything changes. With --volumes, existing
    volumes are removed after the old container and created again before the
    replacement; without it they are reused. *)
-let () =
+let named_volumes () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -1005,9 +1094,10 @@ let () =
      check after creation; only the order of the mutations matters here. *)
   (match refresh ~volumes:true ~users:[ "oldc" ] (Some Owned) with
   | Error { completed; _ }, mutations, events ->
-      assert (
-        mutations
-        = [ "build"; "stop"; "rm"; "volume rm"; "volume create"; "create" ]);
+      Alcotest.(check (list string))
+        "mutations"
+        [ "build"; "stop"; "rm"; "volume rm"; "volume create"; "create" ]
+        mutations;
       assert (
         completed
         = [
@@ -1022,7 +1112,10 @@ let () =
   | Ok _, _, _ -> assert false);
   (match refresh (Some Owned) with
   | Error _, mutations, events ->
-      assert (mutations = [ "build"; "stop"; "rm"; "create" ]);
+      Alcotest.(check (list string))
+        "mutations"
+        [ "build"; "stop"; "rm"; "create" ]
+        mutations;
       assert (
         not
           (List.exists
@@ -1032,12 +1125,15 @@ let () =
   (* A missing volume is created even without --volumes. *)
   match refresh None with
   | Error _, mutations, _ ->
-      assert (mutations = [ "build"; "stop"; "rm"; "volume create"; "create" ])
+      Alcotest.(check (list string))
+        "mutations"
+        [ "build"; "stop"; "rm"; "volume create"; "create" ]
+        mutations
   | Ok _, _, _ -> assert false
 
 (* Resource limits Podman cannot apply stop refresh before anything is built
    or removed; supported ones reach the replacement's podman create. *)
-let () =
+let resource_limits () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -1098,10 +1194,11 @@ let () =
   in
   (match refresh (host [ "memory"; "pids" ]) with
   | Error { cause = Planning message; completed = [] }, [], [] ->
-      assert (
+      Alcotest.(check string)
+        "message"
+        "container.resources.cpus requires the cpu cgroup controller, which \
+         Podman cannot use on this host"
         message
-        = "container.resources.cpus requires the cpu cgroup controller, which \
-           Podman cannot use on this host")
   | _ -> assert false);
   (* Unknown controllers fail closed too. *)
   (match refresh "{}" with
@@ -1113,3 +1210,47 @@ let () =
         List.filteri (fun i _ -> i < 4) mutations
         = [ "build"; "stop"; "rm"; "create" ]);
       assert (List.mem "--cpus=2" created && List.mem "--pids-limit=64" created)
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "refresh"
+    [
+      ( "refresh",
+        [
+          case "running container" running_container;
+          case "stopped container" stopped_container;
+          case "no container" no_container;
+          case "from scratch" from_scratch;
+          case "--keep-image" keep_image;
+          case "failed build" failed_build;
+          case "failed start" failed_start;
+          case "Podman unavailable" podman_unavailable;
+          case "invalid plan" invalid_plan;
+        ] );
+      ( "refusals",
+        [
+          case "before any mutation" refusals;
+          case "container taking the name" intruding_container;
+          case "stopped intruder" stopped_intruder;
+        ] );
+      ( "moved copies",
+        [
+          case "refresh replaces them" moved_copy;
+          case "assemble replaces them" assemble_moved_copy;
+          case "failure after replacement" assemble_failure_after_replacement;
+          case "only the container" only_container_moved;
+          case "only the image" only_image_moved;
+          case "moved image in use" moved_image_in_use;
+          case "name owned after rebuild" name_owned_after_rebuild;
+          case "old root exists" old_root_exists;
+        ] );
+      ("hooks", [ case "execution order" hooks ]);
+      ( "checks",
+        [
+          case "capabilities label" capabilities_label;
+          case "secrets" secrets;
+          case "image mount sources" image_mount_sources;
+          case "named volumes" named_volumes;
+          case "resource limits" resource_limits;
+        ] );
+    ]

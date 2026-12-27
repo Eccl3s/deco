@@ -20,7 +20,7 @@ let rec cleanup path =
     Unix.rmdir path)
   else Unix.unlink path
 
-let () =
+let discover_and_select () =
   let cwd = Sys.getcwd () in
   let temp = Filename.temp_file "deco-project-" "" in
   Unix.unlink temp;
@@ -85,9 +85,22 @@ let () =
       assert (
         String.length (P.error_to_string (P.Missing_config { root }))
         > String.length root);
-      assert (Sys.getcwd () = cwd));
-  (* Do not assume the checkout or temporary directory has no project ancestors. *)
+      assert (Sys.getcwd () = cwd))
+
+(* Do not assume the checkout or temporary directory has no project ancestors. *)
+let no_project_above_root () =
   if not (Sys.file_exists "/.deco") then
     match P.discover ~start_dir:"/" with
     | Error (P.Not_found _) -> ()
     | _ -> assert false
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "project"
+    [
+      ( "project",
+        [
+          case "discover and select" discover_and_select;
+          case "nothing found from /" no_project_above_root;
+        ] );
+    ]

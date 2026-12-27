@@ -36,7 +36,7 @@ let runner responses =
       | [] -> failwith "Unexpected invocation"),
     fun () -> assert (!remaining = []) )
 
-let () =
+let available () =
   let run, done_ = runner [ (Podman_command.version, Ok ok) ] in
   assert (Podman.available ~run () = Ok ());
   done_ ();
@@ -261,7 +261,7 @@ let () =
            ("dev.deco.user-identity", "uid:1,gid:1");
          ]))
 
-let () =
+let decode_image () =
   List.iter
     (fun text ->
       assert (
@@ -276,18 +276,19 @@ let () =
     Result.is_error
       (Podman.decode_image {|[{"Id":"iid","Config":{"User":42}}]|}))
 
-let () =
+let decode_container () =
   let text =
     {|[{"Id":"cid","Image":"iid","Config":{"Labels":{}},"State":{"Status":"created"},"HostConfig":{"Init":true,"UsernsMode":"private","Annotations":{"io.podman.annotations.userns":"keep-id:uid=1000,gid=1000"},"Binds":["/tmp/test:/workspace:Z,rprivate"]},"Mounts":[{"Type":"bind","Source":"/tmp/test","Destination":"/workspace","Options":["rw"]}]}]|}
   in
   let c = Result.get_ok (Podman.decode_container text) in
-  assert (c.userns = "keep-id:uid=1000,gid=1000");
+  Alcotest.(check string)
+    "userns from the annotation" "keep-id:uid=1000,gid=1000" c.userns;
   assert (List.mem "Z" (List.hd c.mounts).options)
 
 (* Once a container has been started, Podman 6.2 reports the relabel option in
    neither the mount nor the binds, so it is recovered from the recorded create
    command. *)
-let () =
+let relabel_from_create_command () =
   let decode create =
     Podman.decode_container
       (Printf.sprintf
@@ -306,25 +307,39 @@ let () =
       ([ "podman"; "--remote=false"; "create"; "--name"; "c" ]
       @ args @ [ "--"; "iid" ])
   in
-  assert (
-    options (create [ "--volume"; "/tmp/test:/workspace:Z" ]) = [ "rbind"; "Z" ]);
-  assert (options (create [ "-v"; "/tmp/test:/workspace:z" ]) = [ "rbind"; "z" ]);
-  assert (
-    options (create [ "--volume=/tmp/test:/workspace:Z,ro" ]) = [ "rbind"; "Z" ]);
-  assert (options (create [ "--volume"; "/tmp/test:/workspace" ]) = [ "rbind" ]);
+  Alcotest.(check (list string))
+    "--volume with Z" [ "rbind"; "Z" ]
+    (options (create [ "--volume"; "/tmp/test:/workspace:Z" ]));
+  Alcotest.(check (list string))
+    "-v with z" [ "rbind"; "z" ]
+    (options (create [ "-v"; "/tmp/test:/workspace:z" ]));
+  Alcotest.(check (list string))
+    "--volume= with options" [ "rbind"; "Z" ]
+    (options (create [ "--volume=/tmp/test:/workspace:Z,ro" ]));
+  Alcotest.(check (list string))
+    "no relabel option" [ "rbind" ]
+    (options (create [ "--volume"; "/tmp/test:/workspace" ]));
   (* Other mounts and a missing or null command contribute nothing. *)
-  assert (
-    options (create [ "--volume"; "/tmp/other:/workspace:Z" ]) = [ "rbind" ]);
-  assert (options "" = [ "rbind" ]);
-  assert (options {|,"CreateCommand":null|} = [ "rbind" ]);
+  Alcotest.(check (list string))
+    "another mount" [ "rbind" ]
+    (options (create [ "--volume"; "/tmp/other:/workspace:Z" ]));
+  Alcotest.(check (list string)) "no create command" [ "rbind" ] (options "");
+  Alcotest.(check (list string))
+    "null create command" [ "rbind" ]
+    (options {|,"CreateCommand":null|});
   (* Arguments after [--] belong to the image and command. *)
-  assert (
-    options
-      (command
-         [
-           "podman"; "create"; "--"; "iid"; "--volume"; "/tmp/test:/workspace:Z";
-         ])
-    = [ "rbind" ]);
+  Alcotest.(check (list string))
+    "after --" [ "rbind" ]
+    (options
+       (command
+          [
+            "podman";
+            "create";
+            "--";
+            "iid";
+            "--volume";
+            "/tmp/test:/workspace:Z";
+          ]));
   assert (
     Result.is_error
       (decode
@@ -337,12 +352,13 @@ let () =
             ])))
 
 (* Creation times are kept exactly as reported, and are optional. *)
-let () =
+let creation_times () =
   let image text = Result.get_ok (Podman.decode_image text) in
-  assert (
+  Alcotest.(check (option string))
+    "image creation time" (Some "2026-11-20T08:39:25.440792071Z")
     (image
        {|[{"Id":"i","Created":"2026-11-20T08:39:25.440792071Z","Config":{}}]|})
-      .created = Some "2026-11-20T08:39:25.440792071Z");
+      .created;
   assert ((image {|[{"Id":"i","Config":{}}]|}).created = None);
   assert ((image {|[{"Id":"i","Created":null,"Config":{}}]|}).created = None);
   assert (
@@ -355,17 +371,18 @@ let () =
         ^ {|"Config":{"Labels":{}},"State":{"Status":"exited"},"HostConfig":{"UsernsMode":""},"Mounts":[]}]|}
          ))
   in
-  assert (
-    (container {|"Created":"2026-11-12T08:30:45.1+01:00",|}).created
-    = Some "2026-11-12T08:30:45.1+01:00");
+  Alcotest.(check (option string))
+    "container creation time" (Some "2026-11-12T08:30:45.1+01:00")
+    (container {|"Created":"2026-11-12T08:30:45.1+01:00",|}).created;
   assert ((container "").created = None);
   assert ((container {|"Created":null,|}).created = None)
 
 (* The client version comes from JSON version output. *)
-let () =
-  assert (
-    Podman_command.version_json
-    = [ "podman"; "--remote=false"; "version"; "--format"; "json" ]);
+let client_version () =
+  Alcotest.(check (list string))
+    "version command"
+    [ "podman"; "--remote=false"; "version"; "--format"; "json" ]
+    Podman_command.version_json;
   let answer response argv =
     assert (argv = Podman_command.version_json);
     response
@@ -391,7 +408,7 @@ let () =
   | Error (Podman.Unavailable "Podman was not found on PATH.") -> ()
   | _ -> assert false
 
-let () =
+let selinux_info () =
   List.iter
     (fun text -> assert (Container_runtime.selinux_enabled text))
     [ ""; "{}"; "null"; "{\"host\":{\"security\":{\"selinuxEnabled\":true}}}" ];
@@ -417,7 +434,7 @@ let () =
          ~run:(fun _ -> Ok (result (Unix.WEXITED 1)))
          ()))
 
-let () =
+let supported_states () =
   List.iter
     (fun state -> assert (Container_runtime.supported_state state))
     [ "running"; "created"; "configured"; "exited"; "stopped" ];
@@ -425,7 +442,7 @@ let () =
     (fun state -> assert (not (Container_runtime.supported_state state)))
     [ ""; "paused"; "unknown"; "removing" ]
 
-let () =
+let local_selinux () =
   let root = Filename.temp_file "deco-selinux" "" in
   Unix.unlink root;
   assert (Container_runtime.local_selinux ~root () = Some false);
@@ -444,7 +461,7 @@ let () =
           assert (Container_runtime.local_selinux ~root () = expected))
         [ ("0\n", Some true); ("1\n", Some true); ("bad", None) ])
 
-let () =
+let selinux_resolver () =
   let probes = ref 0 and calls = ref 0 in
   let resolve =
     Container_runtime.make_selinux_resolver
@@ -459,25 +476,26 @@ let () =
   in
   assert (Result.is_error (resolve ()));
   assert (Result.is_error (resolve ()));
-  assert (!probes = 1 && !calls = 1)
+  Alcotest.(check int) "one probe, cached" 1 !probes;
+  Alcotest.(check int) "one info call, cached" 1 !calls
 
 (* Failing to run Podman at all is explained in plain words. *)
-let () =
+let launch_failures () =
   let fails operation message _ = Error { Process.operation; message } in
   let unavailable run =
     match Podman.available ~run () with
     | Error (Podman.Unavailable text) -> text
     | _ -> failwith "Expected Podman to be unavailable"
   in
-  assert (
-    unavailable (fails "launch" "podman: command not found")
-    = "Podman was not found on PATH.");
-  assert (
-    unavailable (fails "launch" "podman: permission denied")
-    = "Podman could not be started: permission denied");
-  assert (
-    unavailable (fails "capture" "No space left on device")
-    = "capture: No space left on device");
+  Alcotest.(check string)
+    "not on PATH" "Podman was not found on PATH."
+    (unavailable (fails "launch" "podman: command not found"));
+  Alcotest.(check string)
+    "permission denied" "Podman could not be started: permission denied"
+    (unavailable (fails "launch" "podman: permission denied"));
+  Alcotest.(check string)
+    "other operation" "capture: No space left on device"
+    (unavailable (fails "capture" "No space left on device"));
   assert (
     match Podman.info ~run:(fails "launch" "podman: command not found") () with
     | Error (Podman.Unavailable text) ->
@@ -485,21 +503,22 @@ let () =
     | _ -> false)
 
 (* Managed container listing filters by label and decodes ps summaries. *)
-let () =
-  assert (
-    Podman_command.list_managed_containers
-    = [
-        "podman";
-        "--remote=false";
-        "container";
-        "ls";
-        "--all";
-        "--no-trunc";
-        "--filter";
-        "label=dev.deco.managed=true";
-        "--format";
-        "json";
-      ]);
+let managed_listing () =
+  Alcotest.(check (list string))
+    "listing command"
+    [
+      "podman";
+      "--remote=false";
+      "container";
+      "ls";
+      "--all";
+      "--no-trunc";
+      "--filter";
+      "label=dev.deco.managed=true";
+      "--format";
+      "json";
+    ]
+    Podman_command.list_managed_containers;
   let listing stdout =
     let run, done_ =
       runner
@@ -558,7 +577,7 @@ let () =
       {|[{"Id":"c","State":"running","Image":"i","ImageID":"i","Labels":{"k":1}}]|})
 
 (* Listing failures distinguish an unusable Podman from a failed listing. *)
-let () =
+let listing_failures () =
   let run response _ = response in
   (match
      Podman.list_managed_containers
@@ -596,7 +615,7 @@ let () =
 
 (* Every non-probe operation maps launch failures to Unavailable and other
    process failures to Runtime. *)
-let () =
+let operation_launch_failures () =
   let launch _ =
     Error
       { Process.operation = "launch"; message = "podman: command not found" }
@@ -618,11 +637,13 @@ let () =
   | _ -> failwith "Expected a runtime failure"
 
 (* podman secret exists: 0 is present, 1 absent, anything else an error. *)
-let () =
+let secret_exists () =
   let run status =
    fun argv ->
-    assert (
-      argv = [ "podman"; "--remote=false"; "secret"; "exists"; "--"; "npmrc" ]);
+    Alcotest.(check (list string))
+      "argv"
+      [ "podman"; "--remote=false"; "secret"; "exists"; "--"; "npmrc" ]
+      argv;
     Ok (result status)
   in
   assert (Podman.secret_exists ~run:(run (Unix.WEXITED 0)) "npmrc" = Ok true);
@@ -641,7 +662,7 @@ let () =
 
 (* Podman reports an image mount with "Options": null; it decodes as no
    options rather than making the container unreadable. *)
-let () =
+let image_mount_options () =
   let c =
     Result.get_ok
       (Podman.decode_container
@@ -652,10 +673,12 @@ let () =
     = [ ("image", []); ("bind", []) ])
 
 (* podman image exists maps like secret exists and never pulls. *)
-let () =
+let image_exists () =
   let run status argv =
-    assert (
-      argv = [ "podman"; "--remote=false"; "image"; "exists"; "--"; "alpine" ]);
+    Alcotest.(check (list string))
+      "argv"
+      [ "podman"; "--remote=false"; "image"; "exists"; "--"; "alpine" ]
+      argv;
     Ok (result status)
   in
   assert (Podman.image_exists ~run:(run (Unix.WEXITED 0)) "alpine" = Ok true);
@@ -665,31 +688,33 @@ let () =
   | _ -> assert false
 
 (* Volume commands pass the name after "--", labels in order. *)
-let () =
-  assert (
-    Podman_command.create_volume
-      ~labels:[ ("dev.deco.managed", "true"); ("dev.deco.project", "x") ]
-      "cache"
-    = [
-        "podman";
-        "--remote=false";
-        "volume";
-        "create";
-        "--label";
-        "dev.deco.managed=true";
-        "--label";
-        "dev.deco.project=x";
-        "--";
-        "cache";
-      ]);
-  assert (
-    Podman_command.remove_volume "cache"
-    = [ "podman"; "--remote=false"; "volume"; "rm"; "--"; "cache" ]);
+let volume_commands () =
+  Alcotest.(check (list string))
+    "volume create command"
+    [
+      "podman";
+      "--remote=false";
+      "volume";
+      "create";
+      "--label";
+      "dev.deco.managed=true";
+      "--label";
+      "dev.deco.project=x";
+      "--";
+      "cache";
+    ]
+    (Podman_command.create_volume
+       ~labels:[ ("dev.deco.managed", "true"); ("dev.deco.project", "x") ]
+       "cache");
+  Alcotest.(check (list string))
+    "volume rm command"
+    [ "podman"; "--remote=false"; "volume"; "rm"; "--"; "cache" ]
+    (Podman_command.remove_volume "cache");
   assert (List.mem "volume=cache" (Podman_command.list_volume_users "cache"))
 
 (* Volume inspection decodes the name and labels; a null or missing label set
    is empty, and a failed inspect confirmed by "volume exists" is absence. *)
-let () =
+let volume_inspection () =
   assert (
     Podman.decode_volume
       {|[{"Name":"cache","Labels":{"dev.deco.managed":"true"},"Driver":"local"}]|}
@@ -715,7 +740,7 @@ let () =
 
 (* Volume users decode like the container listing; missing or null labels
    are empty. *)
-let () =
+let volume_users () =
   let run argv =
     assert (argv = Podman_command.list_volume_users "cache");
     Ok
@@ -740,7 +765,7 @@ let () =
 
 (* The resource-limit facts of [podman info]; anything missing or of another
    type is unknown. *)
-let () =
+let resource_facts () =
   let unknown : Podman.host_resources =
     { cgroup_version = None; controllers = None; cpus = None; rootless = None }
   in
@@ -766,3 +791,49 @@ let () =
   assert (
     Podman.host_resources {|{"host":{"cgroupControllers":[]}}|}
     = { unknown with controllers = Some [] })
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "podman"
+    [
+      ( "availability",
+        [
+          case "probe and errors" available;
+          case "client version" client_version;
+          case "launch failures" launch_failures;
+          case "operation launch failures" operation_launch_failures;
+        ] );
+      ( "inspection",
+        [
+          case "image" decode_image;
+          case "container" decode_container;
+          case "relabel from create command" relabel_from_create_command;
+          case "creation times" creation_times;
+          case "image mount options" image_mount_options;
+        ] );
+      ( "listing",
+        [
+          case "managed containers" managed_listing;
+          case "listing failures" listing_failures;
+        ] );
+      ( "selinux",
+        [
+          case "podman info" selinux_info;
+          case "local SELinux state" local_selinux;
+          case "resolver" selinux_resolver;
+        ] );
+      ( "runtime",
+        [
+          case "supported states" supported_states;
+          case "resource limit facts" resource_facts;
+        ] );
+      ( "secrets and images",
+        [ case "secret exists" secret_exists; case "image exists" image_exists ]
+      );
+      ( "volumes",
+        [
+          case "commands" volume_commands;
+          case "inspection" volume_inspection;
+          case "users" volume_users;
+        ] );
+    ]

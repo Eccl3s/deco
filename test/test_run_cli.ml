@@ -1,20 +1,6 @@
 (* CLI tests for deco run against a fake Podman. *)
 
-let write p s = Out_channel.with_open_bin p (fun c -> output_string c s)
-let read p = In_channel.with_open_bin p In_channel.input_all
-
-let rec cleanup p =
-  if (Unix.lstat p).st_kind = Unix.S_DIR then (
-    Array.iter (fun n -> cleanup (Filename.concat p n)) (Sys.readdir p);
-    Unix.rmdir p)
-  else Unix.unlink p
-
-let contains s fragment =
-  let rec loop i =
-    i + String.length fragment <= String.length s
-    && (String.sub s i (String.length fragment) = fragment || loop (i + 1))
-  in
-  loop 0
+open Test_support
 
 (* ROOT is replaced with the JSON-quoted project root. Hooks ([exec --]) are
    logged; the action ([exec --interactive]) runs on the host. *)
@@ -36,167 +22,202 @@ case "$1 $2" in
 esac
 |}
 
+let binary = Unix.realpath Sys.argv.(1)
+
+(* A temporary directory for the whole run, removed at exit. *)
+let temp = temp_dir "deco-run-cli"
+let root = temp ^ "/project"
+let config = root ^ "/.deco/config.toml"
+let log = temp ^ "/calls"
+let fake = temp ^ "/fake/podman"
+
+(* Run deco with ARGS in CWD against the fake Podman, after clearing its log;
+   check the exit status and that no ESC byte is written, and return standard
+   output and standard error. *)
+let run ?(cwd = root) ?(path = temp ^ "/fake:/usr/bin:/bin") ?term ?(env = [])
+    args expected =
+  (try Unix.unlink log with Unix.Unix_error _ -> ());
+  (try Unix.unlink (log ^ ".started") with Unix.Unix_error _ -> ());
+  let { status; stdout; stderr } =
+    Test_support.run ~cwd ~unset:[ "TERM"; "DECO_TEST_*" ]
+      ~env:
+        ([
+           ("PATH", path);
+           ("XDG_STATE_HOME", temp ^ "/state");
+           ("DECO_TEST_LOG", log);
+         ]
+        @ Option.to_list (Option.map (fun term -> ("TERM", term)) term)
+        @ env)
+      binary args
+  in
+  if status <> Unix.WEXITED expected then
+    failwith
+      (Printf.sprintf "%s: expected exit %d\nstdout: %s\nstderr: %s"
+         (String.concat " " args) expected stdout stderr);
+  assert (not (String.contains stdout '\027'));
+  assert (not (String.contains stderr '\027'));
+  (stdout, stderr)
+
+let hook_calls () =
+  if Sys.file_exists log then
+    List.length
+      (List.filter
+         (fun line -> String.starts_with ~prefix:"exec -- cid" line)
+         (String.split_on_char '\n' (read log)))
+  else 0
+
+(* The project directories, a work directory outside it, and the fake Podman
+   with ROOT replaced by the project root. *)
 let () =
-  let binary = Unix.realpath Sys.argv.(1) in
-  let temp = Filename.temp_file "deco-run-cli" "" in
-  Unix.unlink temp;
-  Unix.mkdir temp 0o700;
-  Fun.protect
-    ~finally:(fun () -> cleanup temp)
-    (fun () ->
-      let temp = Unix.realpath temp in
-      let root = temp ^ "/project" in
+  List.iter
+    (fun p -> Unix.mkdir p 0o700)
+    [
+      temp ^ "/fake";
+      temp ^ "/work";
+      root;
+      root ^ "/.deco";
+      root ^ "/.deco/build";
+    ];
+  write (root ^ "/.deco/build/Containerfile") "FROM scratch\n";
+  write fake
+    (Str.global_substitute (Str.regexp_string "ROOT")
+       (fun _ -> Yojson.Basic.to_string (`String root))
+       script);
+  Unix.chmod fake 0o700
+
+(* The configuration: a post_start hook, and actions that pass output
+   through, fail, and print an escape sequence. *)
+let actions =
+  "[project]\n\
+   name='example'\n\
+   [hooks]\n\
+   post_start='echo ready'\n\
+   [actions]\n\
+   ok = 'printf output; printf error >&2'\n\
+   fail = 'exit 3'\n\
+   hostile = \"printf '\\u001b[31m'\"\n"
+
+(* The configuration, with no approval. *)
+let fresh () =
+  write config actions;
+  if Sys.file_exists (temp ^ "/state") then cleanup (temp ^ "/state")
+
+(* The configuration, approved. *)
+let trusted () =
+  fresh ();
+  ignore (run [ "trust"; "--yes" ] 0)
+
+(* Trust is required; a dry run only notes it. *)
+let requires_trust () =
+  each_term (fun term ->
+      fresh ();
+      let out, err = run ?term [ "run"; "ok" ] 5 in
+      assert (out = "" && contains err " is not trusted\n");
+      assert (not (Sys.file_exists log));
+      let out, err = run ~path:"/nonexistent" ?term [ "run"; "-d"; "ok" ] 0 in
+      assert (contains out "Run preview");
+      Alcotest.(check string)
+        "note"
+        "Note: configuration is not trusted; 'deco run' would fail with exit \
+         code 5.\n"
+        err)
+
+(* The dry run needs no Podman, lists the post_start hook and escapes
+   the command. *)
+let dry_run () =
+  each_term (fun term ->
+      trusted ();
+      let out, err =
+        run ~path:"/nonexistent" ?term [ "run"; "--dry-run"; "hostile" ] 0
+      in
+      Alcotest.(check string) "err" "" err;
+      assert (
+        contains out
+          "4. If the container was started, run the post_start hook:\n");
+      assert (contains out "5. Run action hostile:\n");
+      assert (contains out "\\x1b[31m"))
+
+(* Output streams and the exit status pass through. *)
+let passthrough () =
+  each_term (fun term ->
+      trusted ();
+      let out, err = run ?term [ "run"; "ok" ] 0 in
+      Alcotest.(check string) "out" "output" out;
+      Alcotest.(check string) "err" "error" err;
+      Alcotest.(check int) "no hooks" 0 (hook_calls ());
+      ignore (run ?term [ "run"; "fail" ] 3))
+
+(* A stopped container is started and post_start runs first. *)
+let stopped_container () =
+  each_term (fun term ->
+      trusted ();
+      let out, err =
+        run ?term ~env:[ ("DECO_TEST_STOPPED", "1") ] [ "run"; "ok" ] 0
+      in
+      Alcotest.(check string) "out" "output" out;
+      Alcotest.(check string) "err" "hook-output\nerror" err;
+      Alcotest.(check int) "post_start ran" 1 (hook_calls ()))
+
+(* A missing container is a state conflict. *)
+let missing_container () =
+  each_term (fun term ->
+      trusted ();
+      let out, err =
+        run ?term ~env:[ ("DECO_TEST_MISSING", "1") ] [ "run"; "ok" ] 4
+      in
+      Alcotest.(check string) "out" "" out;
+      assert (contains err "Container is missing"))
+
+(* Unknown actions are usage errors that point at deco actions, in
+   both modes; names are case-sensitive. *)
+let unknown_actions () =
+  each_term (fun term ->
+      trusted ();
       List.iter
-        (fun p -> Unix.mkdir p 0o700)
+        (fun args ->
+          let out, err = run ?term args 2 in
+          Alcotest.(check string) "out" "" out;
+          assert (
+            contains err
+              "deco: Unknown action \"OK\"; run 'deco actions' to list the \
+               configured actions.\n"))
+        [ [ "run"; "OK" ]; [ "run"; "-d"; "OK" ] ];
+      let _, err = run ?term [ "run"; "\027[31m" ] 2 in
+      assert (contains err "\\x1b[31m"))
+
+(* A missing ACTION and extra arguments are usage errors. *)
+let usage_errors () =
+  each_term (fun term ->
+      trusted ();
+      ignore (run ?term [ "run" ] 2);
+      ignore (run ?term [ "run"; "ok"; "extra" ] 2))
+
+(* -p NAME selects the project from anywhere, before or after the
+   command. *)
+let by_name () =
+  each_term (fun term ->
+      trusted ();
+      List.iter
+        (fun args ->
+          let out, _ = run ~cwd:(temp ^ "/work") ?term args 0 in
+          Alcotest.(check string) "out" "output" out)
+        [ [ "run"; "ok"; "-p"; "example" ]; [ "-p"; "example"; "run"; "ok" ] ])
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run
+    ~argv:(Test_support.alcotest_argv 1)
+    "run_cli"
+    [
+      ( "run",
         [
-          temp ^ "/fake";
-          temp ^ "/work";
-          root;
-          root ^ "/.deco";
-          root ^ "/.deco/build";
-        ];
-      write (root ^ "/.deco/build/Containerfile") "FROM scratch\n";
-      let config = root ^ "/.deco/config.toml" in
-      let log = temp ^ "/calls" in
-      let fake = temp ^ "/fake/podman" in
-      write fake
-        (Str.global_substitute (Str.regexp_string "ROOT")
-           (fun _ -> Yojson.Basic.to_string (`String root))
-           script);
-      Unix.chmod fake 0o700;
-      let run ?(cwd = root) ?(path = temp ^ "/fake:/usr/bin:/bin") ?term
-          ?(env = []) args expected =
-        (try Unix.unlink log with Unix.Unix_error _ -> ());
-        (try Unix.unlink (log ^ ".started") with Unix.Unix_error _ -> ());
-        let out = temp ^ "/out" and err = temp ^ "/err" in
-        let fd p =
-          Unix.openfile p [ Unix.O_CREAT; Unix.O_TRUNC; Unix.O_WRONLY ] 0o600
-        in
-        let o = fd out and e = fd err in
-        let pid = Unix.fork () in
-        if pid = 0 then (
-          Unix.chdir cwd;
-          let inherited =
-            Array.to_list (Unix.environment ())
-            |> List.filter (fun entry ->
-                not
-                  (List.exists
-                     (fun prefix -> String.starts_with ~prefix entry)
-                     [ "PATH="; "TERM="; "DECO_TEST_"; "XDG_STATE_HOME=" ]))
-          in
-          let env =
-            [
-              "PATH=" ^ path;
-              "XDG_STATE_HOME=" ^ temp ^ "/state";
-              "DECO_TEST_LOG=" ^ log;
-            ]
-            @ Option.to_list (Option.map (fun term -> "TERM=" ^ term) term)
-            @ List.map (fun (key, value) -> key ^ "=" ^ value) env
-            @ inherited
-          in
-          Unix.dup2 o Unix.stdout;
-          Unix.dup2 e Unix.stderr;
-          Unix.close o;
-          Unix.close e;
-          Unix.execve binary
-            (Array.of_list (binary :: args))
-            (Array.of_list env));
-        Unix.close o;
-        Unix.close e;
-        let _, status = Unix.waitpid [] pid in
-        let stdout = read out and stderr = read err in
-        if status <> Unix.WEXITED expected then
-          failwith
-            (Printf.sprintf "%s: expected exit %d\nstdout: %s\nstderr: %s"
-               (String.concat " " args) expected stdout stderr);
-        assert (not (String.contains stdout '\027'));
-        assert (not (String.contains stderr '\027'));
-        (stdout, stderr)
-      in
-      let hook_calls () =
-        if Sys.file_exists log then
-          List.length
-            (List.filter
-               (fun line -> String.starts_with ~prefix:"exec -- cid" line)
-               (String.split_on_char '\n' (read log)))
-        else 0
-      in
-      List.iter
-        (fun term ->
-          let state = temp ^ "/state" in
-          if Sys.file_exists state then cleanup state;
-          write config
-            "[project]\n\
-             name='example'\n\
-             [hooks]\n\
-             post_start='echo ready'\n\
-             [actions]\n\
-             ok = 'printf output; printf error >&2'\n\
-             fail = 'exit 3'\n\
-             hostile = \"printf '\\u001b[31m'\"\n";
-          (* Trust is required; a dry run only notes it. *)
-          let out, err = run ?term [ "run"; "ok" ] 5 in
-          assert (out = "" && contains err " is not trusted\n");
-          assert (not (Sys.file_exists log));
-          let out, err =
-            run ~path:"/nonexistent" ?term [ "run"; "-d"; "ok" ] 0
-          in
-          assert (contains out "Run preview");
-          assert (
-            err
-            = "Note: configuration is not trusted; 'deco run' would fail with \
-               exit code 5.\n");
-          ignore (run ?term [ "trust"; "--yes" ] 0);
-          (* The dry run needs no Podman, lists the post_start hook and escapes
-             the command. *)
-          let out, err =
-            run ~path:"/nonexistent" ?term [ "run"; "--dry-run"; "hostile" ] 0
-          in
-          assert (err = "");
-          assert (
-            contains out
-              "4. If the container was started, run the post_start hook:\n");
-          assert (contains out "5. Run action hostile:\n");
-          assert (contains out "\\x1b[31m");
-          (* Output streams and the exit status pass through. *)
-          let out, err = run ?term [ "run"; "ok" ] 0 in
-          assert (out = "output" && err = "error");
-          assert (hook_calls () = 0);
-          ignore (run ?term [ "run"; "fail" ] 3);
-          (* A stopped container is started and post_start runs first. *)
-          let out, err =
-            run ?term ~env:[ ("DECO_TEST_STOPPED", "1") ] [ "run"; "ok" ] 0
-          in
-          assert (out = "output" && err = "hook-output\nerror");
-          assert (hook_calls () = 1);
-          (* A missing container is a state conflict. *)
-          let out, err =
-            run ?term ~env:[ ("DECO_TEST_MISSING", "1") ] [ "run"; "ok" ] 4
-          in
-          assert (out = "" && contains err "Container is missing");
-          (* Unknown actions are usage errors that point at deco actions, in
-             both modes; names are case-sensitive. *)
-          List.iter
-            (fun args ->
-              let out, err = run ?term args 2 in
-              assert (out = "");
-              assert (
-                contains err
-                  "deco: Unknown action \"OK\"; run 'deco actions' to list the \
-                   configured actions.\n"))
-            [ [ "run"; "OK" ]; [ "run"; "-d"; "OK" ] ];
-          let _, err = run ?term [ "run"; "\027[31m" ] 2 in
-          assert (contains err "\\x1b[31m");
-          (* A missing ACTION and extra arguments are usage errors. *)
-          ignore (run ?term [ "run" ] 2);
-          ignore (run ?term [ "run"; "ok"; "extra" ] 2);
-          (* -p NAME selects the project from anywhere, before or after the
-             command. *)
-          List.iter
-            (fun args ->
-              let out, _ = run ~cwd:(temp ^ "/work") ?term args 0 in
-              assert (out = "output"))
-            [
-              [ "run"; "ok"; "-p"; "example" ]; [ "-p"; "example"; "run"; "ok" ];
-            ])
-        [ None; Some "xterm-256color" ])
+          case "trust required" requires_trust;
+          case "dry run" dry_run;
+          case "output and status pass through" passthrough;
+          case "stopped container" stopped_container;
+          case "missing container" missing_container;
+          case "unknown actions" unknown_actions;
+          case "usage errors" usage_errors;
+          case "project by name" by_name;
+        ] );
+    ]

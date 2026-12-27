@@ -1,130 +1,203 @@
 open Deco
 
-let () =
+(* Fixture: a loaded project, and an image and container that match it. *)
+let source =
+  Result.get_ok (Config.Decode.from_string "[project]\nname='example'\n")
+
+let effective = Result.get_ok (Config.Resolve.apply source)
+
+let loaded : Config_loader.t =
+  {
+    ignored_paths = [];
+    contents = "";
+    source;
+    effective;
+    project = { root = "/project"; config_path = "/project/.deco/config.toml" };
+    host_paths =
+      {
+        build_context = "/project/.deco/build";
+        containerfile = "/project/.deco/build/Containerfile";
+        workspace_source = None;
+        env_files = [];
+        protected = [];
+        deco_protection = Not_applicable;
+        git_protection = Not_applicable;
+        volume_sources = [];
+      };
+    identity = Image;
+  }
+
+let labels =
+  [
+    ("dev.deco.managed", "true");
+    ("dev.deco.project", "example");
+    ("dev.deco.project-root", "/project");
+  ]
+
+let image : Podman.image =
+  { id = "iid"; labels; user = ""; workdir = "/"; created = None }
+
+let c : Podman.container =
+  {
+    id = "cid";
+    labels;
+    state = "running";
+    image_id = "iid";
+    user = "";
+    userns = "";
+    workdir = "/";
+    init = true;
+    mounts = [];
+    created = None;
+  }
+
+let with_volumes text =
   let source =
-    Result.get_ok (Config.Decode.from_string "[project]\nname='example'\n")
+    Result.get_ok
+      (Config.Decode.from_string ("project.name='example'\n" ^ text))
   in
   let effective = Result.get_ok (Config.Resolve.apply source) in
-  let loaded : Config_loader.t =
-    {
-      ignored_paths = [];
-      contents = "";
-      source;
-      effective;
-      project =
-        { root = "/project"; config_path = "/project/.deco/config.toml" };
-      host_paths =
+  {
+    loaded with
+    effective;
+    host_paths =
+      {
+        loaded.host_paths with
+        volume_sources = List.map (fun _ -> None) effective.mounts.volumes;
+      };
+  }
+
+let bind destination : Podman.mount =
+  { kind = "bind"; source = "/x"; destination; options = [] }
+
+let configured =
+  with_volumes
+    "mounts.volumes=[{source='/srv',target='/data/'},\n\
+    \  {target='/dev/pts2',type='devpts'}]"
+
+(* A container with bind mounts at /data and /dev/pts2. *)
+let with_binds = { c with mounts = [ bind "/data"; bind "/dev/pts2" ] }
+
+let compared =
+  {
+    with_binds with
+    labels =
+      with_binds.labels
+      @ [ (Create_settings.label, Create_settings.of_loaded configured) ];
+  }
+
+let with_pid pid =
+  {
+    loaded with
+    effective =
+      {
+        loaded.effective with
+        container =
+          {
+            loaded.effective.container with
+            namespaces = { loaded.effective.container.namespaces with pid };
+          };
+      };
+  }
+
+let digest value =
+  { c with labels = c.labels @ [ (Create_settings.label, value) ] }
+
+let current = digest (Create_settings.of_loaded loaded)
+
+let settings =
+  "Container settings differ from the configuration; run deco refresh"
+
+let with_namespaces namespaces =
+  {
+    loaded with
+    effective =
+      {
+        loaded.effective with
+        container = { loaded.effective.container with namespaces };
+      };
+  }
+
+let unset : Config.Effective.namespaces =
+  { pid = None; ipc = None; uts = None; cgroup = None; user = None }
+
+let root = { loaded with identity = User_identity.Root }
+
+let mounted =
+  {
+    loaded with
+    effective =
+      {
+        loaded.effective with
+        mounts =
+          {
+            workspace =
+              Some
+                {
+                  source = ".";
+                  target = "/workspace";
+                  relabel = Config.Private;
+                  protect_git = true;
+                };
+            volumes = [];
+          };
+      };
+    host_paths = { loaded.host_paths with workspace_source = Some "/project" };
+  }
+
+let mounted_c =
+  {
+    c with
+    mounts =
+      [
         {
-          build_context = "/project/.deco/build";
-          containerfile = "/project/.deco/build/Containerfile";
-          workspace_source = None;
-          env_files = [];
-          protected = [];
-          deco_protection = Not_applicable;
-          git_protection = Not_applicable;
-          volume_sources = [];
+          Podman.kind = "bind";
+          source = "/project";
+          destination = "/workspace";
+          options = [ "rbind" ];
         };
-      identity = Image;
-    }
-  in
-  let labels =
-    [
-      ("dev.deco.managed", "true");
-      ("dev.deco.project", "example");
-      ("dev.deco.project-root", "/project");
-    ]
-  in
-  let image : Podman.image =
-    { id = "iid"; labels; user = ""; workdir = "/"; created = None }
-  in
-  let c : Podman.container =
-    {
-      id = "cid";
-      labels;
-      state = "running";
-      image_id = "iid";
-      user = "";
-      userns = "";
-      workdir = "/";
-      init = true;
-      mounts = [];
-      created = None;
-    }
-  in
+      ];
+  }
+
+(* The fixture's container is compatible with its project. *)
+let compatible () =
   assert (Assemble.compatibility loaded image c = Ok ());
-  assert (Container_runtime.incompatibilities loaded image c = []);
-  (* Without a workspace, only bind mounts at configured volume targets are
-     expected; Podman reports devpts mounts as bind mounts too. The volumes
-     themselves are compared through the create-settings digest. *)
-  let with_volumes text =
-    let source =
-      Result.get_ok
-        (Config.Decode.from_string ("project.name='example'\n" ^ text))
-    in
-    let effective = Result.get_ok (Config.Resolve.apply source) in
-    {
-      loaded with
-      effective;
-      host_paths =
-        {
-          loaded.host_paths with
-          volume_sources = List.map (fun _ -> None) effective.mounts.volumes;
-        };
-    }
-  in
-  let bind destination : Podman.mount =
-    { kind = "bind"; source = "/x"; destination; options = [] }
-  in
-  let mounted = { c with mounts = [ bind "/data"; bind "/dev/pts2" ] } in
-  assert (
-    Container_runtime.incompatibilities loaded image mounted
-    = [ "Unexpected bind mount" ]);
-  let configured =
-    with_volumes
-      "mounts.volumes=[{source='/srv',target='/data/'},\n\
-      \  {target='/dev/pts2',type='devpts'}]"
-  in
-  let compared =
-    {
-      mounted with
-      labels =
-        mounted.labels
-        @ [ (Create_settings.label, Create_settings.of_loaded configured) ];
-    }
-  in
-  assert (Container_runtime.incompatibilities configured image compared = []);
-  (* The mounts themselves compare through the digest: a container created
-     before they were configured, or with different ones, needs recreating. *)
-  assert (
-    Container_runtime.incompatibilities configured image mounted
-    = [ "Container settings differ from the configuration; run deco refresh" ]);
-  assert (
-    Container_runtime.incompatibilities
-      (with_volumes
-         "mounts.volumes=[{source='/srv',target='/data/',readonly=true},\n\
-         \  {target='/dev/pts2',type='devpts'}]")
-      image compared
-    = [ "Container settings differ from the configuration; run deco refresh" ]);
-  assert (
-    Container_runtime.incompatibilities configured image
-      { compared with mounts = compared.mounts @ [ bind "/other" ] }
-    = [ "Unexpected bind mount" ]);
-  (* In a shared PID namespace Podman cannot add its init, so the container
-     must run without it; a private one still requires it. *)
-  let with_pid pid =
-    {
-      loaded with
-      effective =
-        {
-          loaded.effective with
-          container =
-            {
-              loaded.effective.container with
-              namespaces = { loaded.effective.container.namespaces with pid };
-            };
-        };
-    }
-  in
+  assert (Container_runtime.incompatibilities loaded image c = [])
+
+(* Without a workspace, only bind mounts at configured volume targets are
+   expected; Podman reports devpts mounts as bind mounts too. The volumes
+   themselves are compared through the create-settings digest. *)
+let bind_mounts () =
+  Alcotest.(check (list string))
+    "unexpected bind mount"
+    [ "Unexpected bind mount" ]
+    (Container_runtime.incompatibilities loaded image with_binds);
+  assert (Container_runtime.incompatibilities configured image compared = [])
+
+(* The mounts themselves compare through the digest: a container created
+   before they were configured, or with different ones, needs recreating. *)
+let mount_digest () =
+  Alcotest.(check (list string))
+    "settings differ"
+    [ "Container settings differ from the configuration; run deco refresh" ]
+    (Container_runtime.incompatibilities configured image with_binds);
+  Alcotest.(check (list string))
+    "other mounts differ"
+    [ "Container settings differ from the configuration; run deco refresh" ]
+    (Container_runtime.incompatibilities
+       (with_volumes
+          "mounts.volumes=[{source='/srv',target='/data/',readonly=true},\n\
+          \  {target='/dev/pts2',type='devpts'}]")
+       image compared);
+  Alcotest.(check (list string))
+    "extra bind mount"
+    [ "Unexpected bind mount" ]
+    (Container_runtime.incompatibilities configured image
+       { compared with mounts = compared.mounts @ [ bind "/other" ] })
+
+(* In a shared PID namespace Podman cannot add its init, so the container
+   must run without it; a private one still requires it. *)
+let shared_pid () =
   (* Each container records the configuration's digest, so only init is
      compared. *)
   let created_for loaded (c : Podman.container) =
@@ -137,9 +210,10 @@ let () =
   List.iter
     (fun pid ->
       let shared = with_pid (Some pid) in
-      assert (
-        Container_runtime.incompatibilities shared image (created_for shared c)
-        = [ "Container init is enabled" ]);
+      Alcotest.(check (list string))
+        "init in a shared PID namespace"
+        [ "Container init is enabled" ]
+        (Container_runtime.incompatibilities shared image (created_for shared c));
       assert (
         Container_runtime.incompatibilities shared image
           (created_for shared { c with init = false })
@@ -150,12 +224,15 @@ let () =
     Container_runtime.incompatibilities private_pid image
       (created_for private_pid c)
     = []);
-  assert (
-    Container_runtime.incompatibilities private_pid image
-      (created_for private_pid { c with init = false })
-    = [ "Container init is disabled" ]);
-  (* Every mismatch is reported, in a fixed order, and compatibility joins
-     them. *)
+  Alcotest.(check (list string))
+    "no init in a private PID namespace"
+    [ "Container init is disabled" ]
+    (Container_runtime.incompatibilities private_pid image
+       (created_for private_pid { c with init = false }))
+
+(* Every mismatch is reported, in a fixed order, and compatibility joins
+   them. *)
+let every_mismatch () =
   let broken = { c with image_id = "other"; init = false; workdir = "/tmp" } in
   let expected =
     [
@@ -167,16 +244,11 @@ let () =
   assert (Container_runtime.incompatibilities loaded image broken = expected);
   assert (
     Assemble.compatibility loaded image broken
-    = Error (String.concat "; " expected));
-  (* The create-settings digest: no label means every setting was unset, which
-     matches while no setting contributes; a recorded digest must match. *)
-  let digest value =
-    { c with labels = c.labels @ [ (Create_settings.label, value) ] }
-  in
-  let current = digest (Create_settings.of_loaded loaded) in
-  let settings =
-    "Container settings differ from the configuration; run deco refresh"
-  in
+    = Error (String.concat "; " expected))
+
+(* The create-settings digest: no label means every setting was unset, which
+   matches while no setting contributes; a recorded digest must match. *)
+let create_digest () =
   assert (Container_runtime.incompatibilities loaded image current = []);
   assert (
     Container_runtime.incompatibilities loaded image
@@ -185,17 +257,20 @@ let () =
   assert (
     Container_runtime.incompatibilities loaded image (digest "garbage")
     = [ settings ]);
-  assert (
-    Container_runtime.incompatibilities loaded image
-      {
-        current with
-        labels =
-          current.labels
-          @ [ (Create_settings.label, Create_settings.of_loaded loaded) ];
-      }
-    = [ "Create-settings label is duplicated" ]);
-  (* A container created before a variable was configured, or with another
-     value, needs recreating; editing env file contents does not. *)
+  Alcotest.(check (list string))
+    "duplicated digest label"
+    [ "Create-settings label is duplicated" ]
+    (Container_runtime.incompatibilities loaded image
+       {
+         current with
+         labels =
+           current.labels
+           @ [ (Create_settings.label, Create_settings.of_loaded loaded) ];
+       })
+
+(* A container created before a variable was configured, or with another
+   value, needs recreating; editing env file contents does not. *)
+let environment_digest () =
   let with_environment environment =
     {
       loaded with
@@ -224,9 +299,11 @@ let () =
       image
       (digest
          (Create_settings.of_loaded (with_environment [ ("TOKEN", "new") ])))
-    = []);
-  (* A container created with another network mode or DNS servers needs
-     recreating, and so does one created before a mode was configured. *)
+    = [])
+
+(* A container created with another network mode or DNS servers needs
+   recreating, and so does one created before a mode was configured. *)
+let network_digest () =
   let with_network mode dns =
     {
       loaded with
@@ -257,8 +334,10 @@ let () =
     = [ settings ]);
   assert (
     Container_runtime.incompatibilities (with_network None []) image current
-    = []);
-  (* Adding, changing or removing a published port needs recreating too. *)
+    = [])
+
+(* Adding, changing or removing a published port needs recreating too. *)
+let ports_digest () =
   let with_ports ports =
     {
       loaded with
@@ -285,22 +364,11 @@ let () =
   assert (
     Container_runtime.incompatibilities (with_ports []) image
       (digest (Create_settings.of_loaded published))
-    = [ settings ]);
-  (* Namespaces compare through the digest. In image mode a user namespace
-     other than Podman's default is accepted only when one is configured. *)
-  let with_namespaces namespaces =
-    {
-      loaded with
-      effective =
-        {
-          loaded.effective with
-          container = { loaded.effective.container with namespaces };
-        };
-    }
-  in
-  let unset : Config.Effective.namespaces =
-    { pid = None; ipc = None; uts = None; cgroup = None; user = None }
-  in
+    = [ settings ])
+
+(* Namespaces compare through the digest. In image mode a user namespace
+   other than Podman's default is accepted only when one is configured. *)
+let namespaces_digest () =
   let host_ipc = with_namespaces { unset with ipc = Some "host" } in
   assert (
     Container_runtime.incompatibilities host_ipc image current = [ settings ]);
@@ -313,8 +381,10 @@ let () =
       (with_namespaces { unset with ipc = Some "private" })
       image
       (digest (Create_settings.of_loaded host_ipc))
-    = [ settings ]);
-  (* Adding, changing or removing a secret needs recreating too. *)
+    = [ settings ])
+
+(* Adding, changing or removing a secret needs recreating too. *)
+let secrets_digest () =
   let with_secrets secrets =
     {
       loaded with
@@ -350,73 +420,64 @@ let () =
   assert (
     Container_runtime.incompatibilities (with_secrets []) image
       (digest (Create_settings.of_loaded npmrc))
-    = [ settings ]);
+    = [ settings ])
+
+(* A user namespace of auto is compatible with the container Podman created
+  for it, whatever user the image has. *)
+let auto_userns () =
   let auto = with_namespaces { unset with user = Some "auto" } in
   let auto_container =
     { (digest (Create_settings.of_loaded auto)) with userns = "auto:size=1024" }
   in
   assert (Container_runtime.incompatibilities auto image auto_container = []);
-  assert (
-    Container_runtime.incompatibilities loaded image
-      { auto_container with labels = current.labels }
-    = [ "Image user strategy differs" ]);
-  (* Root mode requires the 0:0 user; switching between image and root mode in
-     either direction makes the container incompatible. *)
-  let root = { loaded with identity = User_identity.Root } in
+  Alcotest.(check (list string))
+    "image user strategy"
+    [ "Image user strategy differs" ]
+    (Container_runtime.incompatibilities loaded image
+       { auto_container with labels = current.labels })
+
+(* Root mode requires the 0:0 user; switching between image and root mode in
+   either direction makes the container incompatible. *)
+let root_mode () =
   let as_root = { current with user = "0:0" } in
   assert (Container_runtime.incompatibilities root image as_root = []);
-  assert (
-    Container_runtime.incompatibilities root image current
-    = [ "Container user differs" ]);
-  assert (
-    Container_runtime.incompatibilities loaded image as_root
-    = [ "Image user strategy differs" ]);
-  (* Reported after the field-by-field checks. *)
+  Alcotest.(check (list string))
+    "root mode user"
+    [ "Container user differs" ]
+    (Container_runtime.incompatibilities root image current);
+  Alcotest.(check (list string))
+    "image mode against a root container"
+    [ "Image user strategy differs" ]
+    (Container_runtime.incompatibilities loaded image as_root)
+
+(* Reported after the field-by-field checks. *)
+let digest_reported_last () =
   assert (
     Container_runtime.incompatibilities loaded image
       { (digest "garbage") with init = false }
-    = [ "Container init is disabled"; settings ]);
-  let mounted =
-    {
-      loaded with
-      effective =
-        {
-          loaded.effective with
-          mounts =
-            {
-              workspace =
-                Some
-                  {
-                    source = ".";
-                    target = "/workspace";
-                    relabel = Config.Private;
-                    protect_git = true;
-                  };
-              volumes = [];
-            };
-        };
-      host_paths = { loaded.host_paths with workspace_source = Some "/project" };
-    }
-  in
-  let mounted_c =
-    {
-      c with
-      mounts =
-        [
-          {
-            Podman.kind = "bind";
-            source = "/project";
-            destination = "/workspace";
-            options = [ "rbind" ];
-          };
-        ];
-    }
-  in
+    = [ "Container init is disabled"; settings ])
+
+(* A mounted workspace is compatible when its relabel option matches; with
+  SELinux enabled, unknown, or another relabel option, it is not. *)
+let workspace_relabel () =
   assert (
     Assemble.compatibility ~selinux_enabled:false mounted image mounted_c
     = Ok ());
-  (* A container created without protection, or before .git existed, is
-     incompatible once paths are protected; one created with them is not. *)
+  assert (
+    Result.is_error
+      (Assemble.compatibility ~selinux_enabled:true mounted image mounted_c));
+  assert (Result.is_error (Assemble.compatibility mounted image mounted_c));
+  assert (
+    Result.is_error
+      (Assemble.compatibility ~selinux_enabled:false mounted image
+         {
+           mounted_c with
+           mounts = [ { (List.hd mounted_c.mounts) with options = [ "z" ] } ];
+         }))
+
+(* A container created without protection, or before .git existed, is
+   incompatible once paths are protected; one created with them is not. *)
+let protection () =
   let protecting protected =
     { mounted with host_paths = { mounted.host_paths with protected } }
   in
@@ -450,9 +511,11 @@ let () =
           mounted_c.labels
           @ [ (Create_settings.label, Create_settings.of_loaded protected) ];
       }
-    = []);
-  (* Read-only protection mounts under the workspace do not count as workspace
-     mounts. *)
+    = [])
+
+(* Read-only protection mounts under the workspace do not count as workspace
+   mounts. *)
+let read_only_protection () =
   assert (
     Assemble.compatibility ~selinux_enabled:false mounted image
       {
@@ -469,19 +532,10 @@ let () =
                 })
               [ ".deco"; ".git" ];
       }
-    = Ok ());
-  assert (
-    Result.is_error
-      (Assemble.compatibility ~selinux_enabled:true mounted image mounted_c));
-  assert (Result.is_error (Assemble.compatibility mounted image mounted_c));
-  assert (
-    Result.is_error
-      (Assemble.compatibility ~selinux_enabled:false mounted image
-         {
-           mounted_c with
-           mounts = [ { (List.hd mounted_c.mounts) with options = [ "z" ] } ];
-         }));
+    = Ok ())
 
+(* Assemble refuses a container whose init, image, workdir or user differ. *)
+let mismatches_refused () =
   List.iter
     (fun c -> assert (Result.is_error (Assemble.compatibility loaded image c)))
     [
@@ -489,7 +543,11 @@ let () =
       { c with image_id = "other" };
       { c with workdir = "/bad" };
       { c with user = "dev" };
-    ];
+    ]
+
+(* Assemble against a fake Podman: an existing compatible container is
+   started; reads are batched; failed starts and inspections are reported. *)
+let run_and_reads () =
   let calls = ref [] in
   let execute output argv =
     calls := (output, argv) :: !calls;
@@ -514,7 +572,7 @@ let () =
           created = false;
           started = false;
         });
-  assert (List.length !calls = 3);
+  Alcotest.(check int) "three calls" 3 (List.length !calls);
   (* Concurrent reads: the two initial inspections are batched once, after
      the availability check, and their results are used without re-running
      them. *)
@@ -591,11 +649,12 @@ let () =
     | Error { cause = Runtime _; completed = [] } -> true
     | _ -> false)
 
-(* Scripted scenarios assert every command, output mode, and early stop. *)
-let () =
+(* Scripted scenarios assert every command, output mode, and early stop. The
+   fixture and its cases are kept in a module of their own. *)
+module Scripted = struct
   let source =
     Result.get_ok (Config.Decode.from_string "[project]\nname='example'\n")
-  in
+
   let loaded : Config_loader.t =
     {
       ignored_paths = [];
@@ -617,9 +676,10 @@ let () =
         };
       identity = Image;
     }
-  in
-  let plan = Result.get_ok (Assemble_plan.make loaded) in
-  let id = String.make 64 'a' in
+
+  let plan = Result.get_ok (Assemble_plan.make loaded)
+  let id = String.make 64 'a'
+
   let labels =
     `Assoc
       [
@@ -627,7 +687,7 @@ let () =
         ("dev.deco.project", `String "example");
         ("dev.deco.project-root", `String "/project");
       ]
-  in
+
   let image ?(labels = labels) () =
     Yojson.Basic.to_string
       (`List
@@ -639,7 +699,7 @@ let () =
                ("Config", `Assoc [ ("WorkingDir", `String "/") ]);
              ];
          ])
-  in
+
   let container ?(state = "created") ?(image_id = "iid") ?(labels = labels)
       ?(cid = id) () =
     Yojson.Basic.to_string
@@ -663,32 +723,31 @@ let () =
                ("Mounts", `List []);
              ];
          ])
-  in
+
   let response ?(code = 0) stdout =
     Ok { Process.status = Unix.WEXITED code; stdout; stderr = "" }
-  in
-  let read args r = (Process.Capture, args, r) in
-  let info = read Podman_command.version (response "") in
-  let ie r =
-    read (Podman_command.exists "image" "example-dev-image:latest") r
-  in
+
+  let read args r = (Process.Capture, args, r)
+  let info = read Podman_command.version (response "")
+  let ie r = read (Podman_command.exists "image" "example-dev-image:latest") r
+
   let ii ?(labels = labels) () =
     read
       (Podman_command.inspect "image" "example-dev-image:latest")
       (response (image ~labels ()))
-  in
-  let ce r =
-    read (Podman_command.exists "container" "example-dev-container") r
-  in
+
+  let ce r = read (Podman_command.exists "container" "example-dev-container") r
+
   let ci ?(state = "created") ?(image_id = "iid") ?(labels = labels) () =
     read
       (Podman_command.inspect "container" "example-dev-container")
       (response (container ~state ~image_id ~labels ()))
-  in
-  let build r = (Process.Inherit, plan.build, r) in
+
+  let build r = (Process.Inherit, plan.build, r)
+
   let create r =
     read (Assemble_plan.resolve ~image_id:"iid" ~container_id:"" plan.create) r
-  in
+
   let post state =
     [
       read (Podman_command.exists "container" id) (response "");
@@ -696,9 +755,10 @@ let () =
         (Podman_command.inspect "container" id)
         (response (container ~state ()));
     ]
-  in
-  let start r = read [ "podman"; "--remote=false"; "start"; "--"; id ] r in
-  let executed = ref [] in
+
+  let start r = read [ "podman"; "--remote=false"; "start"; "--"; id ] r
+  let executed = ref []
+
   let run script =
     (* Expand resource-presence fixtures into the inspect-first protocol. *)
     let rec inspection_script = function
@@ -734,52 +794,17 @@ let () =
     let result = Assemble.run ~execute ~root_gone:(fun _ -> false) loaded in
     assert (!pending = []);
     result
-  in
-  let missing = [ info; ie (response ~code:1 ""); ce (response ~code:1 "") ] in
-  let built = missing @ [ build (response ""); ie (response ""); ii () ] in
-  let existing = [ info; ie (response ""); ii (); ce (response ~code:1 "") ] in
-  assert (
-    match
-      run
-        (built
-        @ [ create (response (id ^ "\n")) ]
-        @ post "created"
-        @ [ start (response id) ]
-        @ post "running")
-    with
-    | Ok o ->
-        o.created && o.started && o.image_id = "iid" && o.container_id = id
-    | _ -> false);
-  assert (
-    match
-      run
-        (existing
-        @ [ create (response id) ]
-        @ post "created"
-        @ [ start (response id) ]
-        @ post "running")
-    with
-    | Ok o -> o.created && o.started
-    | _ -> false);
+
+  let missing = [ info; ie (response ~code:1 ""); ce (response ~code:1 "") ]
+  let built = missing @ [ build (response ""); ie (response ""); ii () ]
+  let existing = [ info; ie (response ""); ii (); ce (response ~code:1 "") ]
+
   let conflict script =
     assert (
       match run script with
       | Error { cause = Conflict _; completed = [] } -> true
       | _ -> false)
-  in
-  conflict [ info; ie (response ""); ii ~labels:(`Assoc []) () ];
-  conflict
-    [
-      info; ie (response ""); ii (); ce (response ""); ci ~labels:(`Assoc []) ();
-    ];
-  conflict
-    [ info; ie (response ""); ii (); ce (response ""); ci ~image_id:"other" () ];
-  conflict
-    [ info; ie (response ""); ii (); ce (response ""); ci ~state:"paused" () ];
-  conflict [ info; ie (response ~code:1 ""); ce (response ""); ci () ];
-  (* Ownership refusals: the script ends at the failing inspection, so any
-     build, create or start would be an unexpected command. A moved project
-     and another project with the same name both differ only in the root. *)
+
   let owned_by ?(managed = "true") ?(project = "example") root =
     `Assoc
       [
@@ -787,7 +812,7 @@ let () =
         ("dev.deco.project", `String project);
         ("dev.deco.project-root", `String root);
       ]
-  in
+
   let refused resource summary script =
     match run script with
     | Error { cause = Conflict message; completed = [] } ->
@@ -799,80 +824,13 @@ let () =
         in
         if actual <> expected then failwith (actual ^ " <> " ^ expected)
     | _ -> failwith "expected an ownership conflict before any mutation"
-  in
-  List.iter
-    (fun (labels, summary) ->
-      refused "image example-dev-image:latest" summary
-        [ info; ie (response ""); ii ~labels () ];
-      refused "container example-dev-container" summary
-        [ info; ie (response ""); ii (); ce (response ""); ci ~labels () ])
-    [
-      (owned_by ~project:"other" "/other", "belongs to Deco project \"other\"");
-      ( owned_by ~managed:"false" "/project",
-        "exists but was not created by Deco" );
-    ];
-  (* A copy of this project whose root still exists: the configured container
-     and image are inspected again, and the copy is reported by what it
-     holds. *)
-  let copy = owned_by "/old/project" in
+
+  let copy = owned_by "/old/project"
+
   let at =
     "belongs to the copy of this project at /old/project, which still exists \
      or cannot be checked."
-  in
-  refused "image example-dev-image:latest" at
-    [
-      info;
-      ie (response "");
-      ii ~labels:copy ();
-      ce (response ~code:1 "");
-      ii ~labels:copy ();
-    ];
-  refused "container example-dev-container" at
-    [
-      info;
-      ie (response "");
-      ii ();
-      ce (response "");
-      ci ~labels:copy ();
-      ci ~labels:copy ();
-      ii ();
-    ];
-  List.iter
-    (fun bad ->
-      assert (
-        match run (existing @ [ create (response bad) ]) with
-        | Error
-            {
-              cause = Runtime _;
-              completed = [ "podman --remote=false create" ];
-            } ->
-            true
-        | _ -> false))
-    [ ""; "short"; String.make 64 'z' ];
-  assert (
-    match run (missing @ [ build (response ~code:125 "") ]) with
-    | Error { cause = Runtime _; completed = [] } -> true
-    | _ -> false);
-  assert (
-    match run (built @ [ create (response ~code:125 "") ]) with
-    | Error { cause = Runtime _; completed = [ "podman --remote=false build" ] }
-      ->
-        true
-    | _ -> false);
-  assert (
-    match
-      run
-        (existing
-        @ [ create (response id) ]
-        @ post "created"
-        @ [ start (response ~code:125 "") ])
-    with
-    | Error
-        { cause = Runtime _; completed = [ "podman --remote=false create" ] } ->
-        true
-    | _ -> false);
-  (* Characterization: exact causes and completed mutations for every failure
-     path, so restructuring the executor cannot change them silently. *)
+
   let expect ?(completed = []) cause script =
     match run script with
     | Error e when e.Assemble.cause = cause && e.completed = completed -> ()
@@ -880,7 +838,7 @@ let () =
         failwith (Printf.sprintf "got %S after [%s]" m (String.concat "; " c))
     | Error _ -> failwith "unexpected Podman error"
     | Ok _ -> failwith "expected a failure"
-  in
+
   let invalid ?(completed = []) operation script =
     match run script with
     | Error
@@ -891,162 +849,302 @@ let () =
       when o = operation && c = completed ->
         ()
     | _ -> failwith ("expected an invalid " ^ operation ^ " response")
-  in
-  let created = [ "podman --remote=false create" ] in
-  let built_only = [ "podman --remote=false build" ] in
-  let new_container = existing @ [ create (response id) ] @ post "created" in
-  (* A container whose configured image is missing is refused before any
+
+  let created = [ "podman --remote=false create" ]
+  let built_only = [ "podman --remote=false build" ]
+  let new_container = existing @ [ create (response id) ] @ post "created"
+  let failed_inspect = "exit 125; existence check: exit 125"
+
+  (* A missing image is built and a container created and started; an existing
+   image is used; unowned or incompatible resources are conflicts. *)
+  let full_paths () =
+    assert (
+      match
+        run
+          (built
+          @ [ create (response (id ^ "\n")) ]
+          @ post "created"
+          @ [ start (response id) ]
+          @ post "running")
+      with
+      | Ok o ->
+          o.created && o.started && o.image_id = "iid" && o.container_id = id
+      | _ -> false);
+    assert (
+      match
+        run
+          (existing
+          @ [ create (response id) ]
+          @ post "created"
+          @ [ start (response id) ]
+          @ post "running")
+      with
+      | Ok o -> o.created && o.started
+      | _ -> false);
+    conflict [ info; ie (response ""); ii ~labels:(`Assoc []) () ];
+    conflict
+      [
+        info;
+        ie (response "");
+        ii ();
+        ce (response "");
+        ci ~labels:(`Assoc []) ();
+      ];
+    conflict
+      [
+        info; ie (response ""); ii (); ce (response ""); ci ~image_id:"other" ();
+      ];
+    conflict
+      [ info; ie (response ""); ii (); ce (response ""); ci ~state:"paused" () ];
+    conflict [ info; ie (response ~code:1 ""); ce (response ""); ci () ]
+
+  (* Ownership refusals: the script ends at the failing inspection, so any
+   build, create or start would be an unexpected command. A moved project
+   and another project with the same name both differ only in the root. *)
+  let ownership_conflicts () =
+    List.iter
+      (fun (labels, summary) ->
+        refused "image example-dev-image:latest" summary
+          [ info; ie (response ""); ii ~labels () ];
+        refused "container example-dev-container" summary
+          [ info; ie (response ""); ii (); ce (response ""); ci ~labels () ])
+      [
+        (owned_by ~project:"other" "/other", "belongs to Deco project \"other\"");
+        ( owned_by ~managed:"false" "/project",
+          "exists but was not created by Deco" );
+      ]
+
+  (* A copy of this project whose root still exists: the configured container
+   and image are inspected again, and the copy is reported by what it
+   holds. *)
+  let copy_root_exists () =
+    refused "image example-dev-image:latest" at
+      [
+        info;
+        ie (response "");
+        ii ~labels:copy ();
+        ce (response ~code:1 "");
+        ii ~labels:copy ();
+      ];
+    refused "container example-dev-container" at
+      [
+        info;
+        ie (response "");
+        ii ();
+        ce (response "");
+        ci ~labels:copy ();
+        ci ~labels:copy ();
+        ii ();
+      ];
+    List.iter
+      (fun bad ->
+        assert (
+          match run (existing @ [ create (response bad) ]) with
+          | Error
+              {
+                cause = Runtime _;
+                completed = [ "podman --remote=false create" ];
+              } ->
+              true
+          | _ -> false))
+      [ ""; "short"; String.make 64 'z' ];
+    assert (
+      match run (missing @ [ build (response ~code:125 "") ]) with
+      | Error { cause = Runtime _; completed = [] } -> true
+      | _ -> false);
+    assert (
+      match run (built @ [ create (response ~code:125 "") ]) with
+      | Error
+          { cause = Runtime _; completed = [ "podman --remote=false build" ] }
+        ->
+          true
+      | _ -> false);
+    assert (
+      match
+        run
+          (existing
+          @ [ create (response id) ]
+          @ post "created"
+          @ [ start (response ~code:125 "") ])
+      with
+      | Error
+          { cause = Runtime _; completed = [ "podman --remote=false create" ] }
+        ->
+          true
+      | _ -> false)
+
+  (* Characterization: exact causes and completed mutations for every failure
+   path, so restructuring the executor cannot change them silently. *)
+  let missing_configured_image () =
+    (* A container whose configured image is missing is refused before any
      build. *)
-  expect (Conflict "Existing container has no configured image")
-    [ info; ie (response ~code:1 ""); ce (response ""); ci () ];
+    expect (Conflict "Existing container has no configured image")
+      [ info; ie (response ~code:1 ""); ce (response ""); ci () ]
+
   (* Resources that vanish after a mutation. *)
-  expect ~completed:built_only (Runtime "Resource missing after mutation")
-    (missing @ [ build (response ""); ie (response ~code:1 "") ]);
-  expect ~completed:created (Runtime "Resource missing after mutation")
-    (existing
-    @ [
-        create (response id);
-        read (Podman_command.exists "container" id) (response ~code:1 "");
-      ]);
-  expect
-    ~completed:(created @ [ "podman --remote=false start" ])
-    (Runtime "Resource missing after mutation")
-    (new_container
-    @ [
-        start (response id);
-        read (Podman_command.exists "container" id) (response ~code:1 "");
-      ]);
+  let vanishing_resources () =
+    expect ~completed:built_only (Runtime "Resource missing after mutation")
+      (missing @ [ build (response ""); ie (response ~code:1 "") ]);
+    expect ~completed:created (Runtime "Resource missing after mutation")
+      (existing
+      @ [
+          create (response id);
+          read (Podman_command.exists "container" id) (response ~code:1 "");
+        ]);
+    expect
+      ~completed:(created @ [ "podman --remote=false start" ])
+      (Runtime "Resource missing after mutation")
+      (new_container
+      @ [
+          start (response id);
+          read (Podman_command.exists "container" id) (response ~code:1 "");
+        ])
+
   (* Post-mutation inspections re-check identity, compatibility and state. *)
-  expect ~completed:created (Conflict "Container ID differs")
-    (existing
-    @ [
-        create (response id);
-        read
-          (Podman_command.inspect "container" id)
-          (response (container ~cid:(String.make 64 'b') ()));
-      ]);
-  expect ~completed:created (Conflict "Container image differs")
-    (existing
-    @ [
-        create (response id);
-        read
-          (Podman_command.inspect "container" id)
-          (response (container ~image_id:"other" ()));
-      ]);
-  expect
-    ~completed:(created @ [ "podman --remote=false start" ])
-    (Runtime "Container is not running after start")
-    (new_container @ [ start (response id) ] @ post "exited");
+  let post_mutation_checks () =
+    expect ~completed:created (Conflict "Container ID differs")
+      (existing
+      @ [
+          create (response id);
+          read
+            (Podman_command.inspect "container" id)
+            (response (container ~cid:(String.make 64 'b') ()));
+        ]);
+    expect ~completed:created (Conflict "Container image differs")
+      (existing
+      @ [
+          create (response id);
+          read
+            (Podman_command.inspect "container" id)
+            (response (container ~image_id:"other" ()));
+        ]);
+    expect
+      ~completed:(created @ [ "podman --remote=false start" ])
+      (Runtime "Container is not running after start")
+      (new_container @ [ start (response id) ] @ post "exited")
+
   (* Undecodable inspections. *)
-  invalid "image inspect"
-    [
-      info;
-      read
-        (Podman_command.inspect "image" "example-dev-image:latest")
-        (response "bad");
-    ];
-  invalid "container inspect"
-    [
-      info;
-      ie (response "");
-      ii ();
-      read
-        (Podman_command.inspect "container" "example-dev-container")
-        (response "bad");
-    ];
-  invalid ~completed:created "container inspect"
-    (existing
-    @ [
-        create (response id);
-        read (Podman_command.inspect "container" id) (response "bad");
-      ]);
+  let undecodable_inspections () =
+    invalid "image inspect"
+      [
+        info;
+        read
+          (Podman_command.inspect "image" "example-dev-image:latest")
+          (response "bad");
+      ];
+    invalid "container inspect"
+      [
+        info;
+        ie (response "");
+        ii ();
+        read
+          (Podman_command.inspect "container" "example-dev-container")
+          (response "bad");
+      ];
+    invalid ~completed:created "container inspect"
+      (existing
+      @ [
+          create (response id);
+          read (Podman_command.inspect "container" id) (response "bad");
+        ])
+
   (* A failed initial inspection asks Podman whether it is reachable: down is
-     reported as unavailable, up as the inspection failure. *)
-  let podman_info r = read Podman_command.info r in
-  let failed_inspect = "exit 125; existence check: exit 125" in
-  expect (Podman (Unavailable "exit 125"))
-    [ info; ie (response ~code:125 ""); podman_info (response ~code:125 "") ];
-  expect (Runtime failed_inspect)
-    [ info; ie (response ~code:125 ""); podman_info (response "") ];
-  expect (Runtime failed_inspect)
-    [
-      info;
-      ie (response "");
-      ii ();
-      ce (response ~code:125 "");
-      podman_info (response "");
-    ];
+   reported as unavailable, up as the inspection failure. *)
+  let failed_inspection () =
+    let podman_info r = read Podman_command.info r in
+    expect (Podman (Unavailable "exit 125"))
+      [ info; ie (response ~code:125 ""); podman_info (response ~code:125 "") ];
+    expect (Runtime failed_inspect)
+      [ info; ie (response ~code:125 ""); podman_info (response "") ];
+    expect (Runtime failed_inspect)
+      [
+        info;
+        ie (response "");
+        ii ();
+        ce (response ~code:125 "");
+        podman_info (response "");
+      ]
+
   (* After a mutation there is no reachability probe: the script ends at the
-     failed inspection. *)
-  expect ~completed:built_only (Runtime failed_inspect)
-    (missing @ [ build (response ""); ie (response ~code:125 "") ]);
+   failed inspection. *)
+  let no_probe_after_mutation () =
+    expect ~completed:built_only (Runtime failed_inspect)
+      (missing @ [ build (response ""); ie (response ~code:125 "") ])
+
   (* Sequence guard: on the full path, the commands run, ignoring the
-     existence fallbacks, are exactly the planned steps in order. This keeps
-     --dry-run and execution in step. *)
-  assert (
-    Result.is_ok
-      (run
-         (built
-         @ [ create (response id) ]
-         @ post "created"
-         @ [ start (response id) ]
-         @ post "running")));
-  let ran =
-    List.rev !executed |> List.filter (fun argv -> not (List.mem "exists" argv))
-  in
-  let planned =
-    List.map
-      (fun (step : Assemble_plan.step) ->
-        Assemble_plan.resolve ~image_id:"iid" ~container_id:id step.command)
-      plan.steps
-  in
-  assert (ran = planned);
-  let parsed_image = Result.get_ok (Podman.decode_image (image ())) in
-  let base = Result.get_ok (Podman.decode_container (container ())) in
-  let keep =
-    {
-      loaded with
-      identity =
-        Keep_id
-          {
-            name = "dev";
-            host = { uid = 42; gid = 43 };
-            container = { uid = 1000; gid = 1001 };
-          };
-    }
-  in
-  let c =
-    {
-      base with
-      user = "dev";
-      userns = "keep-id:gid=1001,uid=1000";
-      labels =
-        ("dev.deco.user-identity", "uid:1000,gid:1001")
-        ::
-        (match labels with
-        | `Assoc xs ->
-            List.map (fun (k, v) -> (k, Yojson.Basic.Util.to_string v)) xs
-        | _ -> assert false);
-    }
-  in
-  assert (Assemble.compatibility keep parsed_image c = Ok ());
-  List.iter
-    (fun c ->
-      assert (Result.is_error (Assemble.compatibility keep parsed_image c)))
-    [
-      { c with user = "other" };
-      { c with labels = [] };
-      { c with userns = "host" };
-      { c with userns = "keep-id:uid=1000,gid=2" };
-      { c with userns = "keep-id:uid=1000" };
-      { c with userns = "keep-id:uid=1000,gid=1001,uid=1000" };
-    ]
+   existence fallbacks, are exactly the planned steps in order. This keeps
+   --dry-run and execution in step. *)
+  let sequence_guard () =
+    assert (
+      Result.is_ok
+        (run
+           (built
+           @ [ create (response id) ]
+           @ post "created"
+           @ [ start (response id) ]
+           @ post "running")));
+    let ran =
+      List.rev !executed
+      |> List.filter (fun argv -> not (List.mem "exists" argv))
+    in
+    let planned =
+      List.map
+        (fun (step : Assemble_plan.step) ->
+          Assemble_plan.resolve ~image_id:"iid" ~container_id:id step.command)
+        plan.steps
+    in
+    assert (ran = planned)
+
+  (* A keep-id container is compatible only with the configured user, IDs and
+    user namespace. *)
+  let keep_id_compatibility () =
+    let parsed_image = Result.get_ok (Podman.decode_image (image ())) in
+    let base = Result.get_ok (Podman.decode_container (container ())) in
+    let keep =
+      {
+        loaded with
+        identity =
+          Keep_id
+            {
+              name = "dev";
+              host = { uid = 42; gid = 43 };
+              container = { uid = 1000; gid = 1001 };
+            };
+      }
+    in
+    let c =
+      {
+        base with
+        user = "dev";
+        userns = "keep-id:gid=1001,uid=1000";
+        labels =
+          ("dev.deco.user-identity", "uid:1000,gid:1001")
+          ::
+          (match labels with
+          | `Assoc xs ->
+              List.map (fun (k, v) -> (k, Yojson.Basic.Util.to_string v)) xs
+          | _ -> assert false);
+      }
+    in
+    assert (Assemble.compatibility keep parsed_image c = Ok ());
+    List.iter
+      (fun c ->
+        assert (Result.is_error (Assemble.compatibility keep parsed_image c)))
+      [
+        { c with user = "other" };
+        { c with labels = [] };
+        { c with userns = "host" };
+        { c with userns = "keep-id:uid=1000,gid=2" };
+        { c with userns = "keep-id:uid=1000" };
+        { c with userns = "keep-id:uid=1000,gid=1001,uid=1000" };
+      ]
+end
 
 (* Hooks: post_create once after a creation, then post_start after any start,
    both after on_ready and in the verified container; nothing for a running
    container; a failed hook stops later hooks and leaves the container
    running. *)
-let () =
+let hooks () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -1182,7 +1280,7 @@ let () =
 
 (* An image whose io.containers.capabilities label excludes a cap_add entry:
    Podman would not apply it, so assemble refuses before podman create. *)
-let () =
+let capabilities_label () =
   let loaded text : Config_loader.t =
     let source =
       Result.get_ok
@@ -1301,7 +1399,7 @@ let () =
   | _ -> assert false
 
 (* Podman create receives env files and actual variable values. *)
-let () =
+let environment_values () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -1366,7 +1464,7 @@ let () =
 
 (* Assemble warns about an unprotected .git just before creating a container,
    and only then. *)
-let () =
+let unprotected_git_warning () =
   let source =
     Result.get_ok (Config.Decode.from_string "project.name='example'\n")
   in
@@ -1425,11 +1523,11 @@ let () =
          loaded with
          host_paths = { loaded.host_paths with git_protection = Disabled };
        });
-  assert (!events = [ "create" ])
+  Alcotest.(check (list string)) "only the create" [ "create" ] !events
 
 (* A failed create under pasta networking explains what pasta needs; other
    modes report Podman's error as it is. *)
-let () =
+let pasta_create_failure () =
   let loaded text : Config_loader.t =
     let source =
       Result.get_ok
@@ -1493,7 +1591,7 @@ let () =
 
 (* Before building a missing image for a new container, assemble checks that
    every configured secret exists: a missing one stops before any mutation. *)
-let () =
+let secrets_exist () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -1561,7 +1659,7 @@ let () =
 
 (* A missing image mount source stops assemble before any mutation; the
    project image is never checked, since assemble builds it. *)
-let () =
+let image_mount_sources () =
   let loaded text : Config_loader.t =
     let source =
       Result.get_ok
@@ -1636,7 +1734,7 @@ let () =
 (* Named volumes: an unowned one stops assemble before any mutation; a missing
    one is created with the ownership labels, and verified, just before the
    container; an owned one is reused. *)
-let () =
+let named_volumes () =
   let source =
     Result.get_ok
       (Config.Decode.from_string
@@ -1721,19 +1819,23 @@ let () =
   | _ -> assert false);
   (match run ~image:true ~volume:None with
   | Error { cause = Runtime _; completed }, [ create_volume; [ "create" ] ] ->
-      assert (
-        create_volume
-        = [
-            "podman";
-            "--remote=false";
-            "volume";
-            "create";
-            "--label";
-            "dev.deco.managed=true";
-            "--";
-            "cache";
-          ]);
-      assert (completed = [ "podman --remote=false volume" ])
+      Alcotest.(check (list string))
+        "create_volume"
+        [
+          "podman";
+          "--remote=false";
+          "volume";
+          "create";
+          "--label";
+          "dev.deco.managed=true";
+          "--";
+          "cache";
+        ]
+        create_volume;
+      Alcotest.(check (list string))
+        "completed"
+        [ "podman --remote=false volume" ]
+        completed
   | _ -> assert false);
   match run ~image:true ~volume:(Some owned) with
   | Error { cause = Runtime _; completed = [] }, [ [ "create" ] ] -> ()
@@ -1742,7 +1844,7 @@ let () =
 (* Resource limits: checked against podman info right after the availability
    check, before anything is inspected or built, on every run; applied as
    create flags when Podman can apply them. *)
-let () =
+let resource_limits () =
   let loaded text : Config_loader.t =
     let source =
       Result.get_ok
@@ -1814,7 +1916,9 @@ let () =
      run "container.resources={pids=64,memory_swap='1g',memory='512m',cpus=1.5}"
    with
   | Error { cause = Runtime _; completed = [] }, calls ->
-      assert (List.length (List.filter (( = ) info_argv) calls) = 1);
+      Alcotest.(check int)
+        "one info call" 1
+        (List.length (List.filter (( = ) info_argv) calls));
       assert (List.nth calls 1 = info_argv);
       let flags =
         List.filter
@@ -1824,11 +1928,10 @@ let () =
               [ "--cpus"; "--memory"; "--pids" ])
           (create calls)
       in
-      assert (
+      Alcotest.(check (list string))
+        "flags"
+        [ "--cpus=1.5"; "--memory=512m"; "--memory-swap=1g"; "--pids-limit=64" ]
         flags
-        = [
-            "--cpus=1.5"; "--memory=512m"; "--memory-swap=1g"; "--pids-limit=64";
-          ])
   | _ -> assert false);
   (* Refused before any inspection, naming each limit. *)
   (match
@@ -1836,11 +1939,12 @@ let () =
        "container.resources={cpus=2,memory='512m',pids=64}"
    with
   | Error { cause = Planning message; completed = [] }, calls ->
-      assert (
-        message
-        = "container.resources.cpus requires the cpu cgroup controller, which \
-           Podman cannot use on this host; container.resources.pids requires \
-           the pids cgroup controller, which Podman cannot use on this host");
+      Alcotest.(check string)
+        "message"
+        "container.resources.cpus requires the cpu cgroup controller, which \
+         Podman cannot use on this host; container.resources.pids requires the \
+         pids cgroup controller, which Podman cannot use on this host"
+        message;
       assert (calls = [ [ "podman"; "--remote=false"; "version" ]; info_argv ])
   | _ -> assert false);
   (* A failed info query is reported as Podman's. *)
@@ -1857,3 +1961,66 @@ let () =
              (fun arg -> String.starts_with ~prefix:"--pids" arg)
              (create calls)))
   | _ -> assert false
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "assemble"
+    [
+      ( "compatibility",
+        [
+          case "matching container" compatible;
+          case "bind mounts" bind_mounts;
+          case "mounts through the digest" mount_digest;
+          case "shared PID namespace" shared_pid;
+          case "every mismatch" every_mismatch;
+          case "create-settings digest" create_digest;
+          case "environment" environment_digest;
+          case "network" network_digest;
+          case "ports" ports_digest;
+          case "namespaces" namespaces_digest;
+          case "user namespace auto" auto_userns;
+          case "secrets" secrets_digest;
+          case "root mode" root_mode;
+          case "digest reported last" digest_reported_last;
+          case "workspace relabel" workspace_relabel;
+          case "protected paths" protection;
+          case "read-only protection mounts" read_only_protection;
+          case "mismatches refused" mismatches_refused;
+          case "keep-id" Scripted.keep_id_compatibility;
+        ] );
+      ( "run",
+        [
+          case "existing container and batched reads" run_and_reads;
+          case "full paths and conflicts" Scripted.full_paths;
+          case "sequence guard" Scripted.sequence_guard;
+        ] );
+      ( "refusals",
+        [
+          case "ownership" Scripted.ownership_conflicts;
+          case "copy whose root exists" Scripted.copy_root_exists;
+          case "missing configured image" Scripted.missing_configured_image;
+        ] );
+      ( "failures",
+        [
+          case "resources vanishing" Scripted.vanishing_resources;
+          case "post-mutation checks" Scripted.post_mutation_checks;
+          case "undecodable inspections" Scripted.undecodable_inspections;
+          case "failed inspection" Scripted.failed_inspection;
+          case "no probe after mutation" Scripted.no_probe_after_mutation;
+          case "pasta create failure" pasta_create_failure;
+        ] );
+      ( "hooks",
+        [
+          case "post_create and post_start" hooks;
+          case "unprotected .git warning" unprotected_git_warning;
+        ] );
+      ( "checks",
+        [
+          case "capabilities label" capabilities_label;
+          case "env files and values" environment_values;
+          case "secrets exist" secrets_exist;
+          case "image mount sources" image_mount_sources;
+          case "named volumes" named_volumes;
+          case "resource limits" resource_limits;
+        ] );
+    ]

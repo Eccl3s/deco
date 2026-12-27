@@ -2,7 +2,7 @@ let ok text =
   match Config.Decode.from_string text with
   | Ok value -> value
   | Error errors ->
-      failwith
+      Alcotest.failf "Expected %S to decode:\n%s" text
         (String.concat "\n" (List.map Config.Decode.error_to_string errors))
 
 let bad text =
@@ -10,20 +10,53 @@ let bad text =
   | Error errors ->
       assert (errors <> []);
       errors
-  | Ok _ -> failwith "Expected rejection"
+  | Ok _ -> Alcotest.failf "Expected %S to be rejected" text
+
+(* A TOML path, such as [["mounts"; "workspace"]]. *)
+let path = Alcotest.(list string)
+
+(* The paths of the schema errors [text] is rejected with. *)
+let schema_paths text =
+  List.filter_map
+    (function Config.Decode.Schema_error e -> Some e.path | _ -> None)
+    (bad text)
+
+(* [text] is rejected with exactly one schema error, at [expected]. *)
+let one_error_at expected text =
+  match bad text with
+  | [ Config.Decode.Schema_error e ] ->
+      Alcotest.check path ("error path for " ^ text) expected e.path
+  | errors ->
+      Alcotest.failf "Expected one schema error for %S, got:\n%s" text
+        (String.concat "\n" (List.map Config.Decode.error_to_string errors))
+
+(* Among the schema errors [text] is rejected with, one is at [expected]. *)
+let has_error_at expected text =
+  let paths = schema_paths text in
+  if not (List.mem expected paths) then
+    Alcotest.failf "Expected an error at %s for %S, got: %s"
+      (String.concat "." expected)
+      text
+      (String.concat ", " (List.map (String.concat ".") paths))
 
 (* Lenient name lookup ignores unrelated schema errors. *)
-let () =
-  let name = Config.Decode.project_name in
-  assert (name "[project]\nname='demo'" = Some "demo");
-  assert (name "project.name='demo'\nunknown=1\n[bogus]\nx=[1]" = Some "demo");
-  assert (name "[project]\ndescription='d'" = None);
-  assert (name "[project]\nname=1" = None);
-  assert (name "project='demo'" = None);
-  assert (name "" = None);
-  assert (name "not valid toml =" = None)
+let lenient_project_name () =
+  List.iter
+    (fun (text, expected) ->
+      Alcotest.(check (option string))
+        text expected
+        (Config.Decode.project_name text))
+    [
+      ("[project]\nname='demo'", Some "demo");
+      ("project.name='demo'\nunknown=1\n[bogus]\nx=[1]", Some "demo");
+      ("[project]\ndescription='d'", None);
+      ("[project]\nname=1", None);
+      ("project='demo'", None);
+      ("", None);
+      ("not valid toml =", None);
+    ]
 
-let () =
+let tables_and_rejections () =
   let minimal = ok "[project]\nname='demo'" in
   assert (minimal.project.name = "demo" && minimal.user = None);
   let c =
@@ -44,9 +77,10 @@ let () =
       \  CHANNEL = 'stable',\n\
        }"
   in
-  assert (
-    List.sort compare (Option.get c.build).args
-    = [ ("CHANNEL", "stable"); ("VERSION", "22") ]);
+  Alcotest.(check (list (pair string string)))
+    "multi-line inline table"
+    [ ("CHANNEL", "stable"); ("VERSION", "22") ]
+    (List.sort compare (Option.get c.build).args);
   List.iter
     (fun text -> ignore (bad text))
     [
@@ -65,16 +99,16 @@ let () =
   let errors =
     bad "project.name=1\ncontainer.shell=false\nbuild.pull='false'"
   in
-  assert (List.length errors = 3);
-  let paths =
-    List.filter_map
-      (function Config.Decode.Schema_error e -> Some e.path | _ -> None)
-      errors
-  in
-  assert (
-    paths
-    = [ [ "build"; "pull" ]; [ "container"; "shell" ]; [ "project"; "name" ] ]);
-  assert (List.length (bad "project=1") = 1);
+  Alcotest.(check int) "every error is reported" 3 (List.length errors);
+  Alcotest.(check (list path))
+    "errors sorted by path"
+    [ [ "build"; "pull" ]; [ "container"; "shell" ]; [ "project"; "name" ] ]
+    (List.filter_map
+       (function Config.Decode.Schema_error e -> Some e.path | _ -> None)
+       errors);
+  Alcotest.(check int)
+    "one error for a scalar project" 1
+    (List.length (bad "project=1"));
   let c =
     ok
       "project={name='  '}\n\
@@ -83,10 +117,13 @@ let () =
        container={}\n\
        mounts={}"
   in
-  assert ((Option.get c.build).args = [ ("a.b", "$HOME/~") ]);
+  Alcotest.(check (list (pair string string)))
+    "dotted key kept literally"
+    [ ("a.b", "$HOME/~") ]
+    (Option.get c.build).args;
   assert ((Option.get c.user).mode = None)
 
-let () =
+let enums_and_workspace () =
   List.iter
     (fun (text, expected) ->
       let c =
@@ -121,54 +158,45 @@ let () =
   in
   assert ((workspace "").protect_git = None);
   assert ((workspace ",protect_git=false").protect_git = Some false);
-  (match
-     Config.Decode.from_string
-       "project.name='x'\nmounts.workspace={target='/w',protect_git='no'}"
-   with
-  | Error [ Config.Decode.Schema_error e ] ->
-      assert (e.path = [ "mounts"; "workspace"; "protect_git" ])
-  | _ -> assert false);
+  one_error_at
+    [ "mounts"; "workspace"; "protect_git" ]
+    "project.name='x'\nmounts.workspace={target='/w',protect_git='no'}";
   let message =
     bad "project.name='x'\nbuild.args.'a.b'=1"
     |> List.hd |> Config.Decode.error_to_string
   in
-  assert (String.starts_with ~prefix:"build.args.\"a.b\":" message)
+  if not (String.starts_with ~prefix:"build.args.\"a.b\":" message) then
+    Alcotest.failf "Expected a quoted dotted key in %S" message
 
-let () =
+let errors_and_integers () =
   let open Config.Decode in
   (match bad "project = " with
   | [ Syntax_error { location = Some _; _ } ] -> ()
-  | _ -> failwith "Expected syntax location");
+  | _ -> Alcotest.fail "Expected syntax location");
   (match bad "project.name='x'\nuser.uid=999999999999999999999999999999" with
   | [ Syntax_error { location = None; message } ] ->
-      assert (message = "Integer exceeds the supported OCaml int range")
-  | _ -> failwith "Expected numeric parser failure");
-  assert (
-    error_to_string (Schema_error { path = []; message = "problem" })
-    = "problem");
-  let enum_error =
-    bad "project.name='x'\nuser.mode='host-user'" |> List.hd |> error_to_string
-  in
-  assert (
-    enum_error
-    = "user.mode: Unsupported value \"host-user\" (expected one of: \
-       \"keep-id\", \"image\", \"root\")");
-  List.iter
-    (fun (input, path) ->
-      match bad input with
-      | [ Schema_error e ] -> assert (e.path = path)
-      | _ -> failwith "Expected one parent error")
-    [
-      ("[[project]]\nname='x'", [ "project" ]);
-      ("project.name='x'\nmounts={workspace='w'}", [ "mounts"; "workspace" ]);
-    ];
+      Alcotest.(check string)
+        "numeric parser failure" "Integer exceeds the supported OCaml int range"
+        message
+  | _ -> Alcotest.fail "Expected numeric parser failure");
+  Alcotest.(check string)
+    "error without a path" "problem"
+    (error_to_string (Schema_error { path = []; message = "problem" }));
+  Alcotest.(check string)
+    "unsupported enum value"
+    "user.mode: Unsupported value \"host-user\" (expected one of: \"keep-id\", \
+     \"image\", \"root\")"
+    (bad "project.name='x'\nuser.mode='host-user'" |> List.hd |> error_to_string);
+  one_error_at [ "project" ] "[[project]]\nname='x'";
+  one_error_at [ "mounts"; "workspace" ]
+    "project.name='x'\nmounts={workspace='w'}";
   let errors =
     bad
       "project={description=1}\n\
        mounts.workspace={source=1,relabel='bad'}\n\
        container.shell=1"
   in
-  assert (List.length errors = 6);
+  Alcotest.(check int) "every nested error is reported" 6 (List.length errors);
   List.iter
     (fun (literal, expected) ->
       let c =
@@ -179,7 +207,7 @@ let () =
       assert (user.gid = Some (Config.Id expected)))
     [ ("-5", -5); ("0x1F", 31); ("0o17", 15) ]
 
-let () =
+let hooks () =
   let c =
     ok "project.name='x'\n[hooks]\npost_create='npm install'\npre_stop=''"
   in
@@ -194,26 +222,23 @@ let () =
         });
   assert ((ok "project.name='x'").hooks = None);
   List.iter
-    (fun (input, path) ->
-      match bad ("project.name='x'\n" ^ input) with
-      | [ Schema_error e ] -> assert (e.path = path)
-      | _ -> failwith ("Expected one hook error: " ^ input))
+    (fun (input, path) -> one_error_at path ("project.name='x'\n" ^ input))
     [
       ("hooks.post_start=1", [ "hooks"; "post_start" ]);
       ("hooks.post_strat='x'", [ "hooks"; "post_strat" ]);
       ("hooks='x'", [ "hooks" ]);
     ]
 
-let () =
-  let c = ok "project.name='x'\n[actions]\ntest='make test'\nb='y'" in
-  assert (c.actions = Some [ ("test", "make test"); ("b", "y") ]);
-  assert ((ok "project.name='x'\nactions={a='1'}").actions = Some [ ("a", "1") ]);
-  assert ((ok "project.name='x'").actions = None);
+let actions () =
+  let actions text = (ok ("project.name='x'\n" ^ text)).actions in
+  let check = Alcotest.(check (option (list (pair string string)))) in
+  check "configured order"
+    (Some [ ("test", "make test"); ("b", "y") ])
+    (actions "[actions]\ntest='make test'\nb='y'");
+  check "inline table" (Some [ ("a", "1") ]) (actions "actions={a='1'}");
+  check "absent" None (actions "");
   List.iter
-    (fun (input, path) ->
-      match bad ("project.name='x'\n" ^ input) with
-      | [ Schema_error e ] -> assert (e.path = path)
-      | _ -> failwith ("Expected one action error: " ^ input))
+    (fun (input, path) -> one_error_at path ("project.name='x'\n" ^ input))
     [
       ("actions.test=1", [ "actions"; "test" ]);
       ("actions.test=['a']", [ "actions"; "test" ]);
@@ -221,12 +246,9 @@ let () =
     ]
 
 (* Container security options decode as typed values, in configured order. *)
-let () =
-  let decoded text =
-    match Config.Decode.from_string ("project.name='x'\n" ^ text) with
-    | Ok config -> Option.get config.container
-    | Error _ -> failwith "Invalid fixture"
-  in
+let container_options () =
+  let decoded text = Option.get (ok ("project.name='x'\n" ^ text)).container in
+  let strings = Alcotest.(option (list string)) in
   let c =
     decoded
       "container.privileged=true\n\
@@ -235,19 +257,19 @@ let () =
        container.cap_drop=['ALL']\n\
        container.security_options=['label=disable']"
   in
-  assert (c.privileged = Some true);
-  assert (c.devices = Some [ "/dev/fuse"; "/dev/a:/dev/b:rw" ]);
-  assert (c.cap_add = Some [ "SYS_ADMIN"; "MKNOD" ]);
-  assert (c.cap_drop = Some [ "ALL" ]);
-  assert (c.security_options = Some [ "label=disable" ]);
+  Alcotest.(check (option bool)) "privileged" (Some true) c.privileged;
+  Alcotest.check strings "devices"
+    (Some [ "/dev/fuse"; "/dev/a:/dev/b:rw" ])
+    c.devices;
+  Alcotest.check strings "cap_add" (Some [ "SYS_ADMIN"; "MKNOD" ]) c.cap_add;
+  Alcotest.check strings "cap_drop" (Some [ "ALL" ]) c.cap_drop;
+  Alcotest.check strings "security_options" (Some [ "label=disable" ])
+    c.security_options;
   let c = decoded "container.cap_drop=[]" in
   assert (c.cap_drop = Some [] && c.privileged = None && c.devices = None);
   List.iter
-    (fun (text, path) ->
-      match Config.Decode.from_string ("project.name='x'\n" ^ text) with
-      | Error [ Config.Decode.Schema_error e ] ->
-          assert (e.path = [ "container"; path ])
-      | _ -> assert false)
+    (fun (text, key) ->
+      one_error_at [ "container"; key ] ("project.name='x'\n" ^ text))
     [
       ("container.privileged='yes'", "privileged");
       ("container.devices='/dev/fuse'", "devices");
@@ -266,20 +288,19 @@ let () =
        ZED='$HOME'\n\
        ALPHA='a b'"
   in
-  assert (c.env_files = Some [ "b.env"; "a.env" ]);
-  assert (c.environment = Some [ ("ZED", "$HOME"); ("ALPHA", "a b") ]);
-  (match
-     Config.Decode.from_string
-       "project.name='x'\ncontainer.environment.TOKEN=42"
-   with
-  | Error [ Config.Decode.Schema_error e ] ->
-      assert (e.path = [ "container"; "environment"; "TOKEN" ])
-  | _ -> assert false);
+  Alcotest.check strings "env_files" (Some [ "b.env"; "a.env" ]) c.env_files;
+  Alcotest.(check (option (list (pair string string))))
+    "environment"
+    (Some [ ("ZED", "$HOME"); ("ALPHA", "a b") ])
+    c.environment;
+  one_error_at
+    [ "container"; "environment"; "TOKEN" ]
+    "project.name='x'\ncontainer.environment.TOKEN=42";
   let c = decoded "container.name='n'" in
   assert (c.env_files = None && c.environment = None)
 
-(* [network] decodes mode and dns; ports remain planned and are stripped. *)
-let () =
+(* [network] decodes mode and dns. *)
+let network () =
   let n =
     Option.get
       (ok
@@ -290,7 +311,8 @@ let () =
           ports=[{host=1,container=1}]")
         .network
   in
-  assert (n.mode = Some Config.Host_network && n.dns = Some [ "1.1.1.1" ]);
+  assert (n.mode = Some Config.Host_network);
+  Alcotest.(check (option (list string))) "dns" (Some [ "1.1.1.1" ]) n.dns;
   assert ((Option.get (ok "project.name='x'\nnetwork={}").network).mode = None);
   assert (
     (Option.get (ok "project.name='x'\nnetwork.mode='bridge'").network).mode
@@ -307,7 +329,7 @@ let () =
 
 (* [[network.ports]] decodes inline or as an array of tables; host and
    container are required in each row. *)
-let () =
+let ports () =
   let ports text =
     Option.get (Option.get (ok ("project.name='x'\n" ^ text)).network).ports
   in
@@ -335,15 +357,8 @@ let () =
        bind='::1'"
     = expected);
   assert (ports "network.ports=[]" = []);
-  let schema_paths text =
-    List.filter_map
-      (function Config.Decode.Schema_error e -> Some e.path | _ -> None)
-      (bad ("project.name='x'\n" ^ text))
-  in
   List.iter
-    (fun (text, path) ->
-      let paths = schema_paths text in
-      if not (List.mem path paths) then failwith text)
+    (fun (text, path) -> has_error_at path ("project.name='x'\n" ^ text))
     [
       ("network.ports=[{container=1}]", [ "network"; "ports[0]"; "host" ]);
       ( "network.ports=[{host=1,container=1},{host=1}]",
@@ -362,7 +377,7 @@ let () =
 
 (* [container.namespaces] decodes its five string keys; anything else is an
    error. *)
-let () =
+let namespaces () =
   let namespaces text =
     (Option.get (ok ("project.name='x'\n" ^ text)).container).namespaces
   in
@@ -397,7 +412,7 @@ let () =
 
 (* [container.resources] decodes cpus as an integer or float, the sizes as
    strings and pids as an integer; anything else is an error. *)
-let () =
+let resources () =
   let resources text =
     (Option.get (ok ("project.name='x'\n" ^ text)).container).resources
   in
@@ -432,7 +447,7 @@ let () =
 
 (* [[container.secrets]] decodes inline or as an array of tables; name is
    required. *)
-let () =
+let secrets () =
   let secrets text =
     Option.get (Option.get (ok ("project.name='x'\n" ^ text)).container).secrets
   in
@@ -474,14 +489,8 @@ let () =
       "container.secrets=[{name='npmrc',target='/home/dev/.npmrc',uid=1000,gid=1000,mode='0400'},\n\
       \  {name='github-token',type='env',target='GITHUB_TOKEN'}]"
     = expected);
-  let schema_paths text =
-    List.filter_map
-      (function Config.Decode.Schema_error e -> Some e.path | _ -> None)
-      (bad ("project.name='x'\n" ^ text))
-  in
   List.iter
-    (fun (text, path) ->
-      if not (List.mem path (schema_paths text)) then failwith text)
+    (fun (text, path) -> has_error_at path ("project.name='x'\n" ^ text))
     [
       ("container.secrets=[{type='env'}]", [ "container"; "secrets[0]"; "name" ]);
       ( "container.secrets=[{name='a',type='file'}]",
@@ -497,7 +506,7 @@ let () =
 
 (* [[mounts.volumes]] decodes every key, inline or as an array of tables;
    target is required and the type is a closed set. *)
-let () =
+let volumes () =
   let volumes text =
     Option.get (Option.get (ok ("project.name='x'\n" ^ text)).mounts).volumes
   in
@@ -564,14 +573,8 @@ let () =
           subpath = Some "/etc";
         };
       ]);
-  let schema_paths text =
-    List.filter_map
-      (function Config.Decode.Schema_error e -> Some e.path | _ -> None)
-      (bad ("project.name='x'\n" ^ text))
-  in
   List.iter
-    (fun (text, path) ->
-      if not (List.mem path (schema_paths text)) then failwith text)
+    (fun (text, path) -> has_error_at path ("project.name='x'\n" ^ text))
     [
       ("mounts.volumes=[{source='/a'}]", [ "mounts"; "volumes[0]"; "target" ]);
       ( "mounts.volumes=[{target='/t',type='overlay'}]",
@@ -585,4 +588,28 @@ let () =
       ( "mounts.volumes=[{target='/t',typo=1}]",
         [ "mounts"; "volumes[0]"; "typo" ] );
       ("mounts.volumes={target='/t'}", [ "mounts"; "volumes" ]);
+    ]
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "config_decode"
+    [
+      ("project", [ case "lenient name lookup" lenient_project_name ]);
+      ( "schema",
+        [
+          case "tables and rejections" tables_and_rejections;
+          case "enums and workspace" enums_and_workspace;
+          case "errors and integers" errors_and_integers;
+        ] );
+      ("hooks", [ case "hooks" hooks ]);
+      ("actions", [ case "actions" actions ]);
+      ( "container",
+        [
+          case "security and environment" container_options;
+          case "namespaces" namespaces;
+          case "resources" resources;
+          case "secrets" secrets;
+        ] );
+      ("network", [ case "mode and dns" network; case "ports" ports ]);
+      ("mounts", [ case "volumes" volumes ]);
     ]

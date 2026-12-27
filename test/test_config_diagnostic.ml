@@ -1,4 +1,4 @@
-let () =
+let to_string () =
   let module D = Config.Diagnostic in
   List.iter
     (fun (path, expected) ->
@@ -28,10 +28,20 @@ let () =
       { path = [ "a" ]; message = "a" }
       { path = [ "a" ]; message = "b" }
     < 0);
-  assert (D.compare diagnostic diagnostic = 0)
+  Alcotest.(check int)
+    "equal diagnostics compare equal" 0
+    (D.compare diagnostic diagnostic)
+
+let format_path () =
+  Alcotest.(check string) "empty path" "" (Config.Diagnostic.format_path []);
+  Alcotest.(check string)
+    "dotted key quoted" "build.args.\"a.b\""
+    (Config.Diagnostic.format_path [ "build"; "args"; "a.b" ])
 
 let () =
-  assert (Config.Diagnostic.format_path [] = "");
-  assert (
-    Config.Diagnostic.format_path [ "build"; "args"; "a.b" ]
-    = "build.args.\"a.b\"")
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "config_diagnostic"
+    [
+      ( "diagnostic",
+        [ case "to_string" to_string; case "format_path" format_path ] );
+    ]
