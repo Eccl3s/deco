@@ -31,6 +31,8 @@ releases may change behaviour.
 - `deco assemble`, `deco start` and `deco shell` warn when the image was built
   longer ago than the new `image.max_age` setting, `"30d"` by default, and
   suggest `deco refresh`. `"off"` disables the warning.
+- `deco info` shows when the image was last built and whether it is stale
+  (`image.built_at` and `image.stale` in JSON).
 
 ### Changed
 

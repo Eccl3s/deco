@@ -26,6 +26,8 @@ deco info [--format=human|json] [--project=NAME] [--project-dir=PATH]
 - whether Podman is available, and its version
 - the image and container: whether they exist, when they were created, whether
   this project owns them, and the container's state
+- when Deco last built the image, and whether it is older than
+  [`image.max_age`](../configuration.md#image-age)
 - whether the container still matches the configuration, listing each
   difference
 - the resolved user mode, working directory, shell, security options,
@@ -42,6 +44,20 @@ location, `Owned` says where, and whether that location still exists:
 ```text
   Owned:       no (left by this project at /home/me/my-project, which no longer exists; run deco assemble)
 ```
+
+An image past its age limit is marked as stale:
+
+```text
+  Built:       2026-10-06 09:14 UTC (45 days ago), stale; run deco refresh
+```
+
+The suggestion is left out when this project doesn't own the image, because
+`refresh` may refuse it; see `Owned` instead.
+
+`Built` is `-` when the build time isn't known, as for images built by a version
+of Deco that didn't record it. `Created` is Podman's own creation time, which a
+rebuild from cached layers may keep. In JSON these are `image.built_at` and
+`image.stale`.
 
 `info` exits with code 0 even when resources are missing, not owned or
 incompatible. When Podman isn't available, it still prints the report, with the

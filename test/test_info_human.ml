@@ -34,6 +34,8 @@ let full : Info.report =
         id = Some "iid";
         exists = Some true;
         created = Some created;
+        age =
+          Built { at = created +. 86400.; age = 8. *. 86400.; stale = false };
         owned = Some true;
         moved_from = None;
       };
@@ -160,6 +162,7 @@ Image
   ID:          iid
   Exists:      yes
   Created:     2026-11-11 09:14 UTC (9 days ago)
+  Built:       2026-11-12 09:14 UTC (8 days ago)
   Owned:       yes
 
 Container
@@ -234,6 +237,39 @@ Actions
   test
 |}
 
+(* A stale image says so, and how to rebuild it only when the project owns it:
+   refresh may refuse any other. *)
+let stale_image () =
+  let at = now -. (45. *. 86400.) in
+  let check name ?moved_from ~owned expected =
+    let image =
+      {
+        full.image with
+        age = Built { at; age = 45. *. 86400.; stale = true };
+        owned = Some owned;
+        moved_from;
+      }
+    in
+    let output = Info.render_human ~now ~ignored:[] { full with image } in
+    let line =
+      List.find
+        (String.starts_with ~prefix:"  Built:")
+        (String.split_on_char '\n' output)
+    in
+    Alcotest.(check string)
+      name
+      ("  Built:       2026-10-06 09:14 UTC (45 days ago)" ^ expected)
+      line
+  in
+  check "owned" ~owned:true ", stale; run deco refresh";
+  check "another project's" ~owned:false ", stale";
+  check "moved, old root gone" ~owned:false
+    ~moved_from:{ root = "/old"; gone = true }
+    ", stale";
+  check "moved, old root present" ~owned:false
+    ~moved_from:{ root = "/old"; gone = false }
+    ", stale"
+
 (* Podman unavailable: unknown values are "-", empty collections "none",
    and ignored settings close the report. *)
 let podman_unavailable () =
@@ -248,6 +284,7 @@ let podman_unavailable () =
           id = None;
           exists = None;
           created = None;
+          age = Unknown;
           owned = None;
         };
       container =
@@ -311,6 +348,7 @@ Image
   ID:          -
   Exists:      -
   Created:     -
+  Built:       -
   Owned:       -
 
 Container
@@ -525,6 +563,7 @@ let () =
     [
       ( "render",
         [
+          case "stale image" stale_image;
           case "every section" full_report;
           case "Podman unavailable" podman_unavailable;
           case "state shown once" same_state;

@@ -710,6 +710,8 @@ JSON output has this shape:
     "id": "<full image ID>",
     "exists": true,
     "created": "2026-11-11T09:14:02Z",
+    "built_at": "2026-11-11T09:14:02Z",
+    "stale": false,
     "owned": true,
     "moved_from": null
   },
@@ -814,10 +816,20 @@ Image and container fields:
   determined.
 - `created` is the resource's creation time as reported by Podman, in UTC
   RFC 3339 format with second precision, or `null` when the resource does not
-  exist. For the image this is when it was built; for the container it is when
-  it was created, which changes whenever the container is recreated, for
+  exist. For the image a cached rebuild may keep it, so `built_at` says when it
+  was last built; for the container it is when it was created, which changes whenever the container is recreated, for
   example by `refresh`. Deco reports timestamps rather than ages so JSON output
-  does not change between runs; human output shows both.
+  does not change between runs; human output shows both. The one exception is
+  `image.stale`, which changes when the image passes its age limit.
+- `image.built_at` is the time in the image's `dev.deco.built-at` label, in the
+  same format, and `image.stale` is whether the image is stale, both as defined
+  in Resource ownership and whoever owns the image. `stale` is `false` when
+  `image.max_age` is `"off"`. Both are `null` when the age is unknown, the image
+  does not exist, or Podman is unavailable. In human output, `Built` shows the
+  time and age, followed by `, stale` when the image is stale, and then by
+  `; run deco refresh` only when the project owns the image, because `refresh`
+  may refuse any other.
+  `info` does not write the stale image warning.
 - `owned` is `true` when the resource carries this project's ownership labels
   as defined in Resource ownership, `false` when it exists without them, and
   `null` when it does not exist or Podman is unavailable.

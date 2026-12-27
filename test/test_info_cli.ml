@@ -35,16 +35,17 @@ let script ?image ?container ?(inspect_fails = false) () =
       "";
     ]
 
-let labels ~root project =
+let labels ?(extra = "") ~root project =
   Printf.sprintf
-    {|{"dev.deco.managed":"true","dev.deco.project":"%s","dev.deco.project-root":%s}|}
-    project
+    {|{%s"dev.deco.managed":"true","dev.deco.project":"%s","dev.deco.project-root":%s}|}
+    extra project
     (Yojson.Basic.to_string (`String root))
 
 let image ~root =
   Printf.sprintf
     {|[{"Id":"iid","Created":"2020-01-01T10:00:00.5Z","Labels":%s,"Config":{"WorkingDir":"/"}}]|}
-    (labels ~root "example")
+    (labels ~extra:{|"dev.deco.built-at":"2020-01-03T10:00:00Z",|} ~root
+       "example")
 
 let container ~root ?(project = "example") ?(init = true) state =
   Printf.sprintf
@@ -199,6 +200,8 @@ let scenarios () =
                 ]);
           assert (at [ "image"; "id" ] j = `String "iid");
           assert (at [ "image"; "created" ] j = `String "2020-01-01T10:00:00Z");
+          assert (at [ "image"; "built_at" ] j = `String "2020-01-03T10:00:00Z");
+          assert (at [ "image"; "stale" ] j = `Bool true);
           assert (at [ "image"; "owned" ] j = `Bool true);
           assert (at [ "container"; "id" ] j = `String "cid");
           assert (at [ "container"; "state" ] j = `String "running");
@@ -219,6 +222,8 @@ let scenarios () =
         fun j ->
           assert (at [ "image"; "exists" ] j = `Bool false);
           assert (at [ "image"; "id" ] j = `Null);
+          assert (at [ "image"; "built_at" ] j = `Null);
+          assert (at [ "image"; "stale" ] j = `Null);
           assert (at [ "container"; "exists" ] j = `Bool false);
           assert (at [ "container"; "state" ] j = `Null);
           assert (at [ "container"; "compatible" ] j = `Null) );
@@ -259,6 +264,8 @@ let human_output () =
           "  Root:        " ^ temp ^ "\n";
           "  Created:     2020-01-01 10:00 UTC (";
           " days ago)\n";
+          "  Built:       2020-01-03 10:00 UTC (";
+          " days ago), stale; run deco refresh\n";
           "  State:       stopped (exited)\n";
           "  Compatible:  no\n    - Container init is disabled\n";
           "\nVolumes\n  none\n\nNetwork\n";

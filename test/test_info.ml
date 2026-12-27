@@ -68,7 +68,8 @@ let container ?(project = "example") ?(init = true) ?(image = "iid")
        ])
 
 let image ?(project = "example") ?(workdir = "/")
-    ?(created = `String "2026-11-11T09:14:02.440792071Z") () =
+    ?(created = `String "2026-11-11T09:14:02.440792071Z") ?(extra_labels = [])
+    () =
   Yojson.Basic.to_string
     (`List
        [
@@ -76,7 +77,7 @@ let image ?(project = "example") ?(workdir = "/")
            [
              ("Id", `String "iid");
              ("Created", created);
-             ("Labels", labels project);
+             ("Labels", labels ~extra:extra_labels project);
              ("Config", `Assoc [ ("WorkingDir", `String workdir) ]);
            ];
        ])
@@ -756,6 +757,8 @@ let exact_json () =
     "id": "iid",
     "exists": true,
     "created": "2026-11-11T09:14:02Z",
+    "built_at": null,
+    "stale": null,
     "owned": true,
     "moved_from": null
   },
@@ -945,6 +948,43 @@ let creation_times () =
       let r = collect run in
       assert (r.image.created = None && r.container.created = None))
     [ `Null; `String "yesterday" ]
+
+(* The age comes from the build time label, not Podman's creation time, and
+   staleness from image.max_age. *)
+let image_age () =
+  let built = "2026-11-12T00:00:00Z" in
+  let at = Option.get (Timestamp.parse built) in
+  let check name ?(built = built) ?(max_age = "30d") ~days expected =
+    let run, _ =
+      fake
+        ~image_result:
+          (ok (image ~extra_labels:[ ("dev.deco.built-at", built) ] ()))
+        missing
+    in
+    let loaded =
+      load
+        ("[project]\nname = 'example'\n[image]\nmax_age = '" ^ max_age ^ "'\n")
+    in
+    let now () = at +. (days *. 86400.) in
+    match Info.collect ~now ~run ~probe:no_probe ~trust:None loaded with
+    | Ok (report, None) ->
+        let image =
+          Yojson.Basic.(
+            from_string (Info.render_json report) |> Util.member "image")
+        in
+        let field name = Yojson.Basic.Util.member name image in
+        Alcotest.(check (pair string string))
+          name expected
+          ( Yojson.Basic.to_string (field "built_at"),
+            Yojson.Basic.to_string (field "stale") )
+    | _ -> Alcotest.fail "Expected a report"
+  in
+  let known = "\"" ^ built ^ "\"" in
+  check "at the limit" ~days:30. (known, "false");
+  check "past the limit" ~days:30.1 (known, "true");
+  check "off" ~max_age:"off" ~days:1000. (known, "false");
+  check "malformed" ~built:"yesterday" ~days:1000. ("null", "null");
+  check "in the future" ~days:(-1.) ("null", "null")
 
 (* Configured workdir wins over the image's; an empty image workdir is
    unknown. *)
@@ -1229,6 +1269,7 @@ let () =
           case "missing resources" missing_resources;
           case "state mapping" state_mapping;
           case "creation times" creation_times;
+          case "image age" image_age;
         ] );
       ( "configuration",
         [

@@ -14,6 +14,7 @@ type image = {
   id : string option;
   exists : bool option;
   created : float option;
+  age : Image_age.t;
   owned : bool option;
   moved_from : moved option;
 }
@@ -146,7 +147,7 @@ let observe ~run ~probe (loaded : Config_loader.t) =
   in
   Ok ({ version; image; container; volumes; incompatibilities }, owned)
 
-let build ~root_gone ~trust (loaded : Config_loader.t) observed =
+let build ~now ~root_gone ~trust (loaded : Config_loader.t) observed =
   let e = loaded.effective in
   let moved labels =
     Option.map
@@ -169,6 +170,7 @@ let build ~root_gone ~trust (loaded : Config_loader.t) observed =
         id = None;
         exists = None;
         created = None;
+        age = Image_age.Unknown;
         owned = None;
         moved_from = None;
       }
@@ -182,6 +184,8 @@ let build ~root_gone ~trust (loaded : Config_loader.t) observed =
           id = Some i.id;
           exists = Some true;
           created = created i.created;
+          age =
+            Image_age.of_labels ~now:(now ()) ~max_age:e.image.max_age i.labels;
           owned = Some (owned i.labels);
           moved_from = moved i.labels;
         }
@@ -397,7 +401,7 @@ let build ~root_gone ~trust (loaded : Config_loader.t) observed =
     actions = List.map fst e.actions;
   }
 
-let collect ?run ?read_many
+let collect ?(now = Unix.gettimeofday) ?run ?read_many
     ?(probe = fun () -> Container_runtime.local_selinux ())
     ?(root_gone = Ownership.root_gone) ~trust (loaded : Config_loader.t) =
   let reference = Config.Effective.image_reference loaded.effective.image in
@@ -423,12 +427,12 @@ let collect ?run ?read_many
     | other -> other
   in
   match result with
-  | Ok observed -> Ok (build ~root_gone ~trust loaded (Some observed), None)
+  | Ok observed -> Ok (build ~now ~root_gone ~trust loaded (Some observed), None)
   | Error (Podman.Unavailable reason) ->
-      Ok (build ~root_gone ~trust loaded None, Some reason)
+      Ok (build ~now ~root_gone ~trust loaded None, Some reason)
   | Error e -> Error e
 
-let render_json r =
+let render_json (r : report) =
   let str s = `String s in
   let opt f = function None -> `Null | Some x -> f x in
   let bool b = `Bool b in
@@ -436,6 +440,11 @@ let render_json r =
   let strings xs = `List (List.map str xs) in
   let moved_json =
     opt (fun m -> `Assoc [ ("root", str m.root); ("gone", bool m.gone) ])
+  in
+  let built_at, stale =
+    match r.image.age with
+    | Image_age.Unknown -> (None, None)
+    | Built { at; stale; _ } -> (Some at, Some stale)
   in
   let json =
     `Assoc
@@ -487,6 +496,8 @@ let render_json r =
               ("id", opt str r.image.id);
               ("exists", opt bool r.image.exists);
               ("created", opt time r.image.created);
+              ("built_at", opt time built_at);
+              ("stale", opt bool stale);
               ("owned", opt bool r.image.owned);
               ("moved_from", moved_json r.image.moved_from);
             ] );
@@ -679,6 +690,16 @@ let render_human ~now ~ignored r =
   field "ID" (text r.image.id);
   field "Exists" (opt yes_no r.image.exists);
   field "Created" (time r.image.created);
+  field "Built"
+    (match r.image.age with
+    | Image_age.Unknown -> "-"
+    | Built { at; stale; _ } ->
+        Timestamp.to_human ~now at
+        ^
+        (* Refresh may refuse an image the project does not own. *)
+        if not stale then ""
+        else if r.image.owned = Some true then ", stale; run deco refresh"
+        else ", stale");
   field "Owned" (owned r.image.owned r.image.moved_from);
   section false "Container";
   field "Name" (safe r.container.name);
