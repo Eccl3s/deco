@@ -5,6 +5,7 @@ type t = {
   stop : Command_plan.argument list;
   remove_container : Command_plan.argument list;
   build : Command_plan.argument list option;
+  stale_build : Command_plan.argument list option;
   create : Command_plan.argument list;
   start : Command_plan.argument list;
   secrets : string list;
@@ -41,6 +42,13 @@ let make ?(volumes = false) (loaded : Config_loader.t) ~keep_image =
               stop = remove.stop;
               remove_container = remove.remove_container;
               build = (if keep_image then None else Some assemble.build);
+              stale_build =
+                (if
+                   keep_image
+                   || loaded.effective.image.max_age = None
+                   || assemble.uncached_build = assemble.build
+                 then None
+                 else Some assemble.uncached_build);
               create = assemble.create;
               start;
               secrets = assemble.secrets;
@@ -145,6 +153,12 @@ let render plan =
     | Some build ->
         "Rebuild image " ^ quote plan.image_reference
         ^ " while the existing container keeps running:\n" ^ block build
+        ^
+        if Option.is_some plan.stale_build then
+          "\n\
+          \   If the image is older than image.max_age, build with --no-cache \
+           and --pull=newer, so that its packages are updated."
+        else ""
     | None ->
         "Keep the existing image " ^ quote plan.image_reference
         ^ "; it is not rebuilt."

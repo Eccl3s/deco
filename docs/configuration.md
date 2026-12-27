@@ -91,11 +91,15 @@ on stderr and carry on:
 deco: warning: image built 45 days ago; run 'deco refresh' to rebuild it
 ```
 
-The age counts from the last build, not from the last package update. With
-`build.no_cache = false`, a rebuild can reuse cached layers, which makes the
-image new again without updating the packages in them. Set
-`build.no_cache = true`, and `build.pull = true` for a newer base image, to
-update everything on each rebuild.
+`deco refresh` then rebuilds the image without cached layers and with the newest
+base image, even if `build.no_cache` and `build.pull` are `false`, so its
+packages are updated. That takes longer than a cached rebuild and needs network
+access.
+
+The age counts from the last build, not from the last package update. A rebuild
+before the limit follows `build.no_cache` and `build.pull`, so by default it can
+reuse cached layers and make the image new again without updating the packages in
+them. Set both to `true` to update everything on each rebuild.
 
 Images built by a version of Deco that didn't record the build time have no
 known age, so there is no warning until they are rebuilt. Changing `max_age`

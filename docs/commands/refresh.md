@@ -38,6 +38,10 @@ old container has been removed is reported as a partial operation; the old
 container isn't restored, so fix the problem and run `refresh` or `assemble`
 again.
 
+An image older than `image.max_age` is rebuilt without cached layers and with the
+newest base image, whatever `build.no_cache` and `build.pull` say, so that its
+packages are updated; see [Image age](../configuration.md#image-age).
+
 Without `--volumes`, named volumes and their contents are kept. With it, a
 volume that another container uses is refused with exit code 4 before anything
 changes.

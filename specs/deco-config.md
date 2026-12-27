@@ -104,7 +104,9 @@ result as `<image.name>:<image.tag>`.
 `image.max_age` is a positive integer without leading zeros followed by `h`
 (hours), `d` (days) or `w` (weeks), such as `"12h"`, `"30d"` or `"2w"`. `"off"`
 sets no limit, so the image is never stale. The age counts from the image's last
-build. Changing `max_age` does not make an existing container incompatible.
+build. Changing `max_age` does not make an existing container incompatible. `deco
+refresh` rebuilds a stale image without the layer cache and with a newer base
+image, whatever `build.pull` and `build.no_cache` are.
 
 Example:
 

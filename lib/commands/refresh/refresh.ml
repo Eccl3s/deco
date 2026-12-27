@@ -150,10 +150,27 @@ let run ?now ?execute ?read_many ?probe ?hook ?warn
            | Absent -> [])
          removed_volumes)
   in
+  let stale =
+    match image with
+    | Podman.Absent -> false
+    | Present (i : Podman.image) -> (
+        let now = Option.value ~default:Unix.gettimeofday now () in
+        match
+          Image_age.of_labels ~now ~max_age:loaded.effective.image.max_age
+            i.labels
+        with
+        | Built { stale; _ } -> stale
+        | Unknown -> false)
+  in
+  let build =
+    match plan.stale_build with
+    | Some build when stale -> Some build
+    | Some _ | None -> plan.build
+  in
   (* Build first: the old container keeps running, and a failed build leaves
      it unchanged. [image] becomes the image the replacement will use. *)
   let* image =
-    match plan.build with
+    match build with
     | None -> Ok image
     | Some build -> (
         let* () =

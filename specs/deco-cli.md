@@ -535,6 +535,14 @@ The image is rebuilt before the existing container is stopped. A container
 remains tied to the image it was created from, so the old container keeps
 running during the build, and a failed build leaves it unchanged.
 
+When the existing image is stale ([Resource ownership](#resource-ownership)),
+the rebuild uses `--no-cache` and `--pull=newer` whatever `build.no_cache` and
+`build.pull` are. A build from cached layers would give the image a new build
+time, and so end the stale image warning, without updating any package. An image
+that is not stale or whose age is unknown is rebuilt as configured. The dry run
+does not query Podman, so it shows the configured build and says what changes for
+a stale image.
+
 If no project container exists, `refresh` skips the stop and removal steps and
 creates one. With `--keep-image`, a missing image is a resource-state error.
 If a container with the configured name appears after the old container has

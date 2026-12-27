@@ -26,6 +26,7 @@ type t = {
   image_name : string;
   container_name : string;
   build : argument list;
+  uncached_build : argument list;
   create : argument list;
   steps : step list;
   secrets : string list;
@@ -216,7 +217,7 @@ let make (loaded : Config_loader.t) =
     |> Option.map Ownership.identity_label
     |> Option.to_list
   in
-  let build =
+  let build_command ~pull ~no_cache =
     literals
       ([
          "podman";
@@ -226,9 +227,9 @@ let make (loaded : Config_loader.t) =
          paths.containerfile;
          "--tag";
          image;
-         (if c.build.pull then "--pull=newer" else "--pull=missing");
+         (if pull then "--pull=newer" else "--pull=missing");
        ]
-      @ (if c.build.no_cache then [ "--no-cache" ] else [])
+      @ (if no_cache then [ "--no-cache" ] else [])
       @ (match c.build.target with
         | None -> []
         | Some target -> [ "--target"; target ])
@@ -240,6 +241,7 @@ let make (loaded : Config_loader.t) =
            (List.sort compare (c.build.args @ user_build))
         @ [ "--"; paths.build_context ])
   in
+  let build = build_command ~pull:c.build.pull ~no_cache:c.build.no_cache in
   let mount =
     match (c.mounts.workspace, paths.workspace_source) with
     | None, None -> Ok []
@@ -434,6 +436,7 @@ let make (loaded : Config_loader.t) =
             image_name = image;
             container_name = c.container.name;
             build;
+            uncached_build = build_command ~pull:true ~no_cache:true;
             create;
             steps;
             secrets =

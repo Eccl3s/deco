@@ -68,6 +68,14 @@ let preview () =
       assert (plan.create = assemble.create);
       assert (plan.start = start);
       assert (plan.build = if keep_image then None else Some assemble.build);
+      assert (
+        plan.stale_build
+        = if keep_image then None else Some assemble.uncached_build);
+      assert (
+        contains (Refresh_plan.render plan)
+          "If the image is older than image.max_age, build with --no-cache and \
+           --pull=newer"
+        = not keep_image);
       let resolve = Command_plan.resolve ~image_id:"iid" ~container_id:"cid" in
       assert (resolve plan.stop = Podman_command.stop "cid");
       assert (
@@ -124,6 +132,22 @@ let preview () =
         preview
         = Refresh_plan.render (get (Refresh_plan.make loaded ~keep_image))))
     [ false; true ];
+  (* No other build for a stale image when nothing would differ, or when no
+     image is ever stale. *)
+  List.iter
+    (fun effective ->
+      let plan =
+        get (Refresh_plan.make { loaded with effective } ~keep_image:false)
+      in
+      assert (plan.build <> None && plan.stale_build = None);
+      assert (not (contains (Refresh_plan.render plan) "image.max_age")))
+    [
+      {
+        effective with
+        build = { effective.build with pull = true; no_cache = true };
+      };
+      { effective with image = { effective.image with max_age = None } };
+    ];
   (* Planner errors pass through unchanged. *)
   let bad_container =
     {

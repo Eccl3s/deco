@@ -36,6 +36,9 @@ releases may change behaviour.
 
 ### Changed
 
+- `deco refresh` rebuilds an image older than `image.max_age` without the layer
+  cache and with the newest base image, whatever `build.no_cache` and
+  `build.pull` are, so that its packages are updated.
 - Every `deco refresh` that rebuilds the image produces a new image ID, even
   when all layers are cached, because the build time label changes.
 - Commands that refuse a container or image left by a moved copy of the

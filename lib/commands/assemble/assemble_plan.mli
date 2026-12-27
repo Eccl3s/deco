@@ -28,6 +28,10 @@ type t = private {
   image_name : string;
   container_name : string;
   build : argument list;
+  uncached_build : argument list;
+      (** [build] with [--no-cache] and [--pull=newer] whatever [[build]]
+          configures, so that packages are updated; [refresh] uses it for a
+          stale image. *)
   create : argument list;
   steps : step list;
   secrets : string list;
